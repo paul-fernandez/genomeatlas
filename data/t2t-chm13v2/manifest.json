@@ -1,0 +1,167 @@
+{
+  "assembly": "GCF_009914755.1",
+  "assemblyName": "T2T-CHM13v2.0",
+  "annotation": "NCBI RefSeq GCF_009914755.1-RS_2026_11",
+  "source": "NCBI RefSeq genome package",
+  "coordinateSystem": "0-based, half-open",
+  "gcBins": {
+    "file": "gc-100kb.json.gz",
+    "binSizeBp": 100000,
+    "record": "[chromosome,start,end,gcBases,canonicalBases]",
+    "units": "counts; percentGC=gcBases/canonicalBases*100; canonicalBases=0 means missing"
+  },
+  "sequence": {
+    "file": "sequence/GCF_009914755.1.2bit",
+    "index": "sequence/index.json",
+    "format": "UCSC 2bit",
+    "retrieval": "range request packed DNA bytes and restore N blocks from index"
+  },
+  "features": {
+    "directory": "features",
+    "files": "chr{sequenceName}.json.gz",
+    "tiles": {
+      "directory": "feature-tiles/chr{sequenceName}/",
+      "file": "tile{tileIndex:04d}.json.gz",
+      "tileSizeBp": 5000000
+    },
+    "record": "[kind,start,end,geneId,transcriptId,name,biotype,strand,extra]",
+    "kindCodes": {
+      "g": "gene",
+      "t": "transcript",
+      "e": "exon",
+      "c": "CDS",
+      "s": "start_codon",
+      "z": "stop_codon"
+    },
+    "counts": {
+      "gene": 58646,
+      "transcript": 184875,
+      "exon": 2148238,
+      "CDS": 1683055,
+      "start_codon": 131782,
+      "stop_codon": 131581
+    }
+  },
+  "chromosomes": [
+    {
+      "name": "1",
+      "refseq": "NC_060925.1",
+      "length": 248387328
+    },
+    {
+      "name": "2",
+      "refseq": "NC_060926.1",
+      "length": 242696752
+    },
+    {
+      "name": "3",
+      "refseq": "NC_060927.1",
+      "length": 201105948
+    },
+    {
+      "name": "4",
+      "refseq": "NC_060928.1",
+      "length": 193574945
+    },
+    {
+      "name": "5",
+      "refseq": "NC_060929.1",
+      "length": 182045439
+    },
+    {
+      "name": "6",
+      "refseq": "NC_060930.1",
+      "length": 172126628
+    },
+    {
+      "name": "7",
+      "refseq": "NC_060931.1",
+      "length": 160567428
+    },
+    {
+      "name": "8",
+      "refseq": "NC_060932.1",
+      "length": 146259331
+    },
+    {
+      "name": "9",
+      "refseq": "NC_060933.1",
+      "length": 150617247
+    },
+    {
+      "name": "10",
+      "refseq": "NC_060934.1",
+      "length": 134758134
+    },
+    {
+      "name": "11",
+      "refseq": "NC_060935.1",
+      "length": 135127769
+    },
+    {
+      "name": "12",
+      "refseq": "NC_060936.1",
+      "length": 133324548
+    },
+    {
+      "name": "13",
+      "refseq": "NC_060937.1",
+      "length": 113566686
+    },
+    {
+      "name": "14",
+      "refseq": "NC_060938.1",
+      "length": 101161492
+    },
+    {
+      "name": "15",
+      "refseq": "NC_060939.1",
+      "length": 99753195
+    },
+    {
+      "name": "16",
+      "refseq": "NC_060940.1",
+      "length": 96330374
+    },
+    {
+      "name": "17",
+      "refseq": "NC_060941.1",
+      "length": 84276897
+    },
+    {
+      "name": "18",
+      "refseq": "NC_060942.1",
+      "length": 80542538
+    },
+    {
+      "name": "19",
+      "refseq": "NC_060943.1",
+      "length": 61707364
+    },
+    {
+      "name": "20",
+      "refseq": "NC_060944.1",
+      "length": 66210255
+    },
+    {
+      "name": "21",
+      "refseq": "NC_060945.1",
+      "length": 45090682
+    },
+    {
+      "name": "22",
+      "refseq": "NC_060946.1",
+      "length": 51324926
+    },
+    {
+      "name": "X",
+      "refseq": "NC_060947.1",
+      "length": 154259566
+    },
+    {
+      "name": "Y",
+      "refseq": "NC_060948.1",
+      "length": 62460029
+    }
+  ]
+}
