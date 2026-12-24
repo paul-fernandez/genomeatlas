@@ -12,7 +12,7 @@ const smoothstep = t => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); 
  * inverses for the current camera, including rotation and viewport dimensions.
  */
 export class GenomeViewport {
-  constructor({ width = 1, height = 1, centerX = 0, centerY = 0, scale = 1, zoomLevel = 1, minZoom = 1, maxZoom = 1e9 } = {}) {
+  constructor({ width = 1, height = 1, centerX = 0, centerY = 0, scale = 1, zoomLevel = 1, minZoom = 1, maxZoom = 1e9, orientationPreference = "adaptive" } = {}) {
     if (!(scale > 0) || !(zoomLevel > 0)) throw new RangeError("scale and zoomLevel must be positive");
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
@@ -22,6 +22,7 @@ export class GenomeViewport {
     this.zoomLevel = clamp(zoomLevel, minZoom, maxZoom);
     this.minZoom = minZoom;
     this.maxZoom = maxZoom;
+    this.orientationPreference = orientationPreference === "orthogonal" ? "orthogonal" : "adaptive";
     this.lockedAngle = null;
     this.orientationMode = zoomLevel >= 10 ** 3.6 ? "horizontal" : zoomLevel >= 10 ** 2.2 ? "diagonal" : "vertical";
   }
@@ -31,6 +32,14 @@ export class GenomeViewport {
     if (this.lockedAngle !== null) return this.lockedAngle;
     const logZoom = Math.log10(this.zoomLevel);
     const diagonal = clamp(Math.atan2(this.height * 0.75, this.width), 20 * PI / 180, 70 * PI / 180);
+    if (this.orientationPreference === "orthogonal") {
+      if (this.orientationMode === "horizontal") {
+        if (logZoom < 3.2) this.orientationMode = "vertical";
+        else return logZoom < 3.6 ? PI / 2 * smoothstep((3.6 - logZoom) / 0.4) : 0;
+      }
+      if (logZoom > 3.6) this.orientationMode = "horizontal";
+      return logZoom <= 3.2 ? PI / 2 : PI / 2 * (1 - smoothstep((logZoom - 3.2) / 0.4));
+    }
     if (this.orientationMode === "vertical") {
       if (logZoom > 3.6) { this.orientationMode = "horizontal"; return 0; }
       if (logZoom > 2.2) this.orientationMode = "diagonal";
@@ -129,6 +138,15 @@ export class GenomeViewport {
       throw new TypeError("orientation lock must be a finite angle in radians or null");
     }
     if (this.lockedAngle === null) this.orientationMode = this.zoomLevel >= 10 ** 3.6 ? "horizontal" : this.zoomLevel >= 10 ** 2.2 ? "diagonal" : "vertical";
+    this.#placeWorldPoint(anchor, this.viewportCenter);
+    return this;
+  }
+
+  setOrientationPreference(preference) {
+    const anchor = this.screenToWorld(this.viewportCenter);
+    this.orientationPreference = preference === "orthogonal" ? "orthogonal" : "adaptive";
+    const logZoom = Math.log10(this.zoomLevel);
+    this.orientationMode = logZoom > 3.6 ? "horizontal" : this.orientationPreference === "adaptive" && logZoom > 2.2 ? "diagonal" : "vertical";
     this.#placeWorldPoint(anchor, this.viewportCenter);
     return this;
   }
