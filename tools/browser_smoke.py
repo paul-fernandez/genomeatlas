@@ -160,12 +160,23 @@ splice_graph = json.loads(cdp.evaluate("JSON.stringify({open:document.querySelec
 assert splice_graph["open"] and splice_graph["rects"] > 0, f"comparative transcript graph did not render: {splice_graph}"
 print("annotated-splice-comparison PASS", splice_graph)
 cdp.screenshot("mbnl1-splice-graph-smoke.png")
+clicked_exon = json.loads(cdp.evaluate("JSON.stringify((()=>{const r=document.querySelector('[data-splice-graph] svg rect[data-feature=exon]');return {start:Number(r.dataset.start),end:Number(r.dataset.end)}})())"))
 cdp.evaluate("document.querySelector('[data-splice-graph] svg rect[data-feature=exon]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
 time.sleep(.2)
-feature_links = json.loads(cdp.evaluate('JSON.stringify((()=>{const a=document.querySelector("#context a[href*=\\\"efetch.fcgi\\\"]"),u=a&&new URL(a.href);return {detail:document.querySelector("#context .tx-title")?.textContent,accession:u?.searchParams.get("id"),start:u?.searchParams.get("seq_start"),stop:u?.searchParams.get("seq_stop"),strand:u?.searchParams.get("strand"),copy:Boolean(document.querySelector("[data-copy-feature]"))}})())'))
+feature_links = json.loads(cdp.evaluate('JSON.stringify((()=>{const a=document.querySelector("#context a[href*=\\\"efetch.fcgi\\\"]"),u=a&&new URL(a.href);return {detail:document.querySelector("#context .tx-title")?.textContent,accession:u?.searchParams.get("id"),start:u?.searchParams.get("seq_start"),stop:u?.searchParams.get("seq_stop"),strand:u?.searchParams.get("strand"),copy:Boolean(document.querySelector("[data-copy-feature]")),selection:window.genomeAtlas.getState().selectedInterval}})())'))
 assert feature_links["detail"] and "Exon" in feature_links["detail"] and feature_links["accession"].startswith("NC_060927."), f"exon feature actions did not use T2T chr3 accession: {feature_links}"
 assert feature_links["start"] and feature_links["stop"] and feature_links["strand"] == "1" and feature_links["copy"], f"NCBI EFetch coordinates or feature actions were malformed: {feature_links}"
+assert feature_links["selection"]["start"] == clicked_exon["start"] and feature_links["selection"]["end"] == clicked_exon["end"], f"clicking exon did not select its exact full genomic interval: {feature_links} {clicked_exon}"
 print("exon-context-and-NCBI-EFetch PASS", feature_links)
+cdp.evaluate("document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#results .result')?.click()")
+time.sleep(.6)
+cdp.evaluate("document.querySelector('.splice-compare summary')?.click()")
+time.sleep(.1)
+intron_result = json.loads(cdp.evaluate("JSON.stringify((()=>{const p=document.querySelector('[data-splice-graph] svg path[data-feature=intron]');if(!p)return null;const start=Number(p.dataset.start),end=Number(p.dataset.end);p.dispatchEvent(new MouseEvent('click',{bubbles:true}));return {start,end}})())"))
+time.sleep(.15)
+intron_state = json.loads(cdp.evaluate("JSON.stringify({title:document.querySelector('#context .tx-title')?.textContent,selection:window.genomeAtlas.getState().selectedInterval,magnifier:Boolean(document.querySelector('#endpoint-magnifier')&&!document.querySelector('#endpoint-magnifier').hidden)})"))
+assert intron_result and intron_state["title"] and "Intron" in intron_state["title"] and intron_state["selection"]["start"] == intron_result["start"] and intron_state["selection"]["end"] == intron_result["end"] and not intron_state["magnifier"], f"intron selection did not preserve its transcript interval or opened a magnifier: {intron_state}"
+print("intron-feature-selection PASS", intron_state)
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1000, "y": 389})
 cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": 1000, "y": 389, "button": "left", "clickCount": 1})
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": 1000, "y": 389, "button": "left", "clickCount": 1})
@@ -188,6 +199,13 @@ time.sleep(.3)
 transcript_range = cdp.evaluate("document.querySelector('#context').innerText")
 assert "Sequence selection" in transcript_range and "bases" in transcript_range, f"shift-drag selection failed outside sequence view: {transcript_range[:180]}"
 print("transcript-range-selection PASS")
+before_shift_click = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState().selectedInterval)"))
+cdp.call("Input.dispatchMouseEvent", {"type":"mousePressed","x":930,"y":450,"button":"left","clickCount":1,"modifiers":8})
+cdp.call("Input.dispatchMouseEvent", {"type":"mouseReleased","x":930,"y":450,"button":"left","clickCount":1,"modifiers":8})
+time.sleep(.15)
+after_shift_click = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState().selectedInterval)"))
+assert after_shift_click and after_shift_click["kind"] == "contiguous" and (after_shift_click["start"] != before_shift_click["start"] or after_shift_click["end"] != before_shift_click["end"]), f"shift-click failed to extend the genomic interval: {before_shift_click} {after_shift_click}"
+print("transcript-shift-click PASS", before_shift_click, "→", after_shift_click)
 cdp.screenshot("transcript-range-selection-smoke.png")
 cdp.evaluate("document.querySelector('#reset').click()")
 time.sleep(.3)
@@ -211,6 +229,13 @@ cdp.evaluate("document.querySelector('#viewpoint').value='transcripts';document.
 time.sleep(.4); cdp.screenshot("transcripts-smoke.png")
 cdp.evaluate("document.querySelector('#viewpoint').value='sequence';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
 time.sleep(1.2)
+frame_control = cdp.evaluate("Boolean(document.querySelector('#legend [data-frames-toggle]'))")
+assert frame_control, "6 frames control is not available beside the molecular legend"
+cdp.evaluate("document.querySelector('#legend [data-frames-toggle]').click()")
+frame_state = json.loads(cdp.evaluate("JSON.stringify({mode:window.genomeAtlas.getState().frameMode,pressed:document.querySelector('#legend [data-frames-toggle]')?.getAttribute('aria-pressed')})"))
+assert frame_state == {"mode":"six","pressed":"true"}, f"molecular 6-frame toggle failed: {frame_state}"
+cdp.evaluate("document.querySelector('#legend [data-frames-toggle]').click()")
+print("six-frame-control PASS: contextual legend toggle enables and disables theoretical frames without changing selection")
 for _ in range(5): cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":720,"y":450,"deltaX":0,"deltaY":300})
 time.sleep(.7)
 codon_scale = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))["pixelsPerBase"]
@@ -227,6 +252,19 @@ time.sleep(.4)
 max_zoom_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
 assert max_zoom_state["pixelsPerBase"] <= 22.01, f"nucleotide glyphs exceeded the maximum scale: {max_zoom_state['pixelsPerBase']} px/base"
 print("nucleotide-zoom-cap PASS", max_zoom_state["pixelsPerBase"], "px/base")
+layout = json.loads(cdp.evaluate("JSON.stringify({legendBottom:document.querySelector('#legend').getBoundingClientRect().bottom,contextTop:document.querySelector('#context').getBoundingClientRect().top})"))
+assert layout["contextTop"] >= layout["legendBottom"], f"molecular legend overlaps the properties panel: {layout}"
+boundary_counts = []
+cdp.evaluate("window.__exonBoundaryCount=0;window.__oldStroke=CanvasRenderingContext2D.prototype.stroke;CanvasRenderingContext2D.prototype.stroke=function(...a){if(this.strokeStyle.toLowerCase()==='#e8f1f4')window.__exonBoundaryCount++;return window.__oldStroke.apply(this,a)}")
+for delta in (900, 700, 700):
+    cdp.evaluate("window.__exonBoundaryCount=0")
+    cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":720,"y":450,"deltaX":0,"deltaY":delta})
+    time.sleep(.12)
+    boundary_counts.append(json.loads(cdp.evaluate("JSON.stringify({scale:window.genomeAtlas.getState().pixelsPerBase,boundaries:window.__exonBoundaryCount})")))
+assert all(item["boundaries"] > 0 for item in boundary_counts), f"exon boundaries disappeared across close sequence scales: {boundary_counts}"
+print("molecular-annotation-zoom-continuity PASS", boundary_counts, "and legend/context do not overlap", layout)
+cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":720,"y":450,"deltaX":0,"deltaY":-10000})
+time.sleep(.2)
 cdp.screenshot("sequence-max-zoom-smoke.png")
 cdp.screenshot("sequence-smoke.png")
 backbone_pixels = int(cdp.evaluate("(()=>{const c=document.querySelector('#atlas'),x=c.getContext('2d'),row=x.getImageData(0,Math.floor(c.clientHeight/2),c.width,1).data;let n=0;for(let i=0;i<row.length;i+=4)if(row[i]===168&&row[i+1]===241&&row[i+2]===220)n++;return n})()"))
