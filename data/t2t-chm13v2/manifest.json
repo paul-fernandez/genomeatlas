@@ -18,6 +18,12 @@
   },
   "features": {
     "directory": "features",
+    "transcriptIndex": {
+      "directory": "transcript-index",
+      "file": "chr{sequenceName}.json.gz",
+      "format": "per-chromosome gzip JSON",
+      "record": "per-gene deterministic transcript order, default accession, exon/CDS counts and completeness flags"
+    },
     "files": "chr{sequenceName}.json.gz",
     "tiles": {
       "directory": "feature-tiles/chr{sequenceName}/",

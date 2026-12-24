@@ -132,17 +132,23 @@ time.sleep(.4)
 result = cdp.evaluate("""(async()=>{const s=document.querySelector('#search');s.value='MBNL1';s.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,300));document.querySelector('#results .result')?.click();await new Promise(r=>setTimeout(r,1800));return JSON.stringify({gene:document.querySelector('#context strong')?.textContent,view:document.querySelector('#viewpoint').value,context:document.querySelector('#context').innerText.slice(0,260),error:document.querySelector('#state').textContent})})()""")
 print("gene-search", result)
 baseline_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
-cdp.evaluate("(()=>{const s=document.querySelector('#palette');s.value='ocean';s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}))})()")
+assert baseline_state["defaultTranscript"] == "NM_001376819.1" and "Genome Atlas default" in cdp.evaluate("document.querySelector('#context').innerText"), f"MBNL1 did not identify its assembly-specific representative transcript: {baseline_state}"
+cdp.evaluate("(()=>{const s=document.querySelector('#palette');s.value='highlighter';s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}));const a=document.querySelector('#amino-palette');a.value='scientific';a.dispatchEvent(new Event('change',{bubbles:true}))})()")
 palette_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
-assert palette_state["palette"] == "ocean" and palette_state["selectedGene"]["symbol"] == "MBNL1" and palette_state["viewpoint"] == "transcripts" and palette_state["visibleInterval"] == baseline_state["visibleInterval"], f"palette change reset molecular navigation: {palette_state}"
-cdp.evaluate("document.querySelector('#palette').value='chromatic';document.querySelector('#palette').dispatchEvent(new Event('change',{bubbles:true}))")
+assert palette_state["dnaPalette"] == "highlighter" and palette_state["aminoPalette"] == "scientific" and palette_state["selectedGene"]["symbol"] == "MBNL1" and palette_state["viewpoint"] == "transcripts" and palette_state["visibleInterval"] == baseline_state["visibleInterval"], f"palette change reset molecular navigation: {palette_state}"
+cdp.evaluate("document.querySelector('#palette').value='electric';document.querySelector('#palette').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#amino-palette').value='electric';document.querySelector('#amino-palette').dispatchEvent(new Event('change',{bubbles:true}))")
 initial_rows = baseline_state["transcriptRows"]
 cdp.evaluate("(()=>{const s=document.querySelector('.isoforms');if(s&&s.options.length>1){s.selectedIndex=s.options.length-1;s.dispatchEvent(new Event('change',{bubbles:true}))}})()")
 time.sleep(.15)
 after_isoform_rows = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState().transcriptRows)"))
 assert initial_rows == after_isoform_rows, f"changing transcript moved the persistent transcript rows: {initial_rows} -> {after_isoform_rows}"
-print("palette-and-transcript-order PASS", {"palette": palette_state["palette"], "rows": len(initial_rows), "stableAfterIsoformChange": initial_rows == after_isoform_rows})
-interaction_profile = json.loads(cdp.evaluate("""(async()=>{const c=document.querySelector('#atlas'),frames=[],draws=[];let last=performance.now();for(let i=0;i<90;i++){await new Promise(resolve=>requestAnimationFrame(now=>{frames.push(now-last);last=now;resolve()}));c.dispatchEvent(new WheelEvent('wheel',{deltaY:i%2?3:-3,clientX:700,clientY:450,bubbles:true,cancelable:true}));draws.push(window.genomeAtlas.getState().renderMs)}const stats=a=>{a.sort((x,y)=>x-y);return {median:+a[Math.floor(a.length*.5)].toFixed(2),p95:+a[Math.floor(a.length*.95)].toFixed(2)}};return JSON.stringify({frames:stats(frames),drawMs:stats(draws),fps:+(1000/(frames.reduce((a,b)=>a+b,0)/frames.length)).toFixed(1)})})()"""))
+print("canonical-palettes-and-transcript-order PASS", {"default": baseline_state["defaultTranscript"], "dnaPalette": palette_state["dnaPalette"], "aminoPalette": palette_state["aminoPalette"], "rows": len(initial_rows), "stableAfterIsoformChange": initial_rows == after_isoform_rows})
+cdp.evaluate("document.querySelector('#search').value='MBNL1';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#results .result')?.click()")
+time.sleep(1.2)
+cdp.evaluate("document.querySelector('#viewpoint').value='sequence';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
+cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":720,"y":450,"deltaX":0,"deltaY":-600})
+time.sleep(.3)
+interaction_profile = json.loads(cdp.evaluate("""(async()=>{const c=document.querySelector('#atlas'),frames=[],draws=[],phases=[];let last=performance.now();for(let i=0;i<90;i++){await new Promise(resolve=>requestAnimationFrame(now=>{frames.push(now-last);last=now;resolve()}));c.dispatchEvent(new WheelEvent('wheel',{deltaY:i%2?3:-3,clientX:700,clientY:450,bubbles:true,cancelable:true}));const s=window.genomeAtlas.getState();draws.push(s.renderMs);if(s.renderPhases)phases.push(s.renderPhases)}const stats=a=>{a.sort((x,y)=>x-y);return {median:+a[Math.floor(a.length*.5)].toFixed(2),p95:+a[Math.floor(a.length*.95)].toFixed(2)}};return JSON.stringify({frames:stats(frames),drawMs:stats(draws),phaseMedian:{detail:stats(phases.map(x=>x.detailMs||0)).median,mini:stats(phases.map(x=>x.minimapMs||0)).median},fps:+(1000/(frames.reduce((a,b)=>a+b,0)/frames.length)).toFixed(1)})})()"""))
 print("linear-interaction-profile", interaction_profile)
 cdp.evaluate("document.querySelector('#orientation').value='orthogonal';document.querySelector('#orientation').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#viewpoint').value='neighborhood';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
 time.sleep(.45)
@@ -260,6 +266,18 @@ time.sleep(.8)
 print("sequence", cdp.evaluate("JSON.stringify({view:document.querySelector('#viewpoint').value,state:document.querySelector('#state').textContent,context:document.querySelector('#context').innerText.slice(0,220)})"))
 sequence_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
 assert sequence_state["viewpoint"] == "sequence" and sequence_state["orientation"] == "horizontal" and sequence_state["pixelsPerBase"] <= 22.01, f"sequence state or maximum useful zoom incorrect: {sequence_state}"
+assert sequence_state["cameraCenterY"] == 0 and abs(sequence_state["molecularBaselineY"] - 450) < 1 and sequence_state["transcriptLanes"] and all(row["strand"] == "+" and row["y"] < sequence_state["molecularBaselineY"] for row in sequence_state["transcriptLanes"]), f"positive-strand transcript stack or sequence centering failed: {sequence_state}"
+lane_before = sequence_state["transcriptLanes"]
+cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":720,"y":sequence_state["molecularBaselineY"]-176,"deltaX":0,"deltaY":120})
+time.sleep(.12)
+scrolled = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+assert scrolled["transcriptScroll"] > 0 and scrolled["transcriptLanes"] != lane_before and abs(scrolled["molecularBaselineY"] - 450) < 1, f"independent transcript scrolling moved the sequence or did not advance lanes: {scrolled}"
+for y in (80, 820): cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":720,"y":y,"deltaX":0,"deltaY":120})
+time.sleep(.12)
+centered = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+assert centered["cameraCenterY"] == 0 and abs(centered["molecularBaselineY"] - 450) < 1, f"cursor-height-dependent molecular camera drift: {centered}"
+print("molecular-centering-and-transcript-lanes PASS", {"default": centered["defaultTranscript"], "laneCount": len(centered["transcriptLanes"]), "scroll": centered["transcriptScroll"], "baselineY": centered["molecularBaselineY"], "centerY": centered["cameraCenterY"]})
+if centered["transcriptScroll"]: cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":720,"y":centered["molecularBaselineY"]-176,"deltaX":0,"deltaY":-120})
 cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel", "x":720, "y":450, "deltaX":0, "deltaY":-10000})
 time.sleep(.4)
 max_zoom_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
@@ -331,6 +349,16 @@ result = cdp.evaluate("""(async()=>{const s=document.querySelector('#search');s.
 print("negative-strand-search", result)
 cdp.screenshot("brca1-transcripts-smoke.png")
 cdp.evaluate("document.querySelector('#viewpoint').value='sequence';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
+time.sleep(.7)
+brca1_layout = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+assert brca1_layout["defaultTranscript"] and brca1_layout["transcriptLanes"] and all(row["strand"] == "-" and row["y"] > brca1_layout["molecularBaselineY"] for row in brca1_layout["transcriptLanes"]), f"negative-strand transcript layout was not below the reference sequence: {brca1_layout}"
+assert brca1_layout["cameraCenterY"] == 0 and abs(brca1_layout["molecularBaselineY"] - 450) < 1, f"negative-strand nucleotide view is not centered: {brca1_layout}"
+print("negative-strand-molecular-stack PASS", {"default": brca1_layout["defaultTranscript"], "rows": len(brca1_layout["transcriptLanes"]), "baselineY": brca1_layout["molecularBaselineY"]})
+cdp.screenshot("brca1-sequence-smoke.png")
+representative_results = json.loads(cdp.evaluate("""(async()=>{const out=[];for(const symbol of ['MBNL1','KIF1B','KIF3A','KIF1C','LRRC37A2']){const s=document.querySelector('#search');s.value=symbol;s.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,250));document.querySelector('#results .result')?.click();await new Promise(r=>setTimeout(r,1000));const x=window.genomeAtlas.getState(),laneIds=x.transcriptLanes.map(row=>row.id),tx=window.genomeAtlas.getTranscriptFeatures(x.defaultTranscript).find(f=>f[0]==='t');out.push({symbol:x.selectedGene?.symbol,default:x.defaultTranscript,selected:x.selectedTranscript,strand:tx?.[7]||null,laneIds});}return JSON.stringify(out)})()"""))
+assert [item["symbol"] for item in representative_results] == ["MBNL1", "KIF1B", "KIF3A", "KIF1C", "LRRC37A2"] and all(item["default"] and item["selected"] == item["default"] and item["laneIds"] for item in representative_results), f"canonical transcript navigation failed for representative genes: {representative_results}"
+print("representative-canonical-transcripts PASS", [{"gene":item["symbol"],"transcript":item["default"],"strand":item["strand"],"visibleLanes":len(item["laneIds"])} for item in representative_results])
+cdp.evaluate("document.querySelector('#viewpoint').value='sequence';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
 time.sleep(1.1)
 print("BRCA1-sequence", cdp.evaluate("JSON.stringify({state:document.querySelector('#state').textContent,context:document.querySelector('#context').innerText.slice(0,220)})"))
 cdp.screenshot("brca1-sequence-smoke.png")
@@ -344,6 +372,8 @@ for provider, title in (("ncbi-refseq", "NCBI RefSeq / Datasets"), ("hgnc", "HGN
     if provider == "ncbi-refseq": assert "responded" in status, f"local NCBI provider metadata not retrieved: {status}"
 cdp.screenshot("dataset-catalog-smoke.png")
 cdp.evaluate("document.querySelector('#sets-panel').hidden=true;document.querySelector('#dataset-panel').hidden=true")
+cdp.evaluate("document.querySelector('#search').value='MBNL1';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#results .result')?.click()")
+time.sleep(1.2)
 cdp.evaluate("document.querySelector('#nucleus-tab').click()")
 time.sleep(4)
 nucleus_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getNucleusState())"))
