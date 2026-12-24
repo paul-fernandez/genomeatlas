@@ -131,6 +131,19 @@ cdp.evaluate("document.querySelector('#reset').click()")
 time.sleep(.4)
 result = cdp.evaluate("""(async()=>{const s=document.querySelector('#search');s.value='MBNL1';s.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,300));document.querySelector('#results .result')?.click();await new Promise(r=>setTimeout(r,1800));return JSON.stringify({gene:document.querySelector('#context strong')?.textContent,view:document.querySelector('#viewpoint').value,context:document.querySelector('#context').innerText.slice(0,260),error:document.querySelector('#state').textContent})})()""")
 print("gene-search", result)
+baseline_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+cdp.evaluate("(()=>{const s=document.querySelector('#palette');s.value='ocean';s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}))})()")
+palette_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+assert palette_state["palette"] == "ocean" and palette_state["selectedGene"]["symbol"] == "MBNL1" and palette_state["viewpoint"] == "transcripts" and palette_state["visibleInterval"] == baseline_state["visibleInterval"], f"palette change reset molecular navigation: {palette_state}"
+cdp.evaluate("document.querySelector('#palette').value='chromatic';document.querySelector('#palette').dispatchEvent(new Event('change',{bubbles:true}))")
+initial_rows = baseline_state["transcriptRows"]
+cdp.evaluate("(()=>{const s=document.querySelector('.isoforms');if(s&&s.options.length>1){s.selectedIndex=s.options.length-1;s.dispatchEvent(new Event('change',{bubbles:true}))}})()")
+time.sleep(.15)
+after_isoform_rows = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState().transcriptRows)"))
+assert initial_rows == after_isoform_rows, f"changing transcript moved the persistent transcript rows: {initial_rows} -> {after_isoform_rows}"
+print("palette-and-transcript-order PASS", {"palette": palette_state["palette"], "rows": len(initial_rows), "stableAfterIsoformChange": initial_rows == after_isoform_rows})
+interaction_profile = json.loads(cdp.evaluate("""(async()=>{const c=document.querySelector('#atlas'),frames=[],draws=[];let last=performance.now();for(let i=0;i<90;i++){await new Promise(resolve=>requestAnimationFrame(now=>{frames.push(now-last);last=now;resolve()}));c.dispatchEvent(new WheelEvent('wheel',{deltaY:i%2?3:-3,clientX:700,clientY:450,bubbles:true,cancelable:true}));draws.push(window.genomeAtlas.getState().renderMs)}const stats=a=>{a.sort((x,y)=>x-y);return {median:+a[Math.floor(a.length*.5)].toFixed(2),p95:+a[Math.floor(a.length*.95)].toFixed(2)}};return JSON.stringify({frames:stats(frames),drawMs:stats(draws),fps:+(1000/(frames.reduce((a,b)=>a+b,0)/frames.length)).toFixed(1)})})()"""))
+print("linear-interaction-profile", interaction_profile)
 cdp.evaluate("document.querySelector('#orientation').value='orthogonal';document.querySelector('#orientation').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#viewpoint').value='neighborhood';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
 time.sleep(.45)
 orthogonal = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
@@ -374,6 +387,10 @@ assert spatial_gene["selectedRegion"] and spatial_gene["selectedRegion"]["chromo
 selection_panel = cdp.evaluate("document.querySelector('#nucleus-selection').textContent")
 assert "MBNL1" in selection_panel and "GRCh37" in selection_panel and "chr3:" in selection_panel, f"nucleus selection panel retained a stale bead or gene interval: {selection_panel}"
 print("Dip-C-selection-sync PASS: gene search replaced stale bead context with the mapped MBNL1 interval")
+spatial_neighbors = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.findSpatialNeighbors('3',window.genomeAtlas.getNucleusState().selectedRegion.start,window.genomeAtlas.getNucleusState().selectedRegion.end,.05,12))"))
+assert spatial_neighbors and all(item["distanceFraction"] <= .05 and item["end"] - item["start"] == 20000 for item in spatial_neighbors), f"spatial hash did not return model-resolution neighbors: {spatial_neighbors[:3]}"
+assert cdp.evaluate("document.querySelector('#spatial-neighborhood-run').disabled===false"), "spatial neighborhood control did not enable after a gene mapping"
+print("Dip-C-spatial-neighborhood PASS", {"beads": len(spatial_neighbors), "first": spatial_neighbors[0], "distanceUnits": "fraction of model coordinate bounding span"})
 cdp.screenshot("nucleus-mbnl1-highlight.png")
 assert "mapped by Ensembl" in cdp.evaluate("document.querySelector('#nucleus-status').textContent"), "mapped-gene provenance/assembly status was not shown"
 cdp.evaluate("document.querySelector('#map-tab').click()")

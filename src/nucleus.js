@@ -46,7 +46,7 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     buffer = gl.createBuffer();
   }
   const camera = { yaw: 0.45, pitch: -0.24, zoom: 1, panX: 0, panY: 0, drag: null };
-  let groups = null, metadata = null, center = [0, 0, 0], span = 1, isolated = null, selected = null, hovered = null, selectedGenes = [], projected = [], frame = 0, lastRenderMs = 0;
+  let groups = null, metadata = null, center = [0, 0, 0], span = 1, isolated = null, selected = null, hovered = null, selectedGenes = [], neighborhood = [], spatialGrid = new Map(), spatialCellSize = 1, projected = [], renderGroups = [], sampleStride = 1, frame = 0, lastRenderMs = 0;
 
   function load(model, details = {}) {
     groups = model.groups; metadata = { ...details, resolutionBp: model.resolution, chromosomeLengths: model.lengths, beadCount: [...groups.values()].reduce((sum, points) => sum + points.length, 0) };
@@ -54,6 +54,18 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     for (const points of groups.values()) for (const p of points) { min[0] = Math.min(min[0], p.x); max[0] = Math.max(max[0], p.x); min[1] = Math.min(min[1], p.y); max[1] = Math.max(max[1], p.y); min[2] = Math.min(min[2], p.z); max[2] = Math.max(max[2], p.z); }
     center = min.map((v, i) => (v + max[i]) / 2); span = Math.max(...min.map((v, i) => max[i] - v), 1);
     camera.yaw = 0.45; camera.pitch = -0.24; camera.zoom = 1; camera.panX = 0; camera.panY = 0; isolated = null; selected = null;
+    renderGroups = [...groups].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([name, points]) => {
+      const normalized = new Float32Array(points.length * 3);
+      for (let i = 0; i < points.length; i++) { const p = points[i], j = i * 3; normalized[j] = (p.x - center[0]) / span; normalized[j + 1] = (p.y - center[1]) / span; normalized[j + 2] = (p.z - center[2]) / span; p.group = name; p.index = i; }
+      let gpuBuffer = null;
+      if (gl) { gpuBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, gpuBuffer); gl.bufferData(gl.ARRAY_BUFFER, normalized, gl.STATIC_DRAW); }
+      return { name, points, normalized, buffer: gpuBuffer };
+    });
+    spatialCellSize = span / 40; spatialGrid = new Map();
+    for (const { name, points } of renderGroups) for (const point of points) {
+      const key = `${Math.floor((point.x - center[0]) / spatialCellSize)},${Math.floor((point.y - center[1]) / spatialCellSize)},${Math.floor((point.z - center[2]) / spatialCellSize)}`;
+      let cell = spatialGrid.get(key); if (!cell) spatialGrid.set(key, cell = []); cell.push(point);
+    }
     render(); handlers.onLoad?.(metadata);
   }
   function loadText(text, details = {}) { const model = parseDipC(text, details.resolutionBp || 20000); load(model, details); }
@@ -78,12 +90,13 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     const perspective = 2.7 / (2.7 + depth * 0.16), base = Math.min(width, height) * 0.78 * camera.zoom;
     return { x: width / 2 + (x * base + camera.panX) * perspective, y: height / 2 + (y * base + camera.panY) * perspective, depth };
   }
-  function regionFor(name, bp) { const points = groups.get(name) || []; return { chromosome: keyFor(name), homolog: name.at(-1), start: bp, end: bp + metadata.resolutionBp, bp, cpg: points.find(p => p.bp === bp)?.cpg ?? null }; }
+  function lowerBound(points, bp) { let lo = 0, hi = points.length; while (lo < hi) { const mid = (lo + hi) >>> 1; if (points[mid].bp < bp) lo = mid + 1; else hi = mid; } return lo; }
+  function regionFor(name, bp) { const points = groups.get(name) || [], index = lowerBound(points, bp), point = points[index]?.bp === bp ? points[index] : null; return { chromosome: keyFor(name), homolog: name.at(-1), start: bp, end: bp + metadata.resolutionBp, bp, cpg: point?.cpg ?? null }; }
   function renderFallback(width, height, dpr) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = "#090d12"; ctx.fillRect(0, 0, width, height); projected = [];
     if (!groups) return;
     const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    const stride = Math.max(1, Math.ceil(64 / camera.zoom));
+    const stride = sampleStride = Math.max(1, Math.ceil(64 / camera.zoom));
     const lowerBound = (points, bp) => { let lo = 0, hi = points.length; while (lo < hi) { const mid = (lo + hi) >>> 1; if (points[mid].bp < bp) lo = mid + 1; else hi = mid; } return lo; };
     for (const name of names) {
       if (isolated && keyFor(name) !== isolated) continue;
@@ -93,7 +106,7 @@ export function createNucleusCanvas(canvas, handlers = {}) {
       ctx.strokeStyle = color; ctx.globalAlpha = 0.2; ctx.lineWidth = 1.05; ctx.beginPath(); let segment = false;
       let previousBp = null;
       for (let i = 0; i < points.length; i += stride) {
-        const point = points[i], position = project(point, width, height); projected.push({ ...position, group: name, bp: point.bp, cpg: point.cpg });
+        const point = points[i], position = project(point, width, height); projected.push({ x: position.x, y: position.y, group: name, bp: point.bp, cpg: point.cpg, index: i });
         if (!segment || point.bp - previousBp > metadata.resolutionBp * stride * 1.5) { if (segment) ctx.stroke(); ctx.beginPath(); ctx.moveTo(position.x, position.y); segment = true; } else ctx.lineTo(position.x, position.y);
         previousBp = point.bp;
       }
@@ -103,6 +116,7 @@ export function createNucleusCanvas(canvas, handlers = {}) {
       const mid = project(points[Math.floor(points.length / 2)], width, height); ctx.globalAlpha = 0.9; ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = color; ctx.shadowColor = "#090d12"; ctx.shadowBlur = 4; ctx.fillText(`chr${name}`, mid.x + 4, mid.y - 3); ctx.shadowBlur = 0;
       for (const [start, end, markerColor] of markers) { ctx.fillStyle = markerColor; ctx.globalAlpha = 1; for (let i = start; i < end; i++) { const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 3.6, 0, Math.PI * 2); ctx.fill(); } }
       if (selectedEnd > selectedStart) { ctx.fillStyle = selected.color || "#fff0a5"; ctx.globalAlpha = 1; for (let i = selectedStart; i < selectedEnd; i++) { const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 5, 0, Math.PI * 2); ctx.fill(); } }
+      if (neighborhood.length) { ctx.fillStyle = "#75d4ba"; ctx.globalAlpha = .95; for (const point of neighborhood) if (point.group === name) { const position = project(point, width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 3.8, 0, Math.PI * 2); ctx.fill(); } }
     }
     ctx.globalAlpha = 1;
   }
@@ -112,36 +126,46 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     if (!gl) { renderFallback(width, height, dpr); frame++; lastRenderMs = performance.now() - renderStart; return; }
     gl.clearColor(0.025, 0.04, 0.055, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.useProgram(program);
     gl.uniform1f(locations.uYaw, camera.yaw); gl.uniform1f(locations.uPitch, camera.pitch); gl.uniform1f(locations.uZoom, camera.zoom); gl.uniform2f(locations.uPan, camera.panX * 2 / width, -camera.panY * 2 / height); gl.uniform1f(locations.uAspect, height / width); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
-    projected = [];
+    projected = []; sampleStride = Math.max(1, Math.ceil(64 / camera.zoom));
     if (groups) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(locations.aPosition); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0);
-      const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-      for (const name of names) {
+      gl.enableVertexAttribArray(locations.aPosition);
+      for (const renderGroup of renderGroups) {
+        const { name, points } = renderGroup;
         if (isolated && keyFor(name) !== isolated) continue;
-        const points = groups.get(name), values = new Float32Array(points.length * 3);
-        points.forEach((p, index) => { values[index * 3] = (p.x - center[0]) / span; values[index * 3 + 1] = (p.y - center[1]) / span; values[index * 3 + 2] = (p.z - center[2]) / span; projected.push({ ...project(p, width, height), group: name, bp: p.bp, cpg: p.cpg }); });
-        gl.bufferData(gl.ARRAY_BUFFER, values, gl.STREAM_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, renderGroup.buffer); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0);
+        for (let index = 0; index < points.length; index += sampleStride) { const p = points[index], position = project(p, width, height); projected.push({ x: position.x, y: position.y, group: name, bp: p.bp, cpg: p.cpg, index }); }
         const color = colorFor(name); gl.uniform3fv(locations.uColor, color); gl.uniform1f(locations.uPoint, 0); gl.uniform1f(locations.uAlpha, 0.48);
         let lineStart = 0; for (let index = 1; index <= points.length; index++) if (index === points.length || points[index].bp - points[index - 1].bp > metadata.resolutionBp * 1.5) { if (index - lineStart > 1) gl.drawArrays(gl.LINE_STRIP, lineStart, index - lineStart); lineStart = index; }
         gl.uniform1f(locations.uPoint, 1); gl.uniform1f(locations.uAlpha, isolated ? 0.98 : 0.82); gl.drawArrays(gl.POINTS, 0, points.length);
         for (const gene of selectedGenes) if (keyFor(name) === gene.chromosome) {
-          const matches = points.filter(p => p.bp >= gene.start && p.bp < gene.end); if (!matches.length) continue;
-          const markers = new Float32Array(matches.flatMap(p => [(p.x - center[0]) / span, (p.y - center[1]) / span, (p.z - center[2]) / span]));
-          gl.bufferData(gl.ARRAY_BUFFER, markers, gl.STREAM_DRAW); gl.uniform3fv(locations.uColor, hex(gene.color || "#f2cf78")); gl.uniform1f(locations.uPointSize, 9 * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, matches.length); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
+          const startIndex = lowerBound(points, gene.start), endIndex = lowerBound(points, gene.end); if (startIndex >= endIndex) continue;
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, renderGroup.normalized.subarray(startIndex * 3, endIndex * 3), gl.STREAM_DRAW);
+          gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0); gl.uniform3fv(locations.uColor, hex(gene.color || "#f2cf78")); gl.uniform1f(locations.uPointSize, 9 * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, endIndex - startIndex); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
         }
         if (selected?.chromosome === keyFor(name) && selected.end > points[0]?.bp && selected.start <= points.at(-1)?.bp) {
-          const matches = points.filter(p => p.bp >= selected.start && p.bp < selected.end);
-          if (matches.length) { const marks = new Float32Array(matches.flatMap(p => [(p.x - center[0]) / span, (p.y - center[1]) / span, (p.z - center[2]) / span])); gl.bufferData(gl.ARRAY_BUFFER, marks, gl.STREAM_DRAW); gl.uniform3fv(locations.uColor, [1, 0.94, 0.62]); gl.uniform1f(locations.uPointSize, 10 * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, matches.length); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr)); }
+          const startIndex = lowerBound(points, selected.start), endIndex = lowerBound(points, selected.end);
+          if (startIndex < endIndex) { gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, renderGroup.normalized.subarray(startIndex * 3, endIndex * 3), gl.STREAM_DRAW); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0); gl.uniform3fv(locations.uColor, [1, 0.94, 0.62]); gl.uniform1f(locations.uPointSize, 10 * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, endIndex - startIndex); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr)); }
         }
+        const nearby = neighborhood.filter(point => point.group === name);
+        if (nearby.length) { const marks = new Float32Array(nearby.length * 3); nearby.forEach((point, index) => { const j = point.index * 3, k = index * 3; marks[k] = renderGroup.normalized[j]; marks[k + 1] = renderGroup.normalized[j + 1]; marks[k + 2] = renderGroup.normalized[j + 2]; }); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, marks, gl.STREAM_DRAW); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0); gl.uniform3fv(locations.uColor, hex("#75d4ba")); gl.uniform1f(locations.uPointSize, 8 * dpr); gl.uniform1f(locations.uAlpha, .98); gl.drawArrays(gl.POINTS, 0, nearby.length); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr)); }
       }
     }
     gl.disable(gl.DEPTH_TEST); frame++; lastRenderMs = performance.now() - renderStart;
   }
   function nearest(screenX, screenY, exact = false) {
     let best = null, bestDistance = 13 * 13;
+    if (exact && groups) {
+      const width = canvas.clientWidth, height = canvas.clientHeight;
+      for (const [name, points] of groups) if (!isolated || keyFor(name) === isolated) for (let index = 0; index < points.length; index++) { const point = points[index], position = project(point, width, height), distance = (position.x - screenX) ** 2 + (position.y - screenY) ** 2; if (distance < bestDistance) { bestDistance = distance; best = { x: position.x, y: position.y, group: name, bp: point.bp, cpg: point.cpg, index }; } }
+      return best;
+    }
     if (!exact) for (const point of projected) { const d = (point.x - screenX) ** 2 + (point.y - screenY) ** 2; if (d < bestDistance) { bestDistance = d; best = point; } }
-    else if (groups) { const width = canvas.clientWidth, height = canvas.clientHeight; for (const [name, points] of groups) if (!isolated || keyFor(name) === isolated) for (const point of points) { const position = project(point, width, height), d = (position.x - screenX) ** 2 + (position.y - screenY) ** 2; if (d < bestDistance) { bestDistance = d; best = { ...position, group: name, bp: point.bp, cpg: point.cpg }; } } }
-    return best;
+    if (!best || !groups) return null;
+    const points = groups.get(best.group), centerIndex = best.index, width = canvas.clientWidth, height = canvas.clientHeight;
+    let refined = null, refinedDistance = 13 * 13;
+    const from = Math.max(0, centerIndex - sampleStride), to = Math.min(points.length, centerIndex + sampleStride + 1);
+    for (let index = from; index < to; index++) { const point = points[index], position = project(point, width, height), distance = (position.x - screenX) ** 2 + (position.y - screenY) ** 2; if (distance < refinedDistance) { refinedDistance = distance; refined = { x: position.x, y: position.y, group: best.group, bp: point.bp, cpg: point.cpg, index }; } }
+    return refined || best;
   }
   function focusRegion(chromosome, start, end) {
     if (!groups) return false;
@@ -149,6 +173,24 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     if (!candidates.length) return false;
     const midpoint = candidates[Math.floor(candidates.length / 2)], target = project(midpoint, canvas.clientWidth, canvas.clientHeight);
     camera.panX += canvas.clientWidth / 2 - target.x; camera.panY += canvas.clientHeight / 2 - target.y; camera.zoom = Math.max(camera.zoom, 1.6); selected = { chromosome: String(chromosome).replace(/^chr/i, ""), start, end }; render(); return true;
+  }
+  function spatialNeighbors(chromosome, start, end, radiusFraction = 0.05, limit = 24) {
+    if (!groups || !spatialGrid.size) return [];
+    const chr = String(chromosome).replace(/^chr/i, ""), anchors = [];
+    for (const { name, points } of renderGroups) if (keyFor(name) === chr) { const lo = lowerBound(points, start), hi = lowerBound(points, end); if (lo >= hi) continue; let x = 0, y = 0, z = 0; for (let i = lo; i < hi; i++) { x += points[i].x; y += points[i].y; z += points[i].z; } anchors.push({ group: name, start, end, x: x / (hi - lo), y: y / (hi - lo), z: z / (hi - lo) }); }
+    if (!anchors.length) return [];
+    const radius = Math.max(spatialCellSize, Math.max(0.005, Math.min(0.25, radiusFraction)) * span), cellRange = Math.ceil(radius / spatialCellSize), seen = new Map();
+    for (const anchor of anchors) {
+      const cx = Math.floor((anchor.x - center[0]) / spatialCellSize), cy = Math.floor((anchor.y - center[1]) / spatialCellSize), cz = Math.floor((anchor.z - center[2]) / spatialCellSize), r2 = radius * radius;
+      for (let x = cx - cellRange; x <= cx + cellRange; x++) for (let y = cy - cellRange; y <= cy + cellRange; y++) for (let z = cz - cellRange; z <= cz + cellRange; z++) {
+        for (const point of spatialGrid.get(`${x},${y},${z}`) || []) {
+          if (point.group === anchor.group && point.bp >= start && point.bp < end) continue;
+          const distance = Math.hypot(point.x - anchor.x, point.y - anchor.y, point.z - anchor.z); if (distance > radius) continue;
+          const key = `${point.group}:${point.bp}`, previous = seen.get(key); if (!previous || distance < previous.distance) seen.set(key, { point, distance });
+        }
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.distance - b.distance).slice(0, limit).map(({ point, distance }) => ({ chromosome: keyFor(point.group), homolog: point.group.at(-1), start: point.bp, end: point.bp + metadata.resolutionBp, bp: point.bp, cpg: point.cpg, distanceFraction: distance / span, group: point.group, index: point.index }));
   }
   function highlightRegion(chromosome, start, end, color = "#f2cf78", focus = true) {
     const region = { chromosome: String(chromosome).replace(/^chr/i, ""), start: Number(start), end: Number(end), color };
@@ -168,5 +210,5 @@ export function createNucleusCanvas(canvas, handlers = {}) {
   canvas.addEventListener("contextmenu", event => event.preventDefault());
   canvas.addEventListener("wheel", event => { event.preventDefault(); camera.zoom = Math.max(0.55, Math.min(9, camera.zoom * Math.exp(-event.deltaY * 0.001))); render(); }, { passive: false });
   new ResizeObserver(render).observe(canvas);
-  return { render, load, loadText, loadFile, focusRegion, highlightRegion, setGeneMarkers, isolate(chromosome) { isolated = chromosome ? String(chromosome).replace(/^chr/i, "") : null; render(); }, reset() { isolated = null; selected = null; camera.yaw = 0.45; camera.pitch = -0.24; camera.zoom = 1; camera.panX = 0; camera.panY = 0; render(); }, colorForChromosome: chromosome => `rgb(${colorFor(`${chromosome}a`).map(value => Math.round(value * 255)).join(" ")})`, get chromosomes() { return groups ? [...new Set([...groups.keys()].map(keyFor))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; }, get backend() { return gl ? "WebGL" : "Canvas 2D 3D projection fallback"; }, get metadata() { return metadata; }, get selectedRegion() { return selected; }, get cameraState() { return { ...camera, drag: null, isolated, renderMs: lastRenderMs }; } };
+  return { render, load, loadText, loadFile, focusRegion, highlightRegion, setGeneMarkers, spatialNeighbors, setNeighborhood(regions) { neighborhood = regions || []; render(); }, isolate(chromosome) { isolated = chromosome ? String(chromosome).replace(/^chr/i, "") : null; render(); }, reset() { isolated = null; selected = null; neighborhood = []; camera.yaw = 0.45; camera.pitch = -0.24; camera.zoom = 1; camera.panX = 0; camera.panY = 0; render(); }, colorForChromosome: chromosome => `rgb(${colorFor(`${chromosome}a`).map(value => Math.round(value * 255)).join(" ")})`, get chromosomes() { return groups ? [...new Set([...groups.keys()].map(keyFor))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; }, get backend() { return gl ? "WebGL" : "Canvas 2D 3D projection fallback"; }, get metadata() { return metadata; }, get selectedRegion() { return selected; }, get cameraState() { return { ...camera, drag: null, isolated, renderMs: lastRenderMs }; } };
 }
