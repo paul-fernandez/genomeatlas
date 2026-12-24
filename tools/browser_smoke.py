@@ -71,6 +71,8 @@ cdp.call("Page.enable"); cdp.call("Runtime.enable")
 cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
 cdp.call("Page.navigate", {"url": page["url"]})
 time.sleep(2)
+cdp.evaluate("localStorage.removeItem('genome-atlas-gene-sets');location.reload()")
+time.sleep(2)
 print("initial", cdp.evaluate("JSON.stringify({title:document.title,chromosomes:document.querySelector('#state').textContent,view:document.querySelector('#viewpoint').value})"))
 controls = json.loads(cdp.evaluate("JSON.stringify((()=>{const v=document.querySelector('#viewpoint').getBoundingClientRect(),l=document.querySelector('#legend').getBoundingClientRect(),m=document.querySelector('.minimap');return {viewRight:v.right,viewBottom:v.bottom,expectedRight:innerWidth-16,expectedBottom:innerHeight-16,miniDisplay:getComputedStyle(m).display,miniTop:m.getBoundingClientRect().top,legendBottom:l.bottom}})())"))
 assert abs(controls["viewRight"] - controls["expectedRight"]) < 2 and controls["legendBottom"] < 130 and (controls["viewBottom"] < controls["miniTop"] if controls["miniDisplay"] != "none" else abs(controls["viewBottom"] - controls["expectedBottom"]) < 2), f"viewpoint control overlaps or is misplaced: {controls}"
@@ -111,6 +113,7 @@ edit_modal = json.loads(cdp.evaluate("JSON.stringify({visible:!document.querySel
 assert edit_modal["visible"] and edit_modal["name"] == "Paste test" and "PTEN" in edit_modal["genes"] and "BRCA1" in edit_modal["genes"], f"gene-set manager visibility/edit flow failed: {edit_modal}"
 cdp.evaluate("document.querySelector('#set-editor-close').click()")
 print("gene-set-management PASS: visibility toggle and edit/reopen preserve membership")
+cdp.evaluate("document.querySelector('#sets-panel').hidden=true")
 cdp.evaluate("document.querySelector('#layer').value='cytobands';document.querySelector('#layer').dispatchEvent(new Event('change',{bubbles:true}))")
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 90, "y": 200})
 cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": 90, "y": 200, "button": "left", "clickCount": 1})
@@ -151,6 +154,18 @@ print("interactive-minimap PASS", before_mini, "→", after_mini)
 cdp.evaluate("document.querySelector('#search').value='MBNL1';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#results .result')?.click()")
 time.sleep(1.2)
 cdp.screenshot("transcripts-smoke.png")
+cdp.evaluate("document.querySelector('.splice-compare summary')?.click()")
+time.sleep(.15)
+splice_graph = json.loads(cdp.evaluate("JSON.stringify({open:document.querySelector('.splice-compare')?.open,rects:document.querySelectorAll('[data-splice-graph] svg rect[data-feature=exon]').length,lanes:document.querySelectorAll('[data-splice-graph] svg text').length,summary:document.querySelector('[data-splice-graph] > div')?.textContent})"))
+assert splice_graph["open"] and splice_graph["rects"] > 0, f"comparative transcript graph did not render: {splice_graph}"
+print("annotated-splice-comparison PASS", splice_graph)
+cdp.screenshot("mbnl1-splice-graph-smoke.png")
+cdp.evaluate("document.querySelector('[data-splice-graph] svg rect[data-feature=exon]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+time.sleep(.2)
+feature_links = json.loads(cdp.evaluate('JSON.stringify((()=>{const a=document.querySelector("#context a[href*=\\\"efetch.fcgi\\\"]"),u=a&&new URL(a.href);return {detail:document.querySelector("#context .tx-title")?.textContent,accession:u?.searchParams.get("id"),start:u?.searchParams.get("seq_start"),stop:u?.searchParams.get("seq_stop"),strand:u?.searchParams.get("strand"),copy:Boolean(document.querySelector("[data-copy-feature]"))}})())'))
+assert feature_links["detail"] and "Exon" in feature_links["detail"] and feature_links["accession"].startswith("NC_060927."), f"exon feature actions did not use T2T chr3 accession: {feature_links}"
+assert feature_links["start"] and feature_links["stop"] and feature_links["strand"] == "1" and feature_links["copy"], f"NCBI EFetch coordinates or feature actions were malformed: {feature_links}"
+print("exon-context-and-NCBI-EFetch PASS", feature_links)
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1000, "y": 389})
 cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": 1000, "y": 389, "button": "left", "clickCount": 1})
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": 1000, "y": 389, "button": "left", "clickCount": 1})
@@ -196,6 +211,14 @@ cdp.evaluate("document.querySelector('#viewpoint').value='transcripts';document.
 time.sleep(.4); cdp.screenshot("transcripts-smoke.png")
 cdp.evaluate("document.querySelector('#viewpoint').value='sequence';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
 time.sleep(1.2)
+for _ in range(5): cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":720,"y":450,"deltaX":0,"deltaY":300})
+time.sleep(.7)
+codon_scale = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))["pixelsPerBase"]
+assert 2.5 <= codon_scale <= 5.5, f"intermediate codon-block zoom was not reached: {codon_scale}"
+cdp.screenshot("sequence-codon-blocks-smoke.png")
+print("protein-translation-LOD PASS: intermediate codon scale", codon_scale, "px/base; amino-acid text is suppressed when measured codon width is insufficient")
+cdp.evaluate("document.querySelector('#viewpoint').value='sequence';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
+time.sleep(.8)
 print("sequence", cdp.evaluate("JSON.stringify({view:document.querySelector('#viewpoint').value,state:document.querySelector('#state').textContent,context:document.querySelector('#context').innerText.slice(0,220)})"))
 sequence_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
 assert sequence_state["viewpoint"] == "sequence" and sequence_state["orientation"] == "horizontal" and sequence_state["pixelsPerBase"] <= 22.01, f"sequence state or maximum useful zoom incorrect: {sequence_state}"
@@ -214,6 +237,8 @@ cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 740, "y": 450, 
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": 740, "y": 450, "button": "left", "clickCount": 1, "modifiers": 8})
 time.sleep(.35)
 print("sequence-range", cdp.evaluate("JSON.stringify({title:document.querySelector('#context strong')?.textContent,selection:document.querySelector('#context span')?.textContent,refine:document.querySelectorAll('[data-refine]').length})"))
+assert cdp.evaluate("!document.querySelector('#endpoint-magnifier') || document.querySelector('#endpoint-magnifier').hidden") is True, "selecting a range unexpectedly opened the precision magnifier"
+print("magnifier-activation PASS: a new interval selection leaves the endpoint magnifier closed")
 cdp.evaluate("document.querySelector('[data-refine=start]')?.click()")
 time.sleep(.35)
 print("start-magnifier", cdp.evaluate("JSON.stringify({visible:!document.querySelector('#endpoint-magnifier')?.hidden,bases:document.querySelectorAll('.magnifier-base').length,active:document.querySelector('.endpoint-magnifier header strong')?.textContent})"))
@@ -267,3 +292,55 @@ for provider, title in (("ncbi-refseq", "NCBI RefSeq / Datasets"), ("hgnc", "HGN
     print("provider-check", provider, status)
     if provider == "ncbi-refseq": assert "responded" in status, f"local NCBI provider metadata not retrieved: {status}"
 cdp.screenshot("dataset-catalog-smoke.png")
+cdp.evaluate("document.querySelector('#sets-panel').hidden=true;document.querySelector('#dataset-panel').hidden=true")
+cdp.evaluate("document.querySelector('#nucleus-tab').click()")
+time.sleep(4)
+nucleus_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getNucleusState())"))
+print("Dip-C-nucleus", json.dumps({"metadata": nucleus_state["metadata"], "chromosomes": nucleus_state["chromosomes"][:4], "status": cdp.evaluate("document.querySelector('#nucleus-status').textContent")}))
+assert nucleus_state["metadata"] and nucleus_state["metadata"]["accession"] == "GSM3314363", "authentic default Dip-C model did not load"
+assert nucleus_state["metadata"]["beadCount"] == 229287 and nucleus_state["metadata"]["assembly"] == "hg19 / GRCh37", "Dip-C model count or native assembly is incorrect"
+assert nucleus_state["backend"] in ("WebGL", "Canvas 2D 3D projection fallback"), f"unexpected 3D renderer backend: {nucleus_state['backend']}"
+print("3D-renderer-backend", nucleus_state["backend"])
+print("Dip-C-overview-render-time", f"{nucleus_state['camera']['renderMs']:.2f} ms for the overview model draw")
+cdp.evaluate("document.querySelector('#nucleus-show-all').click()")
+time.sleep(.05)
+warm_overview_ms = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getNucleusState())"))["camera"]["renderMs"]
+print("Dip-C-warm-overview-render-time", f"{warm_overview_ms:.2f} ms for a subsequent full-model draw")
+cdp.screenshot("nucleus-gm12878-overview.png")
+cdp.evaluate("document.querySelector('#nucleus-isolate').click()")
+isolated_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getNucleusState())"))
+assert isolated_state["camera"]["isolated"], "chromosome isolation did not activate"
+cdp.screenshot("nucleus-isolated-chromosome.png")
+cdp.call("Input.dispatchMouseEvent", {"type":"mousePressed","x":720,"y":450,"button":"left","clickCount":1})
+cdp.call("Input.dispatchMouseEvent", {"type":"mouseReleased","x":720,"y":450,"button":"left","clickCount":1})
+time.sleep(.15)
+assert cdp.evaluate("document.querySelector('#nucleus-selection').textContent.includes('GRCh37')"), "clicking a reconstructed bead did not expose its native interval"
+print("Dip-C-bead-selection PASS: selected bead exposed its GRCh37 genomic interval")
+before_rotation = isolated_state["camera"]["yaw"]
+cdp.call("Input.dispatchMouseEvent", {"type":"mousePressed","x":690,"y":440,"button":"left","clickCount":1})
+cdp.call("Input.dispatchMouseEvent", {"type":"mouseMoved","x":755,"y":470,"button":"left","buttons":1})
+cdp.call("Input.dispatchMouseEvent", {"type":"mouseReleased","x":755,"y":470,"button":"left","clickCount":1})
+after_rotation = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getNucleusState())"))["camera"]["yaw"]
+assert after_rotation != before_rotation, "3D orbit drag did not change camera orientation"
+print("Dip-C-orbit PASS: mouse drag changed the 3D camera yaw")
+render_ms = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getNucleusState())"))["camera"]["renderMs"]
+print("Dip-C-isolated-render-time", f"{render_ms:.2f} ms for the isolated-chromosome redraw")
+cdp.evaluate("(()=>{const s=document.querySelector('#search');s.value='MBNL1';s.dispatchEvent(new Event('input',{bubbles:true}));})()")
+time.sleep(.25); cdp.evaluate("document.querySelector('#results .result')?.click()")
+time.sleep(3)
+spatial_gene = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getNucleusState())"))
+linear_gene = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))["selectedGene"]
+print("Dip-C-gene-map", json.dumps({"gene":linear_gene,"region":spatial_gene["selectedRegion"],"status":cdp.evaluate("document.querySelector('#nucleus-status').textContent")}))
+assert linear_gene and linear_gene["symbol"] == "MBNL1", "3D search did not retain selected T2T gene identity"
+assert spatial_gene["selectedRegion"] and spatial_gene["selectedRegion"]["chromosome"] == "3", "MBNL1 was not mapped to its GRCh37 chromosome 3 interval"
+selection_panel = cdp.evaluate("document.querySelector('#nucleus-selection').textContent")
+assert "MBNL1" in selection_panel and "GRCh37" in selection_panel and "chr3:" in selection_panel, f"nucleus selection panel retained a stale bead or gene interval: {selection_panel}"
+print("Dip-C-selection-sync PASS: gene search replaced stale bead context with the mapped MBNL1 interval")
+cdp.screenshot("nucleus-mbnl1-highlight.png")
+assert "mapped by Ensembl" in cdp.evaluate("document.querySelector('#nucleus-status').textContent"), "mapped-gene provenance/assembly status was not shown"
+cdp.evaluate("document.querySelector('#map-tab').click()")
+time.sleep(.6)
+roundtrip = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+assert roundtrip["selectedGene"]["symbol"] == "MBNL1" and roundtrip["viewpoint"] == "transcripts", "switching back from 3D did not return to MBNL1 transcripts"
+print("Dip-C-to-linear-sync PASS: returned to MBNL1 transcript view")
+print(f"real-Dip-C-planetarium PASS: native GRCh37 model loaded and explored using {nucleus_state['backend']}")

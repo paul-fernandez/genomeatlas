@@ -1,109 +1,172 @@
-const CHR_COLORS = ["#71d7bb", "#8eaee5", "#d8a1c5", "#e4bd74", "#77aeb8", "#c38fd5", "#e88772", "#90bf76", "#cf9b69", "#8ba0d1", "#c7c46f", "#d287a4", "#79c1ad", "#a99bd1", "#d6a969", "#74a9cc", "#c9867b", "#9fbd87", "#b28bc0", "#d8aa82", "#78b9c0", "#d68daf", "#9bafe2", "#c1aa6c"];
+const CHR_COLORS = ["#62cbb1", "#86a9e3", "#ce91b7", "#dfb565", "#62a6b5", "#b184cd", "#df806e", "#82b36a", "#c59061", "#768dc6", "#b5b35e", "#c87592", "#66b59f", "#9889c3", "#c59958", "#689bbc", "#bd7369", "#86a66d", "#a477b0", "#c79670", "#66a9b0", "#c77d9f", "#8297d2", "#b39b5e"];
+const hex = value => [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16) / 255);
+const chrKey = value => value.replace(/^chr/i, "").replace(/[ab]$/i, "").replace(/^0+/, "");
 
-export function parseDipC(text) {
-  const groups = new Map();
+export function parseDipC(text, resolution = 20000) {
+  const groups = new Map(), lengths = new Map();
   for (const line of text.split(/\r?\n/)) {
+    if (!line) continue;
+    if (line.startsWith("#chromosome:")) {
+      const match = line.match(/^#chromosome:\s*(\S+)\s+(\d+)/);
+      if (match) lengths.set(match[1], Number(match[2]));
+      continue;
+    }
     const fields = line.trim().split(/\s+/);
-    if (fields.length < 5 || fields[0].startsWith("#")) continue;
-    const [chrom, pos, xs, ys, zs] = fields, bp = Number(pos), x = Number(xs), y = Number(ys), z = Number(zs);
-    if (!Number.isFinite(bp + x + y + z)) continue;
-    const key = chrom.replace(/^chr/i, "");
-    let points = groups.get(key);
-    if (!points) groups.set(key, points = []);
-    points.push({ bp, x, y, z });
+    if (fields.length < 5) continue;
+    const [name, pos, xs, ys, zs, cpg] = fields;
+    const point = { bp: Number(pos), x: Number(xs), y: Number(ys), z: Number(zs), cpg: Number(cpg) };
+    if (!Number.isFinite(point.bp + point.x + point.y + point.z)) continue;
+    let points = groups.get(name);
+    if (!points) groups.set(name, points = []);
+    points.push(point);
   }
   for (const points of groups.values()) points.sort((a, b) => a.bp - b.bp);
   if (!groups.size) throw new Error("No Dip-C rows found. Expected chromosome, position, x, y, z columns.");
-  return groups;
-}
-function resolutionBp(value) {
-  const match = value.match(/([\d.]+)\s*(kb|mb|bp)?/i);
-  if (!match) return 20000;
-  const n = Number(match[1]), unit = (match[2] || "bp").toLowerCase();
-  return n * (unit === "mb" ? 1e6 : unit === "kb" ? 1e3 : 1);
+  return { groups, lengths, resolution };
 }
 
-async function readModelFile(file) {
-  if (!file.name.endsWith(".gz")) return file.text();
-  if (!("DecompressionStream" in globalThis)) throw new Error("This browser cannot decompress .gz files. Choose the uncompressed .3dg file.");
-  const stream = file.stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Response(stream).text();
+function shader(gl, type, source) {
+  const value = gl.createShader(type); gl.shaderSource(value, source); gl.compileShader(value);
+  if (!gl.getShaderParameter(value, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(value));
+  return value;
 }
 
-export function createNucleusCanvas(canvas) {
-  const ctx = canvas.getContext("2d"), camera = { yaw: .35, pitch: -.2, zoom: 1, panX: 0, panY: 0, drag: null };
-  let chromosomes = null, metadata = null;
-
-  function load(groups, details) {
-    chromosomes = groups;
-    metadata = details;
-    camera.yaw = .35; camera.pitch = -.2; camera.zoom = 1; camera.panX = 0; camera.panY = 0;
-    render();
+export function createNucleusCanvas(canvas, handlers = {}) {
+  const gl = canvas.getContext("webgl", { antialias: true, alpha: false, powerPreference: "high-performance" });
+  const ctx = gl ? null : canvas.getContext("2d", { alpha: false });
+  if (!gl && !ctx) throw new Error("Neither WebGL nor Canvas 2D is available in this browser.");
+  let program = null, locations = {}, buffer = null;
+  if (gl) {
+    program = gl.createProgram();
+    gl.attachShader(program, shader(gl, gl.VERTEX_SHADER, `attribute vec3 aPosition; uniform float uYaw; uniform float uPitch; uniform float uZoom; uniform vec2 uPan; uniform float uAspect; uniform float uPointSize; varying float vDepth; void main(){float cy=cos(uYaw),sy=sin(uYaw),cp=cos(uPitch),sp=sin(uPitch);vec3 p=aPosition;float x=p.x*cy-p.z*sy;float z=p.x*sy+p.z*cy;float y=p.y*cp-z*sp;float depth=p.y*sp+z*cp;float perspective=2.7/(2.7+depth*0.16);gl_Position=vec4((x*uAspect+uPan.x)*uZoom*perspective,(y+uPan.y)*uZoom*perspective,depth*0.04,1.0);gl_PointSize=uPointSize*perspective;vDepth=depth;}`));
+    gl.attachShader(program, shader(gl, gl.FRAGMENT_SHADER, `precision mediump float; uniform vec3 uColor; uniform float uAlpha; uniform float uPoint; varying float vDepth; void main(){if(uPoint>0.5){vec2 d=gl_PointCoord-vec2(0.5);if(dot(d,d)>0.25)discard;}float light=clamp(1.0-vDepth*0.022,0.68,1.18);gl_FragColor=vec4(uColor*light,uAlpha);}`));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    locations = Object.fromEntries(["aPosition", "uYaw", "uPitch", "uZoom", "uPan", "uAspect", "uPointSize", "uColor", "uAlpha", "uPoint"].map(name => [name, gl.getUniformLocation(program, name)]));
+    buffer = gl.createBuffer();
   }
-  async function loadFile(file, details) {
-    if (!file) return;
-    load(parseDipC(await readModelFile(file)), { ...details, fileName: file.name });
-  }
+  const camera = { yaw: 0.45, pitch: -0.24, zoom: 1, panX: 0, panY: 0, drag: null };
+  let groups = null, metadata = null, center = [0, 0, 0], span = 1, isolated = null, selected = null, hovered = null, selectedGenes = [], projected = [], frame = 0, lastRenderMs = 0;
 
-  function render() {
+  function load(model, details = {}) {
+    groups = model.groups; metadata = { ...details, resolutionBp: model.resolution, chromosomeLengths: model.lengths, beadCount: [...groups.values()].reduce((sum, points) => sum + points.length, 0) };
+    let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (const points of groups.values()) for (const p of points) { min[0] = Math.min(min[0], p.x); max[0] = Math.max(max[0], p.x); min[1] = Math.min(min[1], p.y); max[1] = Math.max(max[1], p.y); min[2] = Math.min(min[2], p.z); max[2] = Math.max(max[2], p.z); }
+    center = min.map((v, i) => (v + max[i]) / 2); span = Math.max(...min.map((v, i) => max[i] - v), 1);
+    camera.yaw = 0.45; camera.pitch = -0.24; camera.zoom = 1; camera.panX = 0; camera.panY = 0; isolated = null; selected = null;
+    render(); handlers.onLoad?.(metadata);
+  }
+  function loadText(text, details = {}) { const model = parseDipC(text, details.resolutionBp || 20000); load(model, details); }
+  async function loadFile(file, details = {}) {
+    const response = await fetch(URL.createObjectURL(file));
+    const stream = file.name.endsWith(".gz") ? response.body.pipeThrough(new DecompressionStream("gzip")) : response.body;
+    loadText(await new Response(stream).text(), { ...details, fileName: file.name });
+  }
+  function resize() {
     const rect = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
-    if (!rect.width || !rect.height) return;
-    canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(rect.height * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const w = rect.width, h = rect.height;
-    ctx.fillStyle = "#090d12"; ctx.fillRect(0, 0, w, h);
-    if (!chromosomes) {
-      ctx.textAlign = "center"; ctx.fillStyle = "#e7edf2"; ctx.font = "600 18px system-ui";
-      ctx.fillText("No reconstructed genome is loaded", w / 2, h / 2 - 24);
-      ctx.fillStyle = "#aab7c0"; ctx.font = "13px system-ui";
-      ctx.fillText("Choose a published Dip-C .3dg file to inspect its reported coordinates.", w / 2, h / 2 + 4);
-      ctx.fillText("No chromosome positions or nuclear boundary are inferred from sequence alone.", w / 2, h / 2 + 27);
-      return;
-    }
-    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-    for (const points of chromosomes.values()) for (const p of points) {
-      for (const [i, value] of [p.x, p.y, p.z].entries()) { min[i] = Math.min(min[i], value); max[i] = Math.max(max[i], value); }
-    }
-    const center = min.map((v, i) => (v + max[i]) / 2), span = Math.max(...min.map((v, i) => max[i] - v), 1);
-    const scale = Math.min(w, h) * .39 / span * camera.zoom, cx = w / 2 + camera.panX, cy = h / 2 + camera.panY;
-    const cyaw = Math.cos(camera.yaw), syaw = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
-    const project = p => {
-      const x = (p.x - center[0]) * scale, y = (p.y - center[1]) * scale, z = (p.z - center[2]) * scale;
-      const rx = x * cyaw - z * syaw, rz = x * syaw + z * cyaw, ry = y * cp - rz * sp, depth = y * sp + rz * cp;
-      return { x: cx + rx, y: cy + ry, depth };
-    };
-    const ordered = [...chromosomes].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-    let ci = 0; const gapLimit = resolutionBp(metadata.resolution) * 2.5;
-    for (const [name, points] of ordered) {
-      const color = CHR_COLORS[ci++ % CHR_COLORS.length];
-      ctx.beginPath(); let started = false, previous = null;
-      for (const point of points) {
-        const p = project(point);
-        if (!previous || point.bp - previous.bp > gapLimit) { if (started) ctx.stroke(); ctx.beginPath(); ctx.moveTo(p.x, p.y); started = true; }
-        else ctx.lineTo(p.x, p.y);
-        previous = point;
-      }
-      ctx.strokeStyle = color + "d8"; ctx.lineWidth = 1.6; ctx.stroke();
-      if (points.length) {
-        const p = project(points[Math.floor(points.length / 2)]);
-        ctx.fillStyle = color; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText(`chr${name}`, p.x + 4, p.y - 3);
-      }
-    }
-    ctx.textAlign = "left"; ctx.fillStyle = "#d9e4e9"; ctx.font = "12px system-ui";
-    ctx.fillText(`${metadata.accession} · ${metadata.sample} · ${metadata.assembly} · ${metadata.resolution}`, 18, 28);
-    ctx.fillStyle = "#9eacb5"; ctx.fillText("Dip-C inferred coordinates · model units · no calibrated nuclear boundary", 18, 47);
+    const width = Math.max(1, Math.round(rect.width * dpr)), height = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    gl?.viewport(0, 0, width, height);
+    return { width: rect.width || 1, height: rect.height || 1, dpr };
   }
-  canvas.addEventListener("pointerdown", event => { canvas.setPointerCapture(event.pointerId); camera.drag = { x: event.clientX, y: event.clientY, pan: event.shiftKey || event.button === 2 }; });
+  function keyFor(name) { return chrKey(name); }
+  function colorFor(name) { const numeric = Number(keyFor(name)), index = Number.isFinite(numeric) && numeric ? numeric - 1 : keyFor(name).toUpperCase() === "X" ? 22 : 23; const base = hex(CHR_COLORS[index % CHR_COLORS.length]); return name.endsWith("b") ? base.map(value => Math.min(1, value * 1.14 + 0.04)) : base; }
+  function project(point, width, height) {
+    const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
+    const x0 = (point.x - center[0]) / span, y0 = (point.y - center[1]) / span, z0 = (point.z - center[2]) / span;
+    const x = x0 * cy - z0 * sy, z = x0 * sy + z0 * cy, y = y0 * cp - z * sp, depth = y0 * sp + z * cp;
+    const perspective = 2.7 / (2.7 + depth * 0.16), base = Math.min(width, height) * 0.78 * camera.zoom;
+    return { x: width / 2 + (x * base + camera.panX) * perspective, y: height / 2 + (y * base + camera.panY) * perspective, depth };
+  }
+  function regionFor(name, bp) { const points = groups.get(name) || []; return { chromosome: keyFor(name), homolog: name.at(-1), start: bp, end: bp + metadata.resolutionBp, bp, cpg: points.find(p => p.bp === bp)?.cpg ?? null }; }
+  function renderFallback(width, height, dpr) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = "#090d12"; ctx.fillRect(0, 0, width, height); projected = [];
+    if (!groups) return;
+    const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const stride = Math.max(1, Math.ceil(64 / camera.zoom));
+    const lowerBound = (points, bp) => { let lo = 0, hi = points.length; while (lo < hi) { const mid = (lo + hi) >>> 1; if (points[mid].bp < bp) lo = mid + 1; else hi = mid; } return lo; };
+    for (const name of names) {
+      if (isolated && keyFor(name) !== isolated) continue;
+      const points = groups.get(name), rgb = colorFor(name).map(value => Math.round(value * 255)), color = `rgb(${rgb.join(",")})`;
+      const markers = selectedGenes.filter(gene => gene.chromosome === keyFor(name)).map(gene => [lowerBound(points, gene.start), lowerBound(points, gene.end), gene.color || "#f2cf78"]).filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
+      const selectedStart = selected?.chromosome === keyFor(name) ? lowerBound(points, selected.start) : points.length, selectedEnd = selected?.chromosome === keyFor(name) ? lowerBound(points, selected.end) : points.length;
+      ctx.strokeStyle = color; ctx.globalAlpha = 0.2; ctx.lineWidth = 1.05; ctx.beginPath(); let segment = false;
+      let previousBp = null;
+      for (let i = 0; i < points.length; i += stride) {
+        const point = points[i], position = project(point, width, height); projected.push({ ...position, group: name, bp: point.bp, cpg: point.cpg });
+        if (!segment || point.bp - previousBp > metadata.resolutionBp * stride * 1.5) { if (segment) ctx.stroke(); ctx.beginPath(); ctx.moveTo(position.x, position.y); segment = true; } else ctx.lineTo(position.x, position.y);
+        previousBp = point.bp;
+      }
+      if (segment) ctx.stroke(); ctx.globalAlpha = 0.48; ctx.fillStyle = color;
+      let markerIndex = 0;
+      for (let i = 0; i < points.length; i += stride) { while (markerIndex < markers.length && markers[markerIndex][1] <= i) markerIndex++; if (markerIndex < markers.length && markers[markerIndex][0] <= i || i >= selectedStart && i < selectedEnd) continue; const position = project(points[i], width, height); ctx.fillRect(Math.round(position.x) - .8, Math.round(position.y) - .8, 1.6, 1.6); }
+      const mid = project(points[Math.floor(points.length / 2)], width, height); ctx.globalAlpha = 0.9; ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = color; ctx.shadowColor = "#090d12"; ctx.shadowBlur = 4; ctx.fillText(`chr${name}`, mid.x + 4, mid.y - 3); ctx.shadowBlur = 0;
+      for (const [start, end, markerColor] of markers) { ctx.fillStyle = markerColor; ctx.globalAlpha = 1; for (let i = start; i < end; i++) { const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 3.6, 0, Math.PI * 2); ctx.fill(); } }
+      if (selectedEnd > selectedStart) { ctx.fillStyle = selected.color || "#fff0a5"; ctx.globalAlpha = 1; for (let i = selectedStart; i < selectedEnd; i++) { const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 5, 0, Math.PI * 2); ctx.fill(); } }
+    }
+    ctx.globalAlpha = 1;
+  }
+  function render() {
+    const renderStart = performance.now();
+    const { width, height, dpr } = resize();
+    if (!gl) { renderFallback(width, height, dpr); frame++; lastRenderMs = performance.now() - renderStart; return; }
+    gl.clearColor(0.025, 0.04, 0.055, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.useProgram(program);
+    gl.uniform1f(locations.uYaw, camera.yaw); gl.uniform1f(locations.uPitch, camera.pitch); gl.uniform1f(locations.uZoom, camera.zoom); gl.uniform2f(locations.uPan, camera.panX * 2 / width, -camera.panY * 2 / height); gl.uniform1f(locations.uAspect, height / width); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
+    projected = [];
+    if (groups) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(locations.aPosition); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0);
+      const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      for (const name of names) {
+        if (isolated && keyFor(name) !== isolated) continue;
+        const points = groups.get(name), values = new Float32Array(points.length * 3);
+        points.forEach((p, index) => { values[index * 3] = (p.x - center[0]) / span; values[index * 3 + 1] = (p.y - center[1]) / span; values[index * 3 + 2] = (p.z - center[2]) / span; projected.push({ ...project(p, width, height), group: name, bp: p.bp, cpg: p.cpg }); });
+        gl.bufferData(gl.ARRAY_BUFFER, values, gl.STREAM_DRAW);
+        const color = colorFor(name); gl.uniform3fv(locations.uColor, color); gl.uniform1f(locations.uPoint, 0); gl.uniform1f(locations.uAlpha, 0.48);
+        let lineStart = 0; for (let index = 1; index <= points.length; index++) if (index === points.length || points[index].bp - points[index - 1].bp > metadata.resolutionBp * 1.5) { if (index - lineStart > 1) gl.drawArrays(gl.LINE_STRIP, lineStart, index - lineStart); lineStart = index; }
+        gl.uniform1f(locations.uPoint, 1); gl.uniform1f(locations.uAlpha, isolated ? 0.98 : 0.82); gl.drawArrays(gl.POINTS, 0, points.length);
+        for (const gene of selectedGenes) if (keyFor(name) === gene.chromosome) {
+          const matches = points.filter(p => p.bp >= gene.start && p.bp < gene.end); if (!matches.length) continue;
+          const markers = new Float32Array(matches.flatMap(p => [(p.x - center[0]) / span, (p.y - center[1]) / span, (p.z - center[2]) / span]));
+          gl.bufferData(gl.ARRAY_BUFFER, markers, gl.STREAM_DRAW); gl.uniform3fv(locations.uColor, hex(gene.color || "#f2cf78")); gl.uniform1f(locations.uPointSize, 9 * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, matches.length); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
+        }
+        if (selected?.chromosome === keyFor(name) && selected.end > points[0]?.bp && selected.start <= points.at(-1)?.bp) {
+          const matches = points.filter(p => p.bp >= selected.start && p.bp < selected.end);
+          if (matches.length) { const marks = new Float32Array(matches.flatMap(p => [(p.x - center[0]) / span, (p.y - center[1]) / span, (p.z - center[2]) / span])); gl.bufferData(gl.ARRAY_BUFFER, marks, gl.STREAM_DRAW); gl.uniform3fv(locations.uColor, [1, 0.94, 0.62]); gl.uniform1f(locations.uPointSize, 10 * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, matches.length); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr)); }
+        }
+      }
+    }
+    gl.disable(gl.DEPTH_TEST); frame++; lastRenderMs = performance.now() - renderStart;
+  }
+  function nearest(screenX, screenY, exact = false) {
+    let best = null, bestDistance = 13 * 13;
+    if (!exact) for (const point of projected) { const d = (point.x - screenX) ** 2 + (point.y - screenY) ** 2; if (d < bestDistance) { bestDistance = d; best = point; } }
+    else if (groups) { const width = canvas.clientWidth, height = canvas.clientHeight; for (const [name, points] of groups) if (!isolated || keyFor(name) === isolated) for (const point of points) { const position = project(point, width, height), d = (position.x - screenX) ** 2 + (position.y - screenY) ** 2; if (d < bestDistance) { bestDistance = d; best = { ...position, group: name, bp: point.bp, cpg: point.cpg }; } } }
+    return best;
+  }
+  function focusRegion(chromosome, start, end) {
+    if (!groups) return false;
+    const candidates = [...groups.keys()].filter(name => keyFor(name) === String(chromosome).replace(/^chr/i, "")).flatMap(name => groups.get(name).filter(p => p.bp >= start && p.bp <= end));
+    if (!candidates.length) return false;
+    const midpoint = candidates[Math.floor(candidates.length / 2)], target = project(midpoint, canvas.clientWidth, canvas.clientHeight);
+    camera.panX += canvas.clientWidth / 2 - target.x; camera.panY += canvas.clientHeight / 2 - target.y; camera.zoom = Math.max(camera.zoom, 1.6); selected = { chromosome: String(chromosome).replace(/^chr/i, ""), start, end }; render(); return true;
+  }
+  function highlightRegion(chromosome, start, end, color = "#f2cf78", focus = true) {
+    const region = { chromosome: String(chromosome).replace(/^chr/i, ""), start: Number(start), end: Number(end), color };
+    if (!groups || ![...groups.keys()].some(name => keyFor(name) === region.chromosome && groups.get(name).some(p => p.bp >= region.start && p.bp < region.end))) return false;
+    selected = region; if (focus) focusRegion(region.chromosome, region.start, region.end); else render(); return true;
+  }
+  function setGeneMarkers(genes) { selectedGenes = genes.filter(gene => Number.isFinite(gene.start) && Number.isFinite(gene.end)); render(); }
+  canvas.addEventListener("pointerdown", event => { if (!groups) return; canvas.setPointerCapture(event.pointerId); camera.drag = { x: event.clientX, y: event.clientY, pan: event.shiftKey || event.button === 2, moved: false }; });
   canvas.addEventListener("pointermove", event => {
-    if (!camera.drag || !chromosomes) return;
-    const dx = event.clientX - camera.drag.x, dy = event.clientY - camera.drag.y;
-    if (camera.drag.pan) { camera.panX += dx; camera.panY += dy; }
-    else { camera.yaw += dx * .008; camera.pitch = Math.max(-1.2, Math.min(1.2, camera.pitch + dy * .008)); }
-    camera.drag.x = event.clientX; camera.drag.y = event.clientY; render();
+    const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
+    if (camera.drag) { const dx = event.clientX - camera.drag.x, dy = event.clientY - camera.drag.y; camera.drag.moved ||= Math.hypot(dx, dy) > 3; if (camera.drag.pan) { camera.panX += dx; camera.panY += dy; } else { camera.yaw += dx * 0.008; camera.pitch = Math.max(-1.35, Math.min(1.35, camera.pitch + dy * 0.008)); } camera.drag.x = event.clientX; camera.drag.y = event.clientY; render(); return; }
+    const item = nearest(x, y); canvas.style.cursor = item ? "pointer" : "grab";
+    if (item) { const current = `${item.group}:${item.bp}`; if (current !== hovered) { hovered = current; handlers.onHover?.(regionFor(item.group, item.bp)); } } else if (hovered) { hovered = null; handlers.onHover?.(null); }
   });
-  canvas.addEventListener("pointerup", () => { camera.drag = null; });
+  canvas.addEventListener("pointerup", event => { if (!camera.drag) return; const moved = camera.drag.moved; camera.drag = null; if (!moved) { const rect = canvas.getBoundingClientRect(), item = nearest(event.clientX - rect.left, event.clientY - rect.top, true); if (item) { const region = regionFor(item.group, item.bp); selected = region; isolated = region.chromosome; render(); handlers.onSelect?.(region); } } });
+  canvas.addEventListener("pointercancel", () => { camera.drag = null; });
   canvas.addEventListener("contextmenu", event => event.preventDefault());
-  canvas.addEventListener("wheel", event => { event.preventDefault(); camera.zoom = Math.max(.2, Math.min(8, camera.zoom * Math.exp(-event.deltaY * .001))); render(); }, { passive: false });
+  canvas.addEventListener("wheel", event => { event.preventDefault(); camera.zoom = Math.max(0.55, Math.min(9, camera.zoom * Math.exp(-event.deltaY * 0.001))); render(); }, { passive: false });
   new ResizeObserver(render).observe(canvas);
-  render();
-  return { render, loadFile, get metadata() { return metadata; } };
+  return { render, load, loadText, loadFile, focusRegion, highlightRegion, setGeneMarkers, isolate(chromosome) { isolated = chromosome ? String(chromosome).replace(/^chr/i, "") : null; render(); }, reset() { isolated = null; selected = null; camera.yaw = 0.45; camera.pitch = -0.24; camera.zoom = 1; camera.panX = 0; camera.panY = 0; render(); }, colorForChromosome: chromosome => `rgb(${colorFor(`${chromosome}a`).map(value => Math.round(value * 255)).join(" ")})`, get chromosomes() { return groups ? [...new Set([...groups.keys()].map(keyFor))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; }, get backend() { return gl ? "WebGL" : "Canvas 2D 3D projection fallback"; }, get metadata() { return metadata; }, get selectedRegion() { return selected; }, get cameraState() { return { ...camera, drag: null, isolated, renderMs: lastRenderMs }; } };
 }

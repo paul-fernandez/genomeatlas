@@ -36,7 +36,8 @@ export const PROVIDER_CATALOG = [
   { id: "ucsc", name: "UCSC Genome Browser", category: "Reference and gene annotation", assembly: "Per UCSC browser database or GenArk assembly", url: "https://genome.ucsc.edu/", capabilities: ["assembly discovery", "sequence", "regional tracks"], status: "Public REST provider; verify the selected assembly before mapping any result." },
   { id: "encode", name: "ENCODE", category: "Regulatory elements", assembly: "Per file metadata (often GRCh38; must be checked)", url: "https://www.encodeproject.org/", capabilities: ["dataset discovery", "metadata", "processed files"], status: "This browser's direct discovery probe returned 405; no compatible track was loaded." },
   { id: "4dn", name: "4D Nucleome", category: "3D genome organization", assembly: "Per experiment/model metadata; conversion required for T2T overlays", url: "https://data.4dnucleome.org/", capabilities: ["dataset discovery", "metadata", "spatial models"], status: "This browser's public metadata probe failed; authentication may be required for files." },
-  { id: "ensembl", name: "Ensembl / GENCODE", category: "Reference and gene annotation", url: "https://rest.ensembl.org/", capabilities: ["gene lookup", "transcripts", "comparative genomics"], status: "Not connected in this build." },
+  { id: "dipc-gsm3314363", name: "Dip-C · GM12878 cell 5", category: "3D genome organization", assembly: "hg19 / GRCh37 · 20 kb nominal beads", url: "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM3314363", capabilities: ["cached spatial model", "chromosome/homolog paths", "bead-level interval mapping", "source metadata"], status: "Processed public GEO .3dg.gz file is bundled and auto-loaded in the 3D Nucleus view. Single-cell hickit reconstruction; XYZ units are not calibrated." },
+  { id: "ensembl", name: "Ensembl / GENCODE", category: "Reference and gene annotation", assembly: "GRCh37 for the Dip-C spatial model", url: "https://grch37.rest.ensembl.org/", capabilities: ["GRCh37 symbol lookup", "regional gene lookup", "assembly metadata", "cached retrieval"], status: "GRCh37 lookup supports mapping gene identity into the Dip-C model; coordinates are never reused as T2T positions." },
   { id: "gtex", name: "GTEx", category: "Expression and splicing", url: "https://gtexportal.org/", capabilities: ["expression", "eQTL", "sQTL"], status: "Not connected; bulk data require selective preprocessing." },
   { id: "hpa", name: "Human Protein Atlas", category: "Protein localization", url: "https://www.proteinatlas.org/", capabilities: ["tissue expression", "cell localization"], status: "Not connected." },
   { id: "uniprot", name: "UniProt", category: "Protein function", url: "https://www.uniprot.org/", capabilities: ["protein sequence", "domains", "functional regions"], status: "Not connected." },
@@ -69,6 +70,18 @@ export function createProviderRegistry({ manifest, localGenes, localSequence }) 
       discover: () => cached("ucsc:genomes", () => json("https://api.genome.ucsc.edu/list/ucscGenomes"), 6 * 60 * 60_000),
       sequence: (genome, chr, start, end, signal) => cached(`ucsc-seq:${genome}:${chr}:${start}:${end}`, async () => ({ source: "UCSC Genome Browser API", assembly: genome, coordinateSystem: "0-based half-open", chromosome: chr, start, end, ...(await json(`https://api.genome.ucsc.edu/getData/sequence?genome=${encodeURIComponent(genome)};chrom=${encodeURIComponent(chr)};start=${start};end=${end}`, { signal })) }), 5 * 60_000),
       interval: (genome, track, chr, start, end, signal) => cached(`ucsc:${genome}:${track}:${chr}:${start}:${end}`, async () => ({ source: "UCSC Genome Browser API", assembly: genome, coordinateSystem: "0-based half-open", chromosome: chr, start, end, ...(await json(`https://api.genome.ucsc.edu/getData/track?genome=${encodeURIComponent(genome)};track=${encodeURIComponent(track)};chrom=${encodeURIComponent(chr)};start=${start};end=${end}`, { signal })) }), 5 * 60_000),
+    },
+    ensembl: {
+      capabilities: ["GRCh37 gene lookup", "GRCh37 regional gene lookup", "assembly validation", "cached retrieval", "provenance"],
+      lookupGRCh37Symbol: symbol => cached(`ensembl-grch37-symbol:${symbol.toLowerCase()}`, async () => {
+        const record = await json(`https://grch37.rest.ensembl.org/lookup/symbol/homo_sapiens/${encodeURIComponent(symbol)}?content-type=application/json`);
+        return { ...record, assembly: "GRCh37", source: "Ensembl GRCh37 REST", coordinateSystem: "1-based inclusive" };
+      }, 24 * 60 * 60_000),
+      overlapGRCh37: (chromosome, start, end) => cached(`ensembl-grch37-overlap:${chromosome}:${start}:${end}`, async () => {
+        const region = `${encodeURIComponent(chromosome)}:${Math.max(1, Math.floor(start))}-${Math.max(start + 1, Math.ceil(end))}`;
+        const records = await json(`https://grch37.rest.ensembl.org/overlap/region/human/${region}?feature=gene;content-type=application/json`);
+        return (Array.isArray(records) ? records : []).map(record => ({ ...record, assembly: "GRCh37", source: "Ensembl GRCh37 REST" }));
+      }, 30 * 60_000),
     },
     encode: {
       capabilities: ["dataset discovery", "metadata", "cached retrieval", "provenance"],
