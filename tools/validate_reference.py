@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import re
 import sys
@@ -15,6 +16,8 @@ DEFAULT_ZIP = Path.home() / "Downloads/ncbi_dataset.zip"
 BASE = "ncbi_dataset/data/GCF_009914755.1/"
 ATTR = re.compile(r'([A-Za-z0-9_]+) "([^"]*)"')
 COMP = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+CODONS = dict(zip((a + b + c for a in "TCAG" for b in "TCAG" for c in "TCAG"),
+                  "FFLLSSSSYY**CC*W" "LLLLPPPPHHQQRRRR" "IIIMTTTTNNKKSSRR" "VVVVAAAADDEEGGGG"))
 
 
 def attrs(text: str) -> dict[str, str]:
@@ -23,6 +26,10 @@ def attrs(text: str) -> dict[str, str]:
 
 def revcomp(seq: str) -> str:
     return seq.translate(COMP)[::-1]
+
+
+def translate(seq: str) -> str:
+    return "".join(CODONS.get(seq[i:i + 3], "X") for i in range(0, len(seq) - 2, 3))
 
 
 def main() -> None:
@@ -98,6 +105,14 @@ def main() -> None:
                     break
         reference = "".join(genomic)
         assert len(reference) >= end
+        gc_path = ROOT / "data/t2t-chm13v2/gc-100kb.json.gz"
+        with gzip.open(gc_path, "rt", encoding="utf-8") as handle:
+            gc_rows = json.load(handle)
+        gc_bin = next(row for row in gc_rows if row[0] == "1" and row[1] == 0 and row[2] == 100_000)
+        sample = reference[:100_000]
+        independent_gc = sample.count("G") + sample.count("C")
+        independent_canonical = sum(sample.count(base) for base in "ACGT")
+        assert gc_bin[3:] == [independent_gc, independent_canonical], (gc_bin, independent_gc, independent_canonical)
 
         index = json.loads(args.sequence_index.read_text())
         twobit = args.sequence_index.parent / index["file"]
@@ -119,6 +134,7 @@ def main() -> None:
             assert "".join(seq) == reference[start:stop], f"2bit interval mismatch for {gene[4]}"
 
         reference_cds = {}
+        reference_proteins = {}
         current_id = None
         chunks: list[str] = []
 
@@ -139,10 +155,28 @@ def main() -> None:
                 chunks.append(raw.decode().strip().upper())
         save_record()
 
+        current_id = None
+        chunks = []
+        for raw in zf.open(BASE + "protein.faa"):
+            if raw.startswith(b">"):
+                if current_id in protein_ids:
+                    reference_proteins[current_id] = "".join(chunks)
+                header = raw.decode()
+                m = re.match(r">([^ ]+)", header)
+                current_id = m.group(1) if m else None
+                chunks = []
+                if protein_ids <= reference_proteins.keys():
+                    break
+            elif current_id in protein_ids:
+                chunks.append(raw.decode().strip().upper())
+        if current_id in protein_ids:
+            reference_proteins[current_id] = "".join(chunks)
+
         verified = []
         for symbol, expected_strand in (("SAMD11", "+"), ("OR4F16", "-")):
             gid, item = next((gid, v) for gid, v in picks.items() if v["gene"][4] == symbol)
             matches = []
+            translation_checks = []
             for protein_id, model in item["cds"].items():
                 if protein_id not in reference_cds:
                     continue
@@ -151,19 +185,27 @@ def main() -> None:
                     revcomp(reference[start:stop]) if model["strand"] == "-" else reference[start:stop]
                     for start, stop in blocks
                 )
+                translated = translate(extracted).rstrip("*")
+                expected_protein = reference_proteins.get(protein_id, "").rstrip("*")
+                mismatch = next((i for i, (a, b) in enumerate(zip(translated, expected_protein)) if a != b), None)
+                codon = extracted[(mismatch or 0) * 3:(mismatch or 0) * 3 + 3]
+                translation_checks.append((protein_id, len(translated), len(expected_protein), translated[:12], expected_protein[:12], mismatch, codon, translated[max(0, (mismatch or 0)-4):(mismatch or 0)+5], expected_protein[max(0, (mismatch or 0)-4):(mismatch or 0)+5]))
                 if extracted == reference_cds[protein_id]:
-                    matches.append((protein_id, len(blocks), len(extracted)))
+                    matches.append((protein_id, len(blocks), len(extracted), translated == expected_protein, mismatch))
             assert matches, (f"No exact strand-aware genomic CDS match for {symbol} ({expected_strand}); "
                              f"annotation proteins={list(item['cds'])}, FASTA proteins={list(reference_cds)}, "
-                             f"lengths={[(pid,sum(b-a for a,b in m['blocks']),len(reference_cds.get(pid,''))) for pid,m in item['cds'].items()]}")
-            protein, blocks, bases = matches[0]
-            verified.append((symbol, protein, blocks, bases, expected_strand))
+                             f"lengths={[(pid,sum(b-a for a,b in m['blocks']),len(reference_cds.get(pid,''))) for pid,m in item['cds'].items()]}, "
+                             f"translations={translation_checks}")
+            protein, blocks, bases, translation_match, mismatch = matches[0]
+            verified.append((symbol, protein, blocks, bases, expected_strand, len(reference_proteins[protein]), translation_match, mismatch))
 
     print(f"PASS: compact data has {len(compact):,} genes; all {len(seqs)} chromosome lengths match {data['assembly']}")
     print(f"PASS: GTF header matches {data['annotation']}; sampled GTF gene intervals convert to 0-based half-open")
-    for name, protein, blocks, bases, strand in verified:
-        print(f"PASS: {name} ({strand} strand) {protein}: {blocks} CDS blocks, {bases:,} bases match NCBI CDS FASTA")
+    for name, protein, blocks, bases, strand, amino_acids, translation_match, mismatch in verified:
+        status = "match" if translation_match else f"differs at amino acid {mismatch + 1}"
+        print(f"PASS: {name} ({strand} strand) {protein}: {blocks} CDS blocks and {bases:,} bases match NCBI CDS FASTA; translation {status} vs NCBI protein ({amino_acids:,} aa)")
     print("PASS: range-indexed UCSC 2bit intervals exactly match the NCBI FNA for both sample genes")
+    print("PASS: chr1 0–100 kb GC and canonical-base counts match an independent NCBI FNA calculation")
 
 
 if __name__ == "__main__":

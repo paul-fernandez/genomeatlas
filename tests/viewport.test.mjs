@@ -15,11 +15,21 @@ test("screen and genomic transforms round-trip with rotation", () => {
 test("zoom preserves the world coordinate under the cursor across rotation", () => {
   const view = new GenomeViewport({ width: 1100, height: 700, centerX: 25_000_000, scale: 0.00001, zoomLevel: 100 });
   const cursor = { x: 840, y: 205 }, anchor = view.screenToWorld(cursor);
-  view.zoomAt(cursor, 100);
+  view.zoomAt(cursor, 10_000);
   const screen = view.worldToScreen(anchor);
   near(screen.x, cursor.x);
   near(screen.y, cursor.y);
   assert.ok(Math.abs(view.angle) < 1e-8, "zoom should have reached horizontal orientation");
+});
+
+test("chromosome-scale browsing stays vertical before neighborhoods rotate", () => {
+  const view = new GenomeViewport({ width: 1200, height: 800, scale: 1e-5, zoomLevel: 1 });
+  view.setZoomLevel(100);
+  near(view.angle, Math.PI / 2);
+  view.setZoomLevel(1000);
+  assert.ok(view.angle < Math.PI / 2 && view.angle > 0);
+  view.setZoomLevel(1e6);
+  near(view.angle, 0);
 });
 
 test("pan and resize preserve the expected viewport behavior", () => {
@@ -45,4 +55,21 @@ test("orientation locking preserves the center coordinate", () => {
   near(screen.y, 250);
   view.setOrientationLock(null);
   near(view.worldToScreen(center).x, 400);
+});
+
+test("axis constraints prevent lateral drift and keep chromosome ends in view", () => {
+  const view = new GenomeViewport({ width: 1000, height: 700, centerX: 1_000, centerY: 900, scale: 0.01, zoomLevel: 1 });
+  view.constrainToAxis(10_000);
+  near(view.centerY, 0);
+  assert.ok(view.centerX >= 0 && view.centerX <= 10_000);
+  view.centerX = -1e6;
+  view.panByScreen(500, 0).constrainToAxis(10_000);
+  const bounds = view.visibleBounds();
+  assert.ok(bounds.maxX >= 0 && bounds.minX <= 10_000, "the chromosome remains intersecting the viewport");
+});
+
+test("horizontal molecular navigation allows only bounded lane scrolling", () => {
+  const view = new GenomeViewport({ width: 1000, height: 700, centerY: 10_000, scale: 0.1, zoomLevel: 1e6 });
+  view.constrainToAxis(20_000_000, 240);
+  near(view.centerY, 240);
 });

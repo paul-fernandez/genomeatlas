@@ -35,24 +35,21 @@ making users wait or navigate unnecessary interface layers.
 
 ## Core visualization philosophy
 
-Genome Atlas should behave like a continuous geographical
-map of the genome.
+Genome Atlas should behave like a geographical map of the genome,
+with one coordinate-aware camera and three stable orientation states.
+Do not render a detached chromosome over the karyotype.
 
-The visualization should adapt both its annotation
-resolution and its spatial orientation as users zoom.
+### Stable orientation states
 
-### Orientation by genomic scale
+- Vertical: whole-genome karyotype, chromosomes, arms, bands and large regions.
+- Diagonal: local neighborhoods and anchored relationships.
+- Horizontal: genes, transcripts, exons, coding sequence and nucleotides.
 
-- Whole genome: vertical karyotype.
-- Chromosome: vertical orientation.
-- Large chromosomal regions: vertical orientation.
-- Genomic neighborhoods: diagonal orientation.
-- Individual genes: transition toward horizontal.
-- Transcripts and exons: horizontal orientation.
-- Nucleotide sequence: horizontal orientation.
-
-Orientation changes should occur automatically through
-smooth, scale-dependent rotation.
+Keep each orientation stable over its useful scale range. Use short eased
+transitions with hysteresis at boundaries, preserve the focal genomic coordinate,
+and keep labels upright. The diagonal angle should fit the viewport and leave
+annotation space. Genome, Chromosome, Neighborhood, Transcripts and Sequence are
+camera destinations in the same coordinate system.
 
 The diagonal angle should adapt to the available viewport
 dimensions and annotation requirements.
@@ -150,7 +147,9 @@ karyotype and available as structured results.
 All production genomic information must originate from
 documented scientific datasets.
 
-Initial assembly: human GRCh38.
+Primary assembly: human T2T-CHM13v2.0 (GCF_009914755.1).
+Maintain GRCh38 compatibility only with assembly-matched annotations or
+explicitly validated coordinate conversion.
 
 Primary annotation sources:
 - GENCODE
@@ -178,10 +177,12 @@ production views.
 
 Demonstration data must be explicitly labeled synthetic.
 
-The existing index.html prototype contains synthetic
-gene coordinates, cytobands, transcript structures,
-evidence scores, and sequences. Replace these with real
-data before scientific use.
+The current T2T view uses NCBI RefSeq RS_2026_11 gene and
+transcript annotations, assembly-specific T2T cytobands, and
+the matching T2T reference sequence. No 3D reconstruction is bundled. The 3D
+view accepts user-selected Dip-C `.3dg` files; supplied metadata is unverified
+until provenance is independently checked. Never infer chromosome positions
+from synthetic paths.
 
 Distinguish:
 - Absence of annotation.
@@ -241,6 +242,15 @@ Avoid unnecessary dependencies and duplicated code.
 Validate changes through functional and performance tests.
 Prioritize scientific accuracy over decorative features.
 
+## Browser verification
+
+Computational checks are necessary but insufficient for user-facing claims.
+Use a real browser for rendering and interaction acceptance tests when available.
+Capture and inspect screenshots at genome, chromosome, neighborhood, transcript,
+sequence and 3D states. Report browser checks as PASS, FAIL or NOT TESTED and
+separate them from computational checks. Do not claim a feature works based only
+on sequence extraction, parsing or module tests.
+
 ## Session handoff — 2026-12-23
 
 - The browser uses T2T-CHM13v2.0 RefSeq data (GCF_009914755.1, RS_2026_11), with a full-window Canvas karyotype, assembly-specific cytobands, GC and gene-density coloring, zoom/pan navigation, minimap, search, RefSeq transcript/exon rendering, and range-based 2bit sequence retrieval.
@@ -249,3 +259,57 @@ Prioritize scientific accuracy over decorative features.
 - `python3 tools/validate_reference.py` passes, including positive- and negative-strand CDS and exact 2bit/FASTA interval checks. Camera coordinate preservation was checked across vertical-to-horizontal zoom.
 - Browser end-to-end interaction and performance were not verified: this session has no browser surface, and local network access is blocked. Node is unavailable in the shell; tests need to be run in a normal Node/browser environment.
 - Next: run browser workflow checks for search → neighborhood → transcripts/exons → nucleotide selection/copy; then measure frame timing and memory while panning across chromosome tiles. GRCh38 support remains future work because matching data was not supplied.
+
+## Session update — 2026-12-23
+
+- Camera focus now starts at the clicked chromosome’s actual overview position and scale, removes that chromosome from the cached overview, and fades surrounding chromosomes while the single focused ideogram expands. Automatic rotation remains vertical through zoom 100, then moves through diagonal neighborhoods toward horizontal at nucleotide scale.
+- Chromosome map adds leader-line labels on both sides, genomic scale ticks, p/q labels, directional gene marks, and transcript/exon screen-space hit testing. Label spacing decreases with zoom (14 px at gene scale) and selected or hovered genes stay labeled. The miniature now marks the visible genomic interval. Feature tile cache is limited to the active chromosome and visible neighborhood.
+- Nucleotide view adds upright genomic coordinate ticks and all six genomic reading frames. Transcript selection assembles real RefSeq exon and CDS blocks in strand order, preserves codons across exon junctions, checks GTF CDS phase, and shows spliced transcript DNA and sequence-derived protein translation.
+- The 3D view previously used illustrative paths with no biological coordinates. This renderer has been removed; no Dip-C model is bundled. No CHM13 regulatory track is bundled; CHM13-specific ENCODE assay peaks are available from UCSC and require a provenance-aware import.
+- Real 2bit transcript assembly and phase checks succeeded for MBNL1, KIF1C, KIF3A, PTEN, BRCA1 and TP53. The validation script found one amino-acid disagreement with NCBI protein FASTA in each sampled SAMD11 and OR4F16 protein despite exact genomic CDS matches. Preserve and disclose such annotation differences; do not alter genomic codons to force agreement.
+- Browser workflow and frame-rate measurement remain outstanding because there is no browser surface in this environment. ES module syntax and local translation/camera checks were run through the Node REPL; the shell does not provide Node.
+
+## Session update — 2026-12-23 (navigation refinement)
+
+- Corrected `focusAt` screen-axis sign handling and constrained focused pan/zoom to the current chromosome; wheel and drag input cancel search camera animations.
+- The chromosome overview is a reference assembly catalog, not a cellular diploid karyotype; T2T-CHM13v2 includes the HG002-derived Y sequence.
+- Added five compact camera destinations and changed gene search to fit the full gene in horizontal transcript scale. A representative RefSeq `NM_` transcript is preferred where available.
+- Nucleotide rendering now reports loading, resolution and retrieval/render errors; request deduplication and stale-response checks are in place. Browser visibility still must be confirmed.
+- Removed synthetic nucleus paths and the fabricated spherical boundary. The 3D view now has a no-model state and local Dip-C `.3dg`/`.gz` import. Metadata is user-supplied and unverified; no reconstruction is bundled, no gene mapping exists, and rendering is Canvas 2D rather than WebGL.
+- No Dip-C file was found locally. GSE117876 GM12878 files are candidate hg19/GRCh37 reconstructions at roughly 20 kb bins; licensing and redistribution are not established. Do not associate these coordinates with T2T genes without validated liftover.
+- Headless Chrome 151 was used at 1440×1000. MBNL1 search opened 131 isoforms with selected RefSeq NM_001376819.1; the panel assembled 5,918 transcript nt, 1,296 CDS nt and 432 aa. BRCA1 opened on the negative strand; its selected isoform panel showed 3,783 nt, 2,139 CDS nt and 713 aa. Sequence screenshots visibly contain reference bases and six-frame amino acids; 1,567 single-base-like Canvas text calls were intercepted during MBNL1 sequence view and 762 during BRCA1 sequence view (these counts include any coincident one-letter amino acid glyphs).
+- Genome, Chromosome, Neighborhood, Transcripts and Sequence viewpoint changes retained the selected gene. Rapid viewpoint alternation ended without a JS error. A 60-frame `requestAnimationFrame` interval averaged 16.67 ms; this is callback cadence, not a measured render cost or FPS guarantee.
+- Screenshots captured and visually reviewed: `artifacts/browser-validation/{karyotype,chromosome,neighborhood,transcripts,sequence,brca1,brca1-sequence,nucleus}.png`. Browser sequence range fetches succeeded after binding `window.fetch`; no sequence status error remained.
+- Remaining: no real Dip-C model was obtained or browser-loaded, so 3D biological navigation and 2D/3D synchronization are not tested/implemented. Regulatory layers, transcript-ID/alias search, full label collision optimization and actual render/retrieval latency benchmarks remain outstanding. The built-in Node test suite was not run because the shell has no Node/npm; focused viewport checks ran in the Node REPL.
+
+## Session update — 2026-12-23 (visual interaction refinement)
+
+- Gene marks and label hit-testing now use a stable strand side: positive-strand genes render on the screen-right flank in vertical chromosome views and negative-strand genes on the screen-left flank. Multiple label columns are allocated on each strand when viewport width permits; selected and hovered genes remain emphasized. Dense regions still rely on spacing and are not a full global collision solver.
+- Reduced the focused chromosome ideogram width independently from its genomic length (screen-space half-width capped at 36 px). Chromosome view now visibly retains its vertical center axis while using surrounding space for multi-column labels.
+- Cytoband bands are labeled when their projected width permits. The chromosome body now returns coordinate, assembly, 100 kb GC percentage (when available), exact overlapping gene count, and protein-coding/other counts on hover. Clicking a band opens a scrollable, filterable catalog of all genes overlapping its T2T band interval; selecting a gene routes to its transcript view.
+- Density tiles now count genes overlapping each 1 Mb window rather than gene midpoints, using a shared max normalization across chromosomes. The legend states the window metric and scale. The GC legend documents the fixed 0–100% scale, current 100 kb bin size and canonical-base denominator; finer GC tiles are not present and are not claimed.
+- Nucleotide rendering uses an 18 px Courier New stack with adaptive coordinate tick spacing, strand-end labels and a 14 px/base visibility threshold. The unrelated megabase ruler is suppressed at nucleotide scale. Molecular context is moved to a compact scrollable upper-right card so it does not cover the central sequence. Sequence drag supports Shift extension, an 8 px snap preview to loaded transcript/exon/CDS boundaries (Alt disables snapping), copy coordinates and selected-range GC percent.
+- Added `tools/browser_smoke.py`, a small stdlib Chrome DevTools Protocol runner. Headless Chrome browser observations at 1440×900: full karyotype loads; MBNL1 search selects chr3 and opens transcript view with 131 isoforms; BRCA1 search resolves chr17 and the negative strand; Chromosome, Neighborhood, Transcripts and Sequence destinations render; clicking chr3 q11.2 opened a region catalog listing 66 overlapping genes; the sequence view displayed actual T2T bases and completed without a visible sequence error. Screenshots were captured and visually reviewed in `artifacts/browser-validation/*-smoke.png`. Browser test caught and fixed a `strandEnd` reference error before final pass.
+- Remaining limitations: sequence frame display is theoretical genomic translation plus the transcript’s spliced CDS/protein card; fully aligned transcript-specific codon/AA rows and splice-junction UI are incomplete. Snapping was implemented but not separately coordinate-asserted in the browser. The interface still has no chromosome-wide detailed data stats for repeat/exon/regulatory coverage because those sources are unavailable. No authentic 3D model is bundled; 3D gene mapping and biological spatial navigation remain unimplemented. Screen-capture smoke tests do not measure draw cost/FPS or validate all representative genes, all strand cases, pan/zoom races, or all region counts. Do not claim those as passed.
+
+## Session update — 2026-12-23 (sequence and focus refinement)
+
+- Focused chromosome transitions now retain the selected ideogram’s overview lateral position during the short morph, then constrain the stable chromosome view to its central axis. The selected object remains the sole focused rendering; siblings fade from the cached overview. This is a damped eased transition, not a physical chromosome simulation. Telomere flex/wiggle is not implemented because it would need a shared geometry transform for cytobands and hit testing.
+- Annotated spliced-CDS amino-acid glyphs are centered over the three corresponding mapped genomic bases, including reverse-strand codons. Sequence strand labels now use rows outside the reference and complement lettering. End-handle snapping now respects half-open feature intervals: snapping to a feature end keeps that exclusive coordinate; snapping to a feature start includes its first base.
+- The CDP smoke runner was corrected to include wheel `deltaX` and now checks that keyboard refinement changes the active start and end endpoints independently. Browser run at 1440×900: MBNL1 search opened transcript view with 131 isoforms; five viewpoints and q11.2 catalog loaded; shift-drag made a 12-base range; both endpoint magnifiers showed 41 actual reference bases; start/end keyboard refinement passed; chr13 q14.11 listed 104 genes with 27 protein-coding; MIR8079 displayed as noncoding without a protein control; BRCA1 opened on the negative strand and its sequence view had no retrieval error.
+- Screenshots captured and reviewed in `artifacts/browser-validation/`, including chromosome transition, neighborhood, transcript, sequence, regional catalog and endpoint magnifier. Sequence labels no longer cross the two nucleotide rows in the reviewed screenshot.
+- `python3 tools/validate_reference.py` passed: 58,646 genes, all 24 chromosome lengths and sampled coordinate mappings matched the assembly, and sampled two-bit intervals matched FASTA. SAMD11 and OR4F16 CDS/protein differences remain documented RefSeq exceptions, not sequence edits.
+- Still unverified: mouse dragging of each endpoint handle, exact snapped-boundary coordinates under pointer drag, copy/paste identity through viewpoint changes, shared exon identity/event categories across representative alternative-splicing genes, telomere motion, all representative genes, and actual rendering cost/FPS. Regulatory source data and a real 3D reconstruction are still unavailable. Do not represent the current 3D import canvas as a bundled biological atlas.
+- Cytoband names now render directly over sufficiently resolved chromosome intervals (for example, q25.1 and q25.2 in the MBNL1 neighborhood screenshot), with a dark halo for contrast and side-label fallback when labels are too dense. Verified visually in the browser at neighborhood scale.
+
+## Session update — 2026-12-23 (navigation and GC refinement)
+
+- Removed the central turquoise chromosome spine and the overview's per-gene ticks that formed a continuous green stripe. Transcript/sequence views omit the ideogram body; coordinate ticks stay in a separate ruler row and molecular bases are rendered afterward.
+- Whole-genome panning is disabled at the fitted overview scale. Overview zoom is pointer-anchored with a minimum scale of 1 and bounded offsets after zoom-in. The compact viewpoint menu sits in the lower-right safe area when the minimap is hidden and directly above the minimap when chromosome-focused. Wheel zoom now synchronizes the selected viewpoint with the actual view scale. Browser checks cover these menu bounds and a blank-area drag at fit scale.
+- Gene label columns now grow with available viewport width instead of stopping at three. New gene searches clear prior sequence selections and reset the representative transcript to prevent stale cross-gene context.
+- GC encoding now uses a blue/neutral/orange/red absolute 25–65% scale with explicit clipping and missing-data colors. The overview aggregates actual 100 kb count tiles into 1 Mb counts; chromosome views use 100 kb; local 10 kb, 1 kb and 100 bp windows are fetched only for the visible interval from T2T 2bit and cached. In molecular views, GC appears in a separate 8 px track when the GC layer is selected. The q25.1/q25.2 neighborhood screenshot and full-genome GC heatmap were reviewed.
+- Added an exon contextual GC profile for the selected transcript. It computes exon GC against transcript-oriented local 2 kb or complete upstream/downstream introns and reports percentage-point deltas with lengths. Added genomic FASTA copy and chunked large-selection download; selected interval summary now reports assembly and overlapping gene count.
+- Browser smoke passes at 1440×900: fitted overview unchanged after blank-space drag; viewpoint selector placement; global GC layer and 25–65 legend; chromosome transition and focused menu placement; MBNL1 transcript/sequence; 12-base selection and independent endpoint keyboard refinement; q14.11 counts; MIR8079 noncoding state; BRCA1 negative-strand sequence without fetch error. Visual screenshots include karyotype, GC karyotype, chromosome, neighborhood, transcript and sequence views.
+- `tools/validate_reference.py` now independently checks the first chr1 100 kb GC and canonical-base counts against the supplied NCBI FNA. It passes alongside assembly, annotation, coordinate and two-bit checks.
+- Still incomplete or unverified: no actual telomere flex or underdamped spring response; mouse-drag endpoint handles and exact boundary snapping coordinates; exon-GC panel interaction/negative-strand differential browser assertions; copied-sequence identity and large FASTA download; rendering cost/FPS; alternative splicing event classification; authentic regulatory data and 3D reconstruction. Fine GC uses visible-window 2bit retrieval rather than precomputed multiresolution tiles; the 100 kb genome source is exact and finer view caches are derived at runtime. Do not claim untested items as passed.
+- Expanded browser smoke assertions also confirm transcript-scale Shift-drag selection and no pixels from the removed turquoise backbone color on the nucleotide baseline. A click in the MBNL1 transcript view selected a transcript, not an exon; the new exon-GC profile still needs direct browser verification.

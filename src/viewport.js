@@ -23,6 +23,7 @@ export class GenomeViewport {
     this.minZoom = minZoom;
     this.maxZoom = maxZoom;
     this.lockedAngle = null;
+    this.orientationMode = zoomLevel >= 10 ** 3.6 ? "horizontal" : zoomLevel >= 10 ** 2.2 ? "diagonal" : "vertical";
   }
 
   /** Automatic vertical → diagonal → horizontal angle, in radians. */
@@ -30,8 +31,22 @@ export class GenomeViewport {
     if (this.lockedAngle !== null) return this.lockedAngle;
     const logZoom = Math.log10(this.zoomLevel);
     const diagonal = clamp(Math.atan2(this.height * 0.75, this.width), 20 * PI / 180, 70 * PI / 180);
-    if (logZoom < 3) return PI / 2 + (diagonal - PI / 2) * smoothstep(logZoom / 3);
-    return diagonal * (1 - smoothstep((logZoom - 3) / 3));
+    if (this.orientationMode === "vertical") {
+      if (logZoom > 3.6) { this.orientationMode = "horizontal"; return 0; }
+      if (logZoom > 2.2) this.orientationMode = "diagonal";
+      return logZoom <= 2 ? PI / 2 : PI / 2 + (diagonal - PI / 2) * smoothstep((logZoom - 2) / 0.2);
+    }
+    if (this.orientationMode === "horizontal") {
+      if (logZoom < 1.8) { this.orientationMode = "vertical"; return PI / 2; }
+      if (logZoom < 3.2) this.orientationMode = "diagonal";
+      else return logZoom < 3.6 ? diagonal * (1 - smoothstep((logZoom - 3.2) / 0.4)) : 0;
+    }
+    if (logZoom < 1.8) { this.orientationMode = "vertical"; return PI / 2; }
+    if (logZoom > 3.6) { this.orientationMode = "horizontal"; return 0; }
+    if (logZoom < 2) return PI / 2 + (diagonal - PI / 2) * smoothstep((logZoom - 1.8) / 0.2);
+    if (logZoom < 2.2) return PI / 2 + (diagonal - PI / 2) * smoothstep((logZoom - 2) / 0.2);
+    if (logZoom <= 3.2) return diagonal;
+    return diagonal * (1 - smoothstep((logZoom - 3.2) / 0.4));
   }
 
   get center() { return { x: this.centerX, y: this.centerY }; }
@@ -81,6 +96,19 @@ export class GenomeViewport {
     return this;
   }
 
+  /** Keep the genomic axis within a chromosome and the annotation lane bounded. */
+  constrainToAxis(length, lateralRange = 240) {
+    if (!(length >= 0) || !Number.isFinite(length)) return this;
+    const angle = this.angle;
+    const axialHalfSpan = (Math.abs(Math.cos(angle) * this.width) + Math.abs(Math.sin(angle) * this.height)) / (2 * this.scale);
+    const half = Math.min(length / 2, axialHalfSpan);
+    this.centerX = clamp(this.centerX, half, Math.max(half, length - half));
+    // At vertical and diagonal scales the chromosome is the fixed central axis.
+    // Horizontal molecular views can scroll a bounded distance through track lanes.
+    this.centerY = Math.abs(Math.cos(angle)) > 0.85 ? clamp(this.centerY, -lateralRange, lateralRange) : 0;
+    return this;
+  }
+
   centerOn(point) { this.centerX = point.x; this.centerY = point.y; return this; }
 
   /** Resize without changing the genomic coordinate at the viewport center. */
@@ -100,6 +128,7 @@ export class GenomeViewport {
       this.lockedAngle = null;
       throw new TypeError("orientation lock must be a finite angle in radians or null");
     }
+    if (this.lockedAngle === null) this.orientationMode = this.zoomLevel >= 10 ** 3.6 ? "horizontal" : this.zoomLevel >= 10 ** 2.2 ? "diagonal" : "vertical";
     this.#placeWorldPoint(anchor, this.viewportCenter);
     return this;
   }

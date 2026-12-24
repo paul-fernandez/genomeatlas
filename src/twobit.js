@@ -3,7 +3,7 @@ const WINDOW = 65_536;
 
 /** Range reader for the UCSC 2bit data produced by tools/prepare_t2t_assets.py. */
 export class TwoBitRangeReader {
-  constructor(index, url, { windowSize = WINDOW, maxCachedWindows = 48, fetcher = fetch } = {}) {
+  constructor(index, url, { windowSize = WINDOW, maxCachedWindows = 48, fetcher = (...args) => globalThis.fetch(...args) } = {}) {
     if (index.coordinateSystem !== "0-based, half-open") throw new Error("2bit index coordinate system is unsupported");
     this.index = index;
     this.url = url;

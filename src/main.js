@@ -1,16 +1,51 @@
 import { GenomeViewport } from "./viewport.js";
+import { assembleTranscript, reverseComplement, translateDNA } from "./translation.js";
+import { createNucleusCanvas } from "./nucleus.js";
 
 const canvas = document.querySelector("#atlas"), ctx = canvas.getContext("2d", { alpha: false }), overviewCanvas = document.createElement("canvas");
 let overviewKey = "";
 const mini = document.querySelector("#mini"), miniCtx = mini.getContext("2d");
 const stateEl = document.querySelector("#state"), searchEl = document.querySelector("#search");
 const resultsEl = document.querySelector("#results"), layerEl = document.querySelector("#layer");
+const viewpointEl = document.querySelector("#viewpoint");
 const contextEl = document.querySelector("#context"), legendEl = document.querySelector("#legend");
+const nucleusCanvas = document.querySelector("#nucleus"), nucleusRenderer = createNucleusCanvas(nucleusCanvas);
+const mapTab = document.querySelector("#map-tab"), nucleusTab = document.querySelector("#nucleus-tab"), nucleusNote = document.querySelector("#nucleus-note");
+const modelFileEl = document.querySelector("#model-file"), modelErrorEl = document.querySelector("#model-error");
+modelFileEl.addEventListener("change", async () => {
+  const file = modelFileEl.files?.[0]; if (!file) return;
+  const details = { accession: document.querySelector("#model-accession").value.trim(), sample: document.querySelector("#model-sample").value.trim(), assembly: document.querySelector("#model-assembly").value, resolution: document.querySelector("#model-resolution").value.trim() };
+  if (Object.values(details).some(value => !value)) { modelErrorEl.textContent = "Enter accession, sample, assembly and bin resolution first."; modelFileEl.value = ""; return; }
+  modelErrorEl.textContent = "Loading coordinates…";
+  try { await nucleusRenderer.loadFile(file, details); modelErrorEl.textContent = "Imported metadata is user supplied and unverified."; nucleusNote.hidden = true; }
+  catch (error) { modelErrorEl.textContent = error.message; }
+});
 const palette = { gneg: "#dce1e3", gpos25: "#b7c0c5", gpos50: "#7f8a91", gpos75: "#505b63", gpos100: "#26323a", acen: "#df9d80", gvar: "#72828d", stalk: "#a6b7b3" };
-const state = { data: null, genesByChr: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), featuresByChr: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), genePrefix: new WeakMap(), featurePrefix: new WeakMap(), manifest: null, sequenceReader: null, currentSequence: null, sequenceSelection: null, focus: null, view: null, zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, layer: "cytobands", layout: [], drag: null, selected: null, lastSearch: 0 };
+const baseColors = { A: "#70d8bd", C: "#7aaee8", G: "#e9c36a", T: "#e58b88" };
+const state = { data: null, genesByChr: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), cdsCoordinateMaps: new Map(), manifest: null, sequenceReader: null, currentSequence: null, sequenceRequest: null, sequenceSelection: null, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, snapEnabled: true, focus: null, focusProgress: 1, view: null, zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, layer: "cytobands", frameMode: "off", viewMode: "map", layout: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0 };
+let cameraAnimation = 0;
+function cancelCameraAnimation() { if (cameraAnimation) cancelAnimationFrame(cameraAnimation); cameraAnimation = 0; }
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const isDetailFeature = item => ["t", "e", "c", "s", "z"].includes(item?.[0]);
 const fmt = n => `${(n / 1e6).toFixed(1)} Mb`;
+const geneSide = strand => strand === "+" ? -1 : 1;
+function classifyGeneBiotype(raw = "") {
+  const value = String(raw).toLowerCase().replaceAll("_", "-").replaceAll(" ", "-");
+  if (value === "protein-coding" || value.includes("protein-coding")) return "protein-coding";
+  if (value.includes("pseudogene")) return "pseudogene";
+  if (value.includes("mirna") || value.includes("micro-rna")) return "microRNA";
+  if (value.includes("trna") || value.includes("transfer-rna")) return "tRNA";
+  if (value.includes("rrna") || value.includes("ribosomal-rna")) return "rRNA";
+  if (value.includes("snorna") || value.includes("small-nucleolar")) return "snoRNA";
+  if (value.includes("snrna") || value.includes("small-nuclear")) return "snRNA";
+  if (value.includes("lncrna") || value.includes("long-non-coding") || value.includes("long-noncoding") || value.includes("lincrna") || value.includes("antisense")) return "long noncoding RNA";
+  if (value.includes("non-coding") || value.includes("noncoding") || value === "ncrna") return "other noncoding RNA";
+  return "unclassified";
+}
+const geneBiotypeLabel = gene => ({ "protein-coding": "Protein-coding", "long noncoding RNA": "Long noncoding RNA", microRNA: "MicroRNA", tRNA: "tRNA", rRNA: "rRNA", snRNA: "snRNA", snoRNA: "snoRNA", "other noncoding RNA": "Other noncoding RNA", pseudogene: "Pseudogene", unclassified: "Unclassified" })[classifyGeneBiotype(gene[6])];
+const geneColor = gene => ({ "protein-coding": "#70d8bd", "long noncoding RNA": "#b88be2", microRNA: "#78afe5", tRNA: "#78afe5", rRNA: "#78afe5", snRNA: "#78afe5", snoRNA: "#78afe5", "other noncoding RNA": "#78afe5", pseudogene: "#7f8a96", unclassified: "#aeb8bf" })[classifyGeneBiotype(gene[6])];
+function biotypeCounts(genes) { const counts = new Map(); for (const gene of genes) { const type = geneBiotypeLabel(gene); counts.set(type, (counts.get(type) || 0) + 1); } return counts; }
 function canvasSize() {
   const rect = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
   const width = Math.max(1, rect.width), height = Math.max(1, rect.height);
@@ -27,34 +62,124 @@ function prepare(data) {
   for (const band of data.cytobands || []) state.bandByChr.get(band[0])?.push(band);
   for (const genes of state.genesByChr.values()) { genes.sort((a, b) => a[1] - b[1]); let maxEnd = 0; state.genePrefix.set(genes, genes.map(g => (maxEnd = Math.max(maxEnd, g[2])))); }
   stateEl.textContent = ""; overviewKey = "";
+  showLegend();
   draw();
 }
 function overviewRects(width, height) {
   const cols = width < 520 ? 3 : width < 820 ? 4 : width < 1180 ? 6 : 8;
-  const rows = Math.ceil(state.data.chromosomes.length / cols), cellW = width / cols, cellH = height / rows;
+  const rows = Math.ceil(state.data.chromosomes.length / cols), top = 78, bottom = 28, cellW = width / cols, cellH = (height - top - bottom) / rows;
   const maxLength = Math.max(...state.data.chromosomes.map(c => c.length)), result = [];
   state.data.chromosomes.forEach((chr, i) => {
     const col = i % cols, row = Math.floor(i / cols), cx = col * cellW + cellW / 2;
-    const maxH = Math.min(cellH * 0.78, height * 0.24), chrH = maxH * chr.length / maxLength;
-    const y = row * cellH + (cellH - chrH) / 2;
+    const maxH = Math.min(cellH * 0.78, (height - top - bottom) * 0.24), chrH = maxH * chr.length / maxLength;
+    const y = top + row * cellH + (cellH - chrH) / 2;
     result.push({ chr, genes: state.genesByChr.get(chr.name) || [], bands: state.bandByChr.get(chr.name) || [],
       x: cx, y, w: clamp(cellW * .14, 16, 30), h: chrH, cellX: col * cellW, cellY: row * cellH, cellW, cellH });
   });
   return result;
+}
+function constrainOverview() {
+  if (state.overviewScale <= 1.0001 || !state.layout.length) { state.overviewScale = Math.max(1, state.overviewScale); state.overviewX = 0; state.overviewY = 0; return; }
+  const { width, height } = canvasSize(), margin = 48;
+  const minX = Math.min(...state.layout.map(item => item.cellX)), maxX = Math.max(...state.layout.map(item => item.cellX + item.cellW));
+  const minY = Math.min(...state.layout.map(item => item.cellY)), maxY = Math.max(...state.layout.map(item => item.cellY + item.cellH));
+  const scale = state.overviewScale;
+  const minOffsetX = margin - width / 2 - (maxX - width / 2) * scale;
+  const maxOffsetX = width - margin - width / 2 - (minX - width / 2) * scale;
+  const minOffsetY = margin - height / 2 - (maxY - height / 2) * scale;
+  const maxOffsetY = height - margin - height / 2 - (minY - height / 2) * scale;
+  state.overviewX = clamp(state.overviewX, minOffsetX, maxOffsetX);
+  state.overviewY = clamp(state.overviewY, minOffsetY, maxOffsetY);
+}
+function zoomOverviewAt(screen, factor) {
+  const { width, height } = canvasSize(), oldScale = state.overviewScale, nextScale = clamp(oldScale * factor, 1, 4);
+  if (nextScale === oldScale) return;
+  const anchorX = width / 2 + (screen.x - width / 2 - state.overviewX) / oldScale;
+  const anchorY = height / 2 + (screen.y - height / 2 - state.overviewY) / oldScale;
+  state.overviewScale = nextScale;
+  state.overviewX = screen.x - width / 2 - (anchorX - width / 2) * nextScale;
+  state.overviewY = screen.y - height / 2 - (anchorY - height / 2) * nextScale;
+  constrainOverview();
+}
+function syncViewpointFromCamera() {
+  if (!state.focus || !state.view) { viewpointEl.value = "genome"; return; }
+  const span = state.view.visibleBounds().maxX - state.view.visibleBounds().minX;
+  const angle = state.view.angle;
+  const next = span <= 2500 ? "sequence" : angle < .18 ? (state.selected ? "transcripts" : "neighborhood") : angle < 1.35 ? "neighborhood" : "chromosome";
+  if (viewpointEl.value !== next) { viewpointEl.value = next; showLegend(); }
 }
 function densityFor(chr, codingOnly = false) {
   const key = codingOnly ? `${chr.name}:coding` : chr.name;
   let bins = state.density.get(key);
   if (bins) return bins;
   const step = 1e6, count = Math.ceil(chr.length / step), values = new Uint16Array(count);
-  for (const gene of state.genesByChr.get(chr.name) || []) if (!codingOnly || gene[6] === "protein-coding") values[Math.min(count - 1, Math.floor((gene[1] + gene[2]) / 2 / step))]++;
+  for (const gene of state.genesByChr.get(chr.name) || []) if (!codingOnly || classifyGeneBiotype(gene[6]) === "protein-coding") {
+    const first = Math.max(0, Math.floor(gene[1] / step)), last = Math.min(count - 1, Math.floor(Math.max(gene[1], gene[2] - 1) / step));
+    for (let i = first; i <= last; i++) values[i]++;
+  }
   bins = { step, values }; state.density.set(key, bins); return bins;
 }
+const gcStops = [[25, [32, 77, 145]], [35, [76, 139, 197]], [45, [222, 226, 222]], [55, [239, 145, 75]], [65, [177, 42, 48]]];
+function gcColor(percent) {
+  if (!Number.isFinite(percent)) return "#5e666c";
+  const value = clamp(percent, 25, 65);
+  let index = gcStops.findIndex((stop, i) => i < gcStops.length - 1 && value <= gcStops[i + 1][0]);
+  if (index < 0) index = gcStops.length - 2;
+  const [a, c0] = gcStops[index], [b, c1] = gcStops[index + 1], t = (value - a) / (b - a);
+  return `rgb(${c0.map((c, i) => Math.round(c + (c1[i] - c) * t)).join(" ")})`;
+}
+function gcForDisplay(chr, step) {
+  const source = state.gc.get(chr.name); if (!source) return [];
+  const key = `${chr.name}:${step}`; if (state.gcAggregates.has(key)) return state.gcAggregates.get(key);
+  const bins = Array.from({ length: Math.ceil(chr.length / step) }, (_, i) => ({ start: i * step, end: Math.min(chr.length, (i + 1) * step), gcBases: 0, canonicalBases: 0 }));
+  for (const item of source) {
+    const first = Math.floor(item.start / step), last = Math.min(bins.length - 1, Math.floor(Math.max(item.start, item.end - 1) / step));
+    for (let i = first; i <= last; i++) { bins[i].gcBases += item.gcBases; bins[i].canonicalBases += item.canonicalBases; }
+  }
+  state.gcAggregates.set(key, bins); return bins;
+}
+function gcStepForRange(range) { return range > 50_000_000 ? 1_000_000 : range > 10_000_000 ? 100_000 : range > 1_000_000 ? 10_000 : range > 250_000 ? 1_000 : 100; }
+function requestFineGC(chr, lo, hi, step) {
+  if (!state.sequenceReader || hi <= lo) return;
+  const start = Math.max(0, Math.floor(lo / step) * step), end = Math.min(chr.length, Math.ceil(hi / step) * step);
+  if (end - start > 10_000_000) return;
+  const key = `${chr.name}:${start}:${end}:${step}`;
+  if (state.gcWindowCache.has(key)) { state.gcWindow = { key, chr: chr.name, start, end, step, bins: state.gcWindowCache.get(key) }; return; }
+  if (state.gcRequestKey === key) return;
+  state.gcRequestKey = key;
+  state.sequenceReader.fetchSequence(chr.name, start, end).then(sequence => {
+    const bins = [];
+    for (let offset = 0; offset < sequence.length; offset += step) {
+      const piece = sequence.slice(offset, offset + step); let gc = 0, canonical = 0;
+      for (let i = 0; i < piece.length; i++) { const base = piece.charCodeAt(i); if (base === 71 || base === 67) { gc++; canonical++; } else if (base === 65 || base === 84) canonical++; }
+      bins.push({ start: start + offset, end: start + offset + piece.length, gcBases: gc, canonicalBases: canonical });
+    }
+    state.gcWindowCache.set(key, bins); if (state.gcWindowCache.size > 24) state.gcWindowCache.delete(state.gcWindowCache.keys().next().value);
+    if (state.gcRequestKey === key && state.focus?.name === chr.name) { state.gcWindow = { key, chr: chr.name, start, end, step, bins }; draw(); }
+  }).catch(error => console.info("Viewport GC window unavailable", error));
+}
+const densityMaxima = new Map();
+function globalDensityMax(codingOnly = false) {
+  const key = codingOnly ? "coding" : "all";
+  if (densityMaxima.has(key)) return densityMaxima.get(key);
+  let maximum = 1;
+  for (const chr of state.data.chromosomes) for (const value of densityFor(chr, codingOnly).values) maximum = Math.max(maximum, value);
+  densityMaxima.set(key, maximum); return maximum;
+}
 function showLegend() {
-  if (state.layer === "cytobands") { legendEl.classList.remove("show"); return; }
-  legendEl.innerHTML = state.layer === "gc-content"
-    ? '<i style="background:linear-gradient(90deg,#597d91,#54b5aa,#e2c278)"></i>GC content · percent of A/C/G/T per 100 kb bin'
-    : `<i style="background:linear-gradient(90deg,#194445,#55b89e,#d5eee0)"></i>${state.layer === "protein-density" ? "Protein-coding genes" : "All annotated genes"} per 1 Mb · gene starts`;
+  const molecular = viewpointEl.value === "sequence" || viewpointEl.value === "transcripts";
+  if (state.layer === "cytobands" && !molecular) {
+    legendEl.innerHTML = '<span>p / q arms</span> · <i style="background:#df9d80"></i>centromere · <i style="background:#dce1e3"></i>cytobands · <i style="background:#70d8bd"></i>protein-coding → · <i style="background:#b88be2"></i>lncRNA ◆ · <i style="background:#78afe5"></i>small ncRNA ○ · <i style="background:#7f8a96"></i>pseudogene □';
+  } else if (viewpointEl.value === "sequence") {
+    legendEl.innerHTML = '<i style="background:#70d8bd"></i>A <i style="background:#7aaee8"></i>C <i style="background:#e9c36a"></i>G <i style="background:#e58b88"></i>T · annotated spliced-CDS AA row · Shift-drag selects · drag pans';
+  } else if (molecular) {
+    legendEl.innerHTML = '<i style="background:#c3d8e6"></i>exon · <i style="background:#f0c779"></i>CDS · <i style="background:#c88fd5"></i>UTR · thin line: intron';
+  } else if (state.layer === "gc-content") {
+    legendEl.innerHTML = '<i style="background:linear-gradient(90deg,#204d91,#4c8bc5,#dee2de,#ef914b,#b12a30)"></i>GC% · shared 25–65 scale · blue <25 · red >65 · GC / canonical bases; ambiguous bases excluded';
+  } else {
+    const maximum = globalDensityMax(state.layer === "protein-density");
+    legendEl.innerHTML = `<i style="background:linear-gradient(90deg,#194445,#55b89e,#d5eee0)"></i>${state.layer === "protein-density" ? "Protein-coding genes" : "All annotated genes"} overlapping each 1 Mb window · shared scale 0–${maximum}`;
+  }
   legendEl.classList.add("show");
 }
 function drawIdeogram(target, item, colorMode, compact = false) {
@@ -74,36 +199,35 @@ function drawIdeogram(target, item, colorMode, compact = false) {
       target.fillStyle = palette[b[4]] || "#697680"; target.fillRect(bx, yy, w, bh + .4);
     }
   } else if (colorMode === "gene-density" || colorMode === "protein-density") {
-    const d = densityFor(chr, colorMode === "protein-density"), max = Math.max(1, ...d.values);
+    const d = densityFor(chr, colorMode === "protein-density"), max = globalDensityMax(colorMode === "protein-density");
     for (let i = 0; i < d.values.length; i++) {
       const t = d.values[i] / max; target.fillStyle = `rgb(${Math.round(24 + 55 * t)} ${Math.round(66 + 145 * t)} ${Math.round(69 + 112 * t)})`;
       target.fillRect(bx, by + i / d.values.length * h, w, Math.ceil(h / d.values.length));
     }
   } else if (colorMode === "gc-content" && state.gc.has(chr.name)) {
-    const bins = state.gc.get(chr.name), n = bins.length;
-    for (let i = 0; i < n; i++) {
-      const item = bins[i], value = item.canonicalBases === 0 ? null : item.gcBases / item.canonicalBases;
-      target.fillStyle = value == null ? "#5e666c" : `hsl(${Math.round(185 - value * 100)} 55% ${Math.round(32 + value * 38)}%)`;
-      target.fillRect(bx, by + i / n * h, w, Math.ceil(h / n));
+    const bins = gcForDisplay(chr, 1_000_000);
+    for (const bin of bins) {
+      const y0 = by + bin.start / chr.length * h, y1 = by + bin.end / chr.length * h;
+      target.fillStyle = bin.canonicalBases ? gcColor(100 * bin.gcBases / bin.canonicalBases) : "#5e666c";
+      target.fillRect(bx, y0, w, Math.max(1, y1 - y0 + .35));
     }
-  }
-  if (compact) {
-    const genes = item.genes;
-    target.strokeStyle = "#70d8bd"; target.lineWidth = Math.max(.8, w * .07); target.beginPath();
-    for (const g of genes) { const gy = by + (g[1] + g[2]) / 2 / chr.length * h; target.moveTo(x, gy); target.lineTo(x + w * .15, gy); }
-    target.stroke();
+    for (const band of bands) if (band[4] === "acen") {
+      const y0 = by + band[1] / chr.length * h, y1 = by + band[2] / chr.length * h;
+      target.fillStyle = "#0b1119aa"; target.fillRect(bx, y0, w, Math.max(1, y1 - y0));
+    }
   }
   target.restore();
 }
 function drawOverview(alpha = 1) {
   const { width, height } = canvasSize();
-  const dpr = Math.min(devicePixelRatio || 1, 2), key = `${width}x${height}@${dpr}:${state.layer}:${state.gc.size}`;
+  const dpr = Math.min(devicePixelRatio || 1, 2), key = `${width}x${height}@${dpr}:${state.layer}:${state.gc.size}:${state.focus?.name || ""}`;
   if (overviewKey !== key) {
     overviewKey = key; overviewCanvas.width = Math.round(width * dpr); overviewCanvas.height = Math.round(height * dpr);
     const target = overviewCanvas.getContext("2d"); target.setTransform(dpr, 0, 0, dpr, 0, 0);
     const rects = overviewRects(width, height); state.layout = rects;
     for (const item of rects) {
       const { chr, x, y, w, h } = item;
+      if (state.focus?.name === chr.name) continue;
       target.fillStyle = "#c5cdd3"; target.font = "600 11px system-ui"; target.textAlign = "center"; target.textBaseline = "alphabetic";
       target.fillText(`chr${chr.name}`, x, y - 8); drawIdeogram(target, item, state.layer, true);
       target.strokeStyle = "#a8b3bb88"; target.lineWidth = .7; target.strokeRect(x - w / 2, y, w, h);
@@ -112,9 +236,14 @@ function drawOverview(alpha = 1) {
       if (pBands.length && qBands.length) { target.fillStyle = "#dea184"; target.font = "8px system-ui"; target.fillText("p", x - 10, y + (pBands[0][1] + pBands[pBands.length - 1][2]) / 2 / chr.length * h); target.fillText("q", x - 10, y + (qBands[0][1] + qBands[qBands.length - 1][2]) / 2 / chr.length * h); }
     }
   }
+  constrainOverview();
   ctx.save(); ctx.globalAlpha = alpha;
   ctx.translate(width / 2 + state.overviewX, height / 2 + state.overviewY); ctx.scale(state.overviewScale, state.overviewScale); ctx.translate(-width / 2, -height / 2);
   ctx.drawImage(overviewCanvas, 0, 0, overviewCanvas.width, overviewCanvas.height, 0, 0, width, height);
+  const hovered = state.layout.find(item => item.chr.name === state.hoveredChromosome);
+  if (hovered && !state.focus) {
+    ctx.strokeStyle = "#8df1d2"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(hovered.x - hovered.w / 2 - 3, hovered.y - 3, hovered.w + 6, hovered.h + 6, hovered.w / 2 + 3); ctx.stroke();
+  }
   ctx.restore();
 }
 function worldPoint(bp, offset = 0) { return state.view.worldToScreen({ x: bp, y: offset }); }
@@ -124,51 +253,160 @@ function drawDetail(alpha = 1) {
   const view = state.view, bounds = view.visibleBounds(), lo = clamp(bounds.minX, 0, chr.length), hi = clamp(bounds.maxX, 0, chr.length);
   if (hi <= lo) return;
   const a = worldPoint(lo), b = worldPoint(hi), vx = b.x - a.x, vy = b.y - a.y, len = Math.hypot(vx, vy) || 1, nx = -vy / len, ny = vx / len;
-  const half = clamp(view.height * .11, 32, 95); ctx.save(); ctx.globalAlpha = alpha;
-  ctx.strokeStyle = "#606d76"; ctx.lineWidth = half * 2; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-  if (state.layer === "cytobands") {
+  const detailHalf = clamp(36 * Math.pow(Math.max(1, view.zoomLevel / 20), -.3), 5, 36);
+  const initialHalf = (state.layout.find(item => item.chr.name === chr.name)?.w || 24) / 2;
+  const half = initialHalf + (detailHalf - initialHalf) * (state.focusProgress ?? 1);
+  const molecularView = viewpointEl.value === "transcripts" || viewpointEl.value === "sequence";
+  ctx.save(); ctx.globalAlpha = alpha;
+  if (!molecularView) {
+    ctx.strokeStyle = "#606d76"; ctx.lineWidth = half * 2; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+  if (!molecularView && state.layer === "cytobands") {
     for (const band of bands) {
       if (band[2] < lo || band[1] > hi) continue;
       const p = worldPoint(Math.max(lo, band[1])), q = worldPoint(Math.min(hi, band[2]));
       ctx.strokeStyle = palette[band[4]] || "#75818a"; ctx.lineWidth = band[4] === "acen" ? half * 1.05 : half * 2; ctx.lineCap = "butt"; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
     }
-  } else {
+  } else if (!molecularView) {
     const isDensity = state.layer === "gene-density" || state.layer === "protein-density";
-    const d = isDensity ? densityFor(chr, state.layer === "protein-density") : state.gc.get(chr.name);
+    let d = isDensity ? densityFor(chr, state.layer === "protein-density") : null;
+    let step = isDensity ? d?.step : gcStepForRange(hi - lo);
+    if (!isDensity) {
+      if (step >= 100_000) d = gcForDisplay(chr, step);
+      else {
+        requestFineGC(chr, lo, hi, step);
+        const localStart = Math.max(0, Math.floor(lo / step) * step), localEnd = Math.min(chr.length, Math.ceil(hi / step) * step);
+        const key = `${chr.name}:${localStart}:${localEnd}:${step}`;
+        d = state.gcWindow?.key === key ? state.gcWindow.bins : state.gc.get(chr.name);
+        if (d === state.gc.get(chr.name)) step = 100_000;
+      }
+    }
     if (d) {
-      const step = isDensity ? d.step : 100_000;
-      const max = isDensity ? Math.max(1, ...d.values) : 1;
-      const first = Math.max(0, Math.floor(lo / step)), last = Math.min(isDensity ? d.values.length - 1 : d.length - 1, Math.floor(hi / step));
-      for (let i = first; i <= last; i++) {
-        const v = isDensity ? d.values[i] : d[i], start = i * step, end = Math.min(chr.length, start + step);
-        const gc = v?.canonicalBases === 0 ? null : v ? v.gcBases / v.canonicalBases : null;
-        ctx.strokeStyle = isDensity ? `rgb(26 ${Math.round(70 + 140 * v / max)} ${Math.round(70 + 120 * v / max)})` : gc == null ? "#5e666c" : `hsl(${Math.round(185 - gc * 100)} 55% ${Math.round(32 + gc * 38)}%)`;
-        const p = worldPoint(start), q = worldPoint(Math.min(chr.length, end)); ctx.lineWidth = half * 2; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+      const max = isDensity ? globalDensityMax(state.layer === "protein-density") : 1;
+      const bins = isDensity ? Array.from(d.values, (value, i) => ({ start: i * step, end: Math.min(chr.length, (i + 1) * step), value })) : d;
+      for (const bin of bins) {
+        if (bin.end <= lo || bin.start >= hi) continue;
+        const gc = bin.canonicalBases === 0 ? null : bin.gcBases / bin.canonicalBases;
+        ctx.strokeStyle = isDensity ? `rgb(26 ${Math.round(70 + 140 * bin.value / max)} ${Math.round(70 + 120 * bin.value / max)})` : gc == null ? "#5e666c" : gcColor(100 * gc);
+        const p = worldPoint(Math.max(lo, bin.start)), q = worldPoint(Math.min(hi, bin.end)); ctx.lineWidth = half * 2; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
       }
     }
   }
-  ctx.strokeStyle = "#a8f1dc"; ctx.lineWidth = 1.2; const start = worldPoint(lo), end = worldPoint(hi);
-  ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+  if (molecularView && state.layer === "gc-content") {
+    const step = gcStepForRange(hi - lo);
+    let bins;
+    if (step < 100_000) {
+      requestFineGC(chr, lo, hi, step);
+      const localStart = Math.max(0, Math.floor(lo / step) * step), localEnd = Math.min(chr.length, Math.ceil(hi / step) * step), key = `${chr.name}:${localStart}:${localEnd}:${step}`;
+      bins = state.gcWindow?.key === key ? state.gcWindow.bins : state.gc.get(chr.name);
+    } else bins = gcForDisplay(chr, step);
+    const offset = viewpointEl.value === "sequence" ? 128 : 210;
+    for (const bin of bins || []) {
+      if (bin.end <= lo || bin.start >= hi) continue;
+      const fraction = bin.canonicalBases ? bin.gcBases / bin.canonicalBases : null;
+      const p = worldPoint(Math.max(lo, bin.start)), q = worldPoint(Math.min(hi, bin.end));
+      ctx.strokeStyle = gcColor(fraction == null ? NaN : fraction * 100); ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(p.x + nx * offset, p.y + ny * offset); ctx.lineTo(q.x + nx * offset, q.y + ny * offset); ctx.stroke();
+    }
+    ctx.font = "9px system-ui"; ctx.fillStyle = "#d3dce0"; ctx.textAlign = "left";
+    const label = worldPoint(lo), resolution = step >= 1_000_000 ? `${step / 1_000_000} Mb` : step >= 1_000 ? `${step / 1_000} kb` : `${step} bp`;
+    ctx.fillText(`GC% · ${resolution} bins`, label.x + nx * offset, label.y + ny * offset - 8);
+  }
+  const range = hi - lo;
+  const rawTick = range / Math.max(2, view.height / 72), magnitude = 10 ** Math.floor(Math.log10(Math.max(1, rawTick)));
+  const tickStep = [1, 2, 5, 10].map(v => v * magnitude).find(v => v >= rawTick) || 10 * magnitude;
+  ctx.font = "10px system-ui"; ctx.fillStyle = "#b7c4cb"; ctx.strokeStyle = "#d5e0e666"; ctx.lineWidth = .8;
+  for (let bp = Math.ceil(lo / tickStep) * tickStep; range > 2500 && bp <= hi && bp <= chr.length; bp += tickStep) {
+    const tick = worldPoint(bp); ctx.beginPath(); ctx.moveTo(tick.x - nx * (half + 5), tick.y - ny * (half + 5)); ctx.lineTo(tick.x - nx * (half + 13), tick.y - ny * (half + 13)); ctx.stroke();
+    ctx.textAlign = nx < -.2 ? "right" : nx > .2 ? "left" : "center"; ctx.textBaseline = "middle";
+    ctx.fillText(bp >= 1e6 ? `${(bp / 1e6).toFixed(bp % 1e6 ? 1 : 0)} Mb` : `${Math.round(bp / 1000)} kb`, tick.x - nx * (half + 18), tick.y - ny * (half + 18));
+  }
+  if (!molecularView && range > 2500 && range < 50_000_000) {
+    ctx.font = "8px system-ui"; ctx.fillStyle = "#d4dce1"; ctx.textAlign = "center";
+    let previousInline = null;
+    for (const band of bands) {
+      if (band[2] <= lo || band[1] >= hi) continue;
+      const p = worldPoint(Math.max(lo, band[1])), q = worldPoint(Math.min(hi, band[2]));
+      const projected = Math.hypot(q.x - p.x, q.y - p.y);
+      if (projected < 36) continue;
+      const mid = worldPoint((Math.max(lo, band[1]) + Math.min(hi, band[2])) / 2);
+      const label = band[3];
+      const canDrawInside = !previousInline || Math.hypot(mid.x - previousInline.x, mid.y - previousInline.y) >= 22;
+      if (canDrawInside) {
+        // Put the cytoband designation directly on its ideogram interval.
+        // A restrained dark text halo keeps the native band shading visible.
+        ctx.save(); ctx.font = "600 8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineJoin = "round"; ctx.lineWidth = 2.5; ctx.strokeStyle = "#10171ddd"; ctx.strokeText(label, mid.x, mid.y);
+        ctx.fillStyle = "#f2f5f6"; ctx.fillText(label, mid.x, mid.y); ctx.restore();
+        previousInline = mid;
+      } else if (projected >= 44) {
+        ctx.font = "9px system-ui"; ctx.fillStyle = "#d4dce1"; ctx.textAlign = "center";
+        ctx.fillText(label, mid.x + nx * (half + 16), mid.y + ny * (half + 16));
+      }
+    }
+  }
+  if (!molecularView && bands.some(band => band[3]?.startsWith("p"))) { const p = worldPoint(0); ctx.fillStyle = "#e4b79c"; ctx.textAlign = "center"; ctx.fillText("p", p.x - nx * (half + 12), p.y - ny * (half + 12)); }
+  if (!molecularView && bands.some(band => band[3]?.startsWith("q"))) { const q = worldPoint(chr.length); ctx.fillStyle = "#e4b79c"; ctx.textAlign = "center"; ctx.fillText("q", q.x - nx * (half + 12), q.y - ny * (half + 12)); }
   if (state.sequenceSelection?.chr === chr.name) {
     const p = worldPoint(state.sequenceSelection.start), q = worldPoint(state.sequenceSelection.end);
-    ctx.strokeStyle = "#77dfc677"; ctx.lineWidth = half * 2.4; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+    const r = half + 10;
+    ctx.save(); ctx.fillStyle = "#70d8bd33"; ctx.strokeStyle = "#70d8bd99"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(p.x + nx * r, p.y + ny * r); ctx.lineTo(q.x + nx * r, q.y + ny * r); ctx.lineTo(q.x - nx * r, q.y - ny * r); ctx.lineTo(p.x - nx * r, p.y - ny * r); ctx.closePath(); ctx.fill(); ctx.stroke();
+    for (const [point, endpoint] of [[p, "start"], [q, "end"]]) {
+      const marker = range <= 2500 ? { x: point.x - nx * 154, y: point.y - ny * 154 } : point;
+      ctx.beginPath(); ctx.arc(marker.x, marker.y, 6, 0, Math.PI * 2); ctx.fillStyle = state.activeEndpoint === endpoint ? "#f5d77f" : "#70d8bd"; ctx.fill(); ctx.strokeStyle = "#081014"; ctx.lineWidth = 1.5; ctx.stroke();
+      if (range <= 2500) { ctx.fillStyle = "#dce6e9"; ctx.font = "9px system-ui"; ctx.textAlign = "center"; ctx.fillText(endpoint, marker.x, marker.y - 9); }
+    }
+    ctx.restore();
   }
-  const range = hi - lo, geneLane = clamp(half + 20, 48, 120), visible = visibleGenes(genes, lo, hi), labelEnd = [-Infinity, -Infinity];
+  const geneLane = clamp(half + 20, 48, 120), visible = visibleGenes(genes, lo, hi), labelEnd = new Map();
   for (let i = 0; i < visible.length; i++) {
     const g = visible[i], mid = (g[1] + g[2]) / 2, p = worldPoint(mid), p0 = worldPoint(g[1]), p1 = worldPoint(g[2]), direction = g[3] === "+" ? 1 : -1;
-    const detail = range < 10_000_000, side = i % 2 ? 1 : -1, lane = side * geneLane;
-    ctx.strokeStyle = g[6] === "protein-coding" ? "#7cdbbd" : "#7998c4"; ctx.lineWidth = detail ? 2.2 : 1.1;
+    // Keep gene annotations on their actual transcriptional strand side.
+    const side = geneSide(g[3]), lane = side * geneLane;
+    const highlighted = state.selected?.[5] === g[5];
+    const category = classifyGeneBiotype(g[6]);
+    ctx.strokeStyle = highlighted ? "#f2cf78" : geneColor(g); ctx.lineWidth = highlighted ? 5 : range < 1_000_000 ? 4 : range < 10_000_000 ? 2.5 : 1.3;
+    ctx.setLineDash(category === "pseudogene" ? [3, 2] : []);
     ctx.beginPath(); ctx.moveTo(p0.x + nx * lane, p0.y + ny * lane); ctx.lineTo(p1.x + nx * lane, p1.y + ny * lane); ctx.stroke();
-    const arrow = direction > 0 ? p1 : p0; ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(arrow.x + nx * lane, arrow.y + ny * lane); ctx.lineTo(arrow.x - nx * 4 + nx * lane, arrow.y - ny * 4 + ny * lane); ctx.lineTo(arrow.x + nx * 4 + nx * lane, arrow.y + ny * 4 + ny * lane); ctx.fill();
-    const axisCoord = p.x * (Math.abs(vx) >= Math.abs(vy) ? 1 : 0) + p.y * (Math.abs(vy) > Math.abs(vx) ? 1 : 0);
-    if (detail && Math.abs(p.x - view.width / 2) < view.width * .6 && Math.abs(p.y - view.height / 2) < view.height * .6 && axisCoord - labelEnd[side > 0 ? 1 : 0] > 82) {
-      labelEnd[side > 0 ? 1 : 0] = axisCoord;
-      ctx.fillStyle = "#e1e9ed"; ctx.font = "11px system-ui"; ctx.textAlign = nx * side < 0 ? "right" : "left"; ctx.textBaseline = "middle";
-      ctx.fillText(g[4], p.x + nx * (lane + direction * 15), p.y + ny * (lane + direction * 15));
+    ctx.setLineDash([]);
+    if (range < 5_000_000 && category !== "protein-coding") {
+      ctx.save(); ctx.translate(p.x + nx * lane, p.y + ny * lane); ctx.fillStyle = ctx.strokeStyle; ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.2;
+      if (category === "long noncoding RNA") { ctx.rotate(Math.PI / 4); ctx.fillRect(-3, -3, 6, 6); }
+      else if (["microRNA", "tRNA", "rRNA", "snRNA", "snoRNA", "other noncoding RNA"].includes(category)) { ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill(); }
+      else { ctx.strokeRect(-3, -3, 6, 6); }
+      ctx.restore();
+    }
+    const arrow = direction > 0 ? p1 : p0, ux = vx / len, uy = vy / len; ctx.fillStyle = ctx.strokeStyle; ctx.beginPath();
+    ctx.moveTo(arrow.x + nx * lane, arrow.y + ny * lane);
+    ctx.lineTo(arrow.x - direction * ux * 8 + nx * (lane + 4), arrow.y - direction * uy * 8 + ny * (lane + 4));
+    ctx.lineTo(arrow.x - direction * ux * 8 + nx * (lane - 4), arrow.y - direction * uy * 8 + ny * (lane - 4)); ctx.closePath(); ctx.fill();
+    const labelSide = side;
+    const axisCoord = (p.x - a.x) * vx / len + (p.y - a.y) * vy / len;
+    const labelGap = range > 100_000_000 ? 28 : range > 10_000_000 ? 22 : range > 1_000_000 ? 18 : 14;
+    const isHighlighted = highlighted || state.hoveredGene?.[5] === g[5];
+    const columnCount = Math.max(1, Math.floor((view.width * .48 - geneLane - 20) / 112));
+    const labelColumns = labelEnd.get(labelSide) || Array(columnCount).fill(-Infinity);
+    let column = labelColumns.findIndex(last => axisCoord - last > labelGap);
+    if (column < 0 && isHighlighted) column = 0;
+    if (Math.abs(p.x - view.width / 2) < view.width * .62 && Math.abs(p.y - view.height / 2) < view.height * .62 && column >= 0) {
+      labelColumns[column] = axisCoord; labelEnd.set(labelSide, labelColumns);
+      const columnOffset = geneLane + 16 + column * 112;
+      const labelX = p.x + nx * labelSide * columnOffset, labelY = p.y + ny * labelSide * columnOffset;
+      ctx.strokeStyle = isHighlighted ? "#f2cf7888" : "#9aa8b377"; ctx.lineWidth = isHighlighted ? 1.2 : .7; ctx.beginPath(); ctx.moveTo(p.x + nx * lane, p.y + ny * lane); ctx.lineTo(labelX, labelY); ctx.stroke();
+      ctx.fillStyle = isHighlighted ? "#ffe19a" : "#e1e9ed"; ctx.font = isHighlighted ? "600 12px system-ui" : "11px system-ui"; ctx.textAlign = nx * labelSide < 0 ? "right" : "left"; ctx.textBaseline = "middle";
+      ctx.fillText(g[4], labelX, labelY);
+    }
+    if (range < 10_000_000) {
+      const tss = worldPoint(direction > 0 ? g[1] : g[2]); ctx.fillStyle = "#f2c779"; ctx.beginPath();
+      ctx.moveTo(tss.x + nx * (lane - 4), tss.y + ny * (lane - 4));
+      ctx.lineTo(tss.x + nx * (lane + 4), tss.y + ny * (lane + 4));
+      ctx.lineTo(tss.x + nx * lane + direction * vx / len * 7, tss.y + ny * lane + direction * vy / len * 7); ctx.closePath(); ctx.fill();
     }
   }
   drawDetailedFeatures(chr, lo, hi, nx, ny, geneLane, range);
   if (range <= 2500) drawSequence(chr, lo, hi, range);
+  else if (/^(Loading reference sequence|Reference sequence unavailable|Sequence resolution reached|Sequence rendering failed)/.test(stateEl.textContent)) stateEl.textContent = "";
   ctx.restore();
 }
 function visibleGenes(genes, lo, hi) {
@@ -181,69 +419,259 @@ function visibleFeatures(features, lo, hi) {
   while (a < b) { const m = (a + b) >> 1; if (prefix[m] < lo) a = m + 1; else b = m; }
   const out = []; for (let i = a; i < features.length && features[i][1] <= hi; i++) if (features[i][2] >= lo) out.push(features[i]); return out;
 }
+function geneExonModel(chromosome, geneId, features) {
+  const key = `${chromosome}:${geneId}`;
+  if (state.geneExonModels.has(key)) return state.geneExonModels.get(key);
+  const exonFeatures = features.filter(f => f[0] === "e" && f[3] === geneId), unique = new Map();
+  for (const exon of exonFeatures) {
+    const interval = `${exon[1]}:${exon[2]}`; if (!unique.has(interval)) unique.set(interval, { start: exon[1], end: exon[2], transcripts: new Set() });
+    unique.get(interval).transcripts.add(exon[4]);
+  }
+  const ordered = [...unique.entries()].sort((a, b) => a[1].start - b[1].start || a[1].end - b[1].end);
+  const exons = new Map(ordered.map(([interval, record], index) => [interval, { ...record, id: `E${String(index + 1).padStart(2, "0")}` }]));
+  const starts = new Map(), ends = new Map();
+  for (const record of exons.values()) { starts.set(record.start, (starts.get(record.start) || 0) + 1); ends.set(record.end, (ends.get(record.end) || 0) + 1); }
+  for (const record of exons.values()) record.alternativeBoundary = (starts.get(record.start) || 0) > 1 || (ends.get(record.end) || 0) > 1;
+  const model = { exons, introns: new Map() };
+  const byTranscript = new Map();
+  for (const exon of exonFeatures) { if (!byTranscript.has(exon[4])) byTranscript.set(exon[4], []); byTranscript.get(exon[4]).push(exon); }
+  for (const [transcript, txExons] of byTranscript) {
+    txExons.sort((a, b) => a[1] - b[1]);
+    for (let i = 1; i < txExons.length; i++) {
+      const start = txExons[i - 1][2], end = txExons[i][1]; if (end <= start) continue;
+      const interval = `${start}:${end}`; if (!model.introns.has(interval)) model.introns.set(interval, { start, end, transcripts: new Set(), id: "" });
+      model.introns.get(interval).transcripts.add(transcript);
+    }
+  }
+  const introns = [...model.introns.entries()].sort((a, b) => a[1].start - b[1].start);
+  introns.forEach(([, record], index) => { record.id = `I${String(index + 1).padStart(2, "0")}`; });
+  state.geneExonModels.set(key, model); return model;
+}
+function cdsCoordinateMap(transcriptId, strand, features) {
+  const key = `${transcriptId}:${strand}`;
+  if (state.cdsCoordinateMaps.has(key)) return state.cdsCoordinateMaps.get(key);
+  const blocks = features.filter(f => ["c", "z"].includes(f[0]) && f[4] === transcriptId).sort((a, b) => strand === "+" ? a[1] - b[1] : b[1] - a[1]);
+  let offset = 0;
+  const mapped = blocks.map(feature => { const block = { feature, offset, length: feature[2] - feature[1] }; offset += feature[2] - feature[1]; return block; });
+  const result = { blocks: mapped, length: offset, coordinateAt(index) { const block = mapped.find(item => index >= item.offset && index < item.offset + item.length); if (!block) return null; const delta = index - block.offset; return strand === "+" ? block.feature[1] + delta : block.feature[2] - 1 - delta; } };
+  state.cdsCoordinateMaps.set(key, result); return result;
+}
 function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range) {
   const features = state.featuresByChr.get(chr.name); if (!features || state.view.zoomLevel < 15) return;
   const visible = visibleFeatures(features, lo, hi), geneZoom = state.view.zoomLevel >= 60, exonZoom = state.view.zoomLevel >= 200;
+  if (range <= 2500) {
+    const selected = features.filter(f => f[4] === state.selectedTranscript), exons = selected.filter(f => f[0] === "e"), cds = selected.filter(f => f[0] === "c" || f[0] === "z"), offset = -128;
+    const geneId = selected.find(f => f[0] === "t")?.[3] || state.selected?.[5], model = geneExonModel(chr.name, geneId, features);
+    for (const exon of exons) {
+      const p0 = worldPoint(exon[1]), p1 = worldPoint(exon[2]), shared = model.exons.get(`${exon[1]}:${exon[2]}`), sharedColors = ["#74b8d4", "#8ec58d", "#c2a0dd", "#d6b568", "#6fc2a7"];
+      const hovered = state.hoveredFeature?.[0] === "e" && state.hoveredFeature[1] === exon[1] && state.hoveredFeature[2] === exon[2];
+      ctx.strokeStyle = hovered ? "#fff0a8" : sharedColors[(Number(shared?.id.slice(1)) - 1 || 0) % sharedColors.length]; ctx.lineWidth = hovered ? 4 : shared?.alternativeBoundary ? 3 : 2;
+      ctx.beginPath(); ctx.moveTo(p0.x + nx * offset, p0.y + ny * offset); ctx.lineTo(p1.x + nx * offset, p1.y + ny * offset); ctx.stroke();
+      if (shared && Math.hypot(p1.x - p0.x, p1.y - p0.y) > 46) { const mid = worldPoint((exon[1] + exon[2]) / 2); ctx.fillStyle = "#dce6e9"; ctx.font = "9px system-ui"; ctx.textAlign = "center"; ctx.fillText(shared.id, mid.x + nx * offset, mid.y + ny * offset - 7); }
+      for (const bp of [exon[1], exon[2]]) { const p = worldPoint(bp); ctx.strokeStyle = "#e8f1f4"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(p.x + nx * (offset - 5), p.y + ny * (offset - 5)); ctx.lineTo(p.x + nx * (offset + 5), p.y + ny * (offset + 5)); ctx.stroke(); }
+      for (const coding of cds) if (coding[2] > exon[1] && coding[1] < exon[2]) {
+        const p = worldPoint(Math.max(exon[1], coding[1])), q = worldPoint(Math.min(exon[2], coding[2])); ctx.strokeStyle = "#f0c779"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(p.x + nx * (offset - 5), p.y + ny * (offset - 5)); ctx.lineTo(q.x + nx * (offset - 5), q.y + ny * (offset - 5)); ctx.stroke();
+      }
+    }
+    return;
+  }
   const transcripts = new Map();
   if (geneZoom) for (const f of visible) if (f[0] === "t") transcripts.set(f[4], f);
-  const transcriptY = new Map(); let row = 0;
-  for (const [id, t] of transcripts) {
-    const y = (row++ % 6 - 2.5) * 17; transcriptY.set(id, y);
-    const a = worldPoint(t[1]), b = worldPoint(t[2]); ctx.strokeStyle = t[7] === "+" ? "#8eb7e9" : "#d5a5cb"; ctx.lineWidth = 1.4;
+  const transcriptRows = [...transcripts.entries()].sort(([idA, a], [idB, b]) => {
+    const selectedA = idA === state.selectedTranscript, selectedB = idB === state.selectedTranscript;
+    if (selectedA !== selectedB) return selectedB - selectedA;
+    const geneA = a[3] === state.selected?.[5], geneB = b[3] === state.selected?.[5];
+    if (geneA !== geneB) return geneB - geneA;
+    const refseqA = /^NM_/.test(idA), refseqB = /^NM_/.test(idB);
+    return Number(refseqB) - Number(refseqA) || idA.localeCompare(idB);
+  }).slice(0, 12);
+  const rowGap = clamp(canvas.clientHeight * .32 / Math.max(1, Math.ceil(transcriptRows.length / 2)), 16, 30);
+  let row = 0;
+  for (const [id, t] of transcriptRows) {
+    const y = (row % 2 ? 1 : -1) * (Math.floor(row / 2) + 1) * rowGap; row++;
+    const selected = state.selectedTranscript === id, a = worldPoint(t[1]), b = worldPoint(t[2]); ctx.strokeStyle = selected ? "#f0c779" : t[7] === "+" ? "#8eb7e9" : "#d5a5cb"; ctx.lineWidth = selected ? 2.8 : 1.4;
     ctx.beginPath(); ctx.moveTo(a.x + nx * y, a.y + ny * y); ctx.lineTo(b.x + nx * y, b.y + ny * y); ctx.stroke();
     const dir = t[7] === "+" ? 1 : -1, p = worldPoint(dir > 0 ? t[2] : t[1]); ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(p.x + nx * y, p.y + ny * y); ctx.lineTo(p.x - nx * 4 + nx * y, p.y - ny * 4 + ny * y); ctx.lineTo(p.x + nx * 4 + nx * y, p.y + ny * 4 + ny * y); ctx.fill();
     if (exonZoom) {
       const exons = visible.filter(f => f[0] === "e" && f[4] === id), cds = visible.filter(f => ["c", "s", "z"].includes(f[0]) && f[4] === id).sort((a, b) => a[1] - b[1]);
+      const model = geneExonModel(chr.name, t[3], features);
       for (const exon of exons) {
         const drawSegment = (start, end, color, width) => { if (end <= start) return; const p0 = worldPoint(start), p1 = worldPoint(end); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(p0.x + nx * y, p0.y + ny * y); ctx.lineTo(p1.x + nx * y, p1.y + ny * y); ctx.stroke(); };
-        drawSegment(exon[1], exon[2], "#c3d8e6", 4);
+        const model = geneExonModel(chr.name, exon[3], features), shared = model.exons.get(`${exon[1]}:${exon[2]}`), sharedColors = ["#74b8d4", "#8ec58d", "#c2a0dd", "#d6b568", "#6fc2a7"];
+        const hovered = state.hoveredFeature?.[0] === "e" && state.hoveredFeature[1] === exon[1] && state.hoveredFeature[2] === exon[2];
+        drawSegment(exon[1], exon[2], hovered ? "#fff0a8" : sharedColors[(Number(shared?.id.slice(1)) - 1 || 0) % sharedColors.length], selected ? 5 : 4);
         let cursor = exon[1];
         for (const coding of cds) if (coding[2] > exon[1] && coding[1] < exon[2]) {
           const c0 = Math.max(exon[1], coding[1]), c1 = Math.min(exon[2], coding[2]);
           drawSegment(cursor, c0, "#c88fd5", 3); drawSegment(c0, c1, "#f0c779", 6); cursor = Math.max(cursor, c1);
         }
         drawSegment(cursor, exon[2], "#c88fd5", 3);
+        if (selected && shared && Math.hypot(worldPoint(exon[2]).x - worldPoint(exon[1]).x, worldPoint(exon[2]).y - worldPoint(exon[1]).y) > 48) {
+          const mid = worldPoint((exon[1] + exon[2]) / 2); ctx.fillStyle = "#dce6e9"; ctx.font = "9px system-ui"; ctx.textAlign = "center"; ctx.fillText(shared.id, mid.x + nx * y, mid.y + ny * y - 7);
+        }
+      }
+      for (const intron of model.introns.values()) if (intron.transcripts.has(id) && intron.end > lo && intron.start < hi && Math.hypot(worldPoint(intron.end).x - worldPoint(intron.start).x, worldPoint(intron.end).y - worldPoint(intron.start).y) > 72) {
+        const mid = worldPoint((intron.start + intron.end) / 2); ctx.fillStyle = "#a9b5bd"; ctx.font = "8px system-ui"; ctx.textAlign = "center"; ctx.fillText(intron.id, mid.x + nx * y, mid.y + ny * y + 9);
       }
     }
   }
 }
 async function drawSequence(chr, lo, hi, range) {
-  if (!state.sequenceReader || !state.view) return;
-  const start = Math.max(0, Math.floor(lo)), end = Math.min(chr.length, Math.ceil(hi)); if (end <= start || end - start > 2500) return;
+  if (!state.view) return;
+  const start = Math.max(0, Math.floor(lo)), end = Math.min(chr.length, Math.ceil(hi));
+  if (end <= start || end - start > 2500) return;
+  const key = `${chr.name}:${start}:${end}`;
+  const a = state.view.worldToScreen({ x: start, y: 0 }), b = state.view.worldToScreen({ x: start + 1, y: 0 });
+  const step = Math.hypot(b.x - a.x, b.y - a.y);
+  if (step < 14) {
+    state.currentSequence = null;
+    stateEl.textContent = "Sequence resolution reached · zoom in until each base spans at least 14 px";
+    return;
+  }
+  if (!state.sequenceReader) {
+    stateEl.textContent = "Reference sequence unavailable · T2T 2bit index or sequence file failed to load";
+    return;
+  }
+  if (state.currentSequence?.key !== key) {
+    stateEl.textContent = "Loading reference sequence…";
+    if (state.sequenceRequest?.key !== key) {
+      const request = { key, promise: null };
+      request.promise = state.sequenceReader.fetchSequence(chr.name, start, end).then(sequence => {
+        if (state.sequenceRequest !== request || !state.focus || state.focus.name !== chr.name) return;
+        const bounds = state.view?.visibleBounds();
+        if (!bounds || `${chr.name}:${Math.max(0, Math.floor(bounds.minX))}:${Math.min(chr.length, Math.ceil(bounds.maxX))}` !== key) return;
+        state.currentSequence = { key, chr: chr.name, start, end, sequence };
+        stateEl.textContent = "";
+        requestAnimationFrame(draw);
+      }).catch(error => {
+        if (state.sequenceRequest !== request) return;
+        state.currentSequence = null;
+        stateEl.textContent = `Reference sequence unavailable · ${error.message}`;
+      });
+      state.sequenceRequest = request;
+    }
+    return;
+  }
+  stateEl.textContent = "";
+  const seq = state.currentSequence.sequence;
+  if (end - start < 50_000) state.sequenceReader.prefetch(chr.name, Math.max(0, start - 50_000), Math.min(chr.length, end + 50_000));
   try {
-    const key = `${chr.name}:${start}:${end}`, seq = await state.sequenceReader.fetchSequence(chr.name, start, end);
-    if (!state.focus || state.focus.name !== chr.name || !state.view || state.view.visibleBounds().maxX < start || state.view.visibleBounds().minX > end) return;
-    const step = state.view.worldToScreen({ x: start + 1, y: 0 }).x - state.view.worldToScreen({ x: start, y: 0 }).x;
-    if (Math.abs(step) < 9) return;
-    if (state.currentSequence?.key !== key) { state.currentSequence = { key, chr: chr.name, start, end, sequence: seq }; requestAnimationFrame(draw); return; }
-    if (end - start < 50_000) state.sequenceReader.prefetch(chr.name, Math.max(0, start - 50_000), Math.min(chr.length, end + 50_000));
-    ctx.save(); ctx.fillStyle = "#f0f4f5"; ctx.font = "12px ui-monospace,monospace"; ctx.textAlign = "center";
-    for (let i = 0; i < seq.length; i++) { const p = worldPoint(start + i + .5); if (p.x > -12 && p.x < canvas.clientWidth + 12 && p.y > -12 && p.y < canvas.clientHeight + 12) ctx.fillText(seq[i], p.x, p.y); }
+    const normal = { x: -Math.sin(state.view.angle), y: Math.cos(state.view.angle) };
+    ctx.save(); ctx.fillStyle = "#f0f4f5"; ctx.font = '18px "Courier New",ui-monospace,monospace'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (let i = 0; i < seq.length; i++) {
+      const p = worldPoint(start + i + .5);
+      if (p.x > -12 && p.x < canvas.clientWidth + 12 && p.y > -12 && p.y < canvas.clientHeight + 12) {
+        ctx.fillStyle = baseColors[seq[i]] || "#aeb9bf"; ctx.fillText(seq[i], p.x, p.y);
+        const complement = ({ A: "T", C: "G", G: "C", T: "A" })[seq[i]] || "N";
+        ctx.fillStyle = baseColors[complement] || "#aeb9bf"; ctx.fillText(complement, p.x + normal.x * 16, p.y + normal.y * 16);
+      }
+    }
+    const strandLabel = worldPoint(start), strandEnd = worldPoint(end);
+    ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = "#dce5e9";
+    // Keep strand labels in dedicated rows outside both nucleotide baselines.
+    ctx.fillText("5′  + reference", Math.max(8, strandLabel.x - 70), strandLabel.y - normal.y * 60);
+    ctx.textAlign = "right"; ctx.fillText("3′", Math.min(canvas.clientWidth - 8, strandEnd.x + 2), strandEnd.y - normal.y * 60);
+    ctx.fillStyle = "#b7c7e8"; ctx.textAlign = "left"; ctx.fillText("3′  − complement", Math.max(8, strandLabel.x - 70), strandLabel.y + normal.y * 42);
+    ctx.textAlign = "right"; ctx.fillText("5′", Math.min(canvas.clientWidth - 8, strandEnd.x + 2), strandEnd.y + normal.y * 42);
+    const tickEvery = Math.max(10, 10 ** Math.ceil(Math.log10(Math.max(10, 72 / step))));
+    const tickStart = Math.ceil(start / tickEvery) * tickEvery;
+    ctx.font = "10px ui-monospace,monospace"; ctx.fillStyle = "#94a6b0"; ctx.strokeStyle = "#9eb0ba88"; ctx.textAlign = "center";
+    for (let bp = tickStart; bp < end; bp += tickEvery) {
+      const p = worldPoint(bp); ctx.beginPath(); ctx.moveTo(p.x - normal.x * 22, p.y - normal.y * 22); ctx.lineTo(p.x - normal.x * 27, p.y - normal.y * 27); ctx.stroke();
+      ctx.fillText((bp + 1).toLocaleString(), p.x - normal.x * 40, p.y - normal.y * 40);
+    }
+    if (state.frameMode === "six") {
+      const rc = reverseComplement(seq);
+      for (let frame = 0; frame < 6; frame++) {
+        const reverse = frame >= 3, dna = reverse ? rc : seq;
+        const offset = reverse ? (end + frame % 3) % 3 : (3 - ((start + frame % 3) % 3)) % 3;
+        const amino = translateDNA(dna.slice(offset));
+        const y = (frame < 3 ? -1 : 1) * (62 + (frame % 3) * 18); ctx.fillStyle = frame < 3 ? "#8eb7e9" : "#d5a5cb";
+        ctx.textAlign = "center";
+        const labelPoint = worldPoint(start), label = reverse ? `−${frame - 2}` : `+${frame + 1}`;
+        ctx.fillStyle = "#a5b4bd"; ctx.textAlign = "left"; ctx.fillText(label, Math.max(8, labelPoint.x - 40), labelPoint.y + normal.y * y);
+        for (let aa = 0; aa < amino.length; aa++) {
+          const nucleotide = offset + aa * 3, codon = dna.slice(nucleotide, nucleotide + 3);
+          const bp = reverse ? end - nucleotide - 1.5 : start + nucleotide + 1.5, p = worldPoint(bp);
+          const x = p.x + normal.x * y, sy = p.y + normal.y * y;
+          if (x < -12 || x > canvas.clientWidth + 12 || sy < -12 || sy > canvas.clientHeight + 12) continue;
+          ctx.fillStyle = codon === "ATG" ? "#7cdbbd" : amino[aa] === "*" ? "#f0c779" : frame < 3 ? "#8eb7e9" : "#d5a5cb";
+          ctx.fillText(amino[aa], x, sy);
+        }
+      }
+    }
+    const transcript = (state.featuresByChr.get(chr.name) || []).find(f => f[0] === "t" && f[4] === state.selectedTranscript);
+    const assembled = state.transcriptCache.get(state.selectedTranscript);
+    if (transcript && assembled?.protein) {
+      const map = cdsCoordinateMap(state.selectedTranscript, transcript[7], state.featuresByChr.get(chr.name) || []), aaRow = -194;
+      ctx.font = "9px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = "#d1dbe0"; ctx.fillText(`annotated spliced CDS · ${state.selectedTranscript}`, 8, Math.max(12, strandLabel.y + normal.y * (aaRow - 14)));
+      ctx.font = '17px "Courier New",ui-monospace,monospace'; ctx.textAlign = "center";
+      for (let aa = 0; aa < assembled.protein.length; aa++) {
+        const offset = aa * 3, codon = [map.coordinateAt(offset), map.coordinateAt(offset + 1), map.coordinateAt(offset + 2)].filter(Number.isFinite);
+        if (!codon.length) break;
+        // Center each amino-acid glyph on its three genomic bases. Averaging
+        // transcript-order coordinates also works for negative-strand CDSs.
+        const coord = codon.reduce((sum, bp) => sum + bp, 0) / codon.length;
+        const p = worldPoint(coord + .5), x = p.x + normal.x * aaRow, y = p.y + normal.y * aaRow;
+        if (x < -12 || x > canvas.clientWidth + 12 || y < -14 || y > canvas.clientHeight + 14) continue;
+        if (codon.some(bp => bp < start || bp >= end)) continue;
+        const split = codon.length === 3 && (Math.abs(codon[0] - codon[1]) !== 1 || Math.abs(codon[1] - codon[2]) !== 1);
+        const amino = assembled.protein[aa];
+        if (split) { ctx.strokeStyle = "#d6b568"; ctx.lineWidth = 1; ctx.strokeRect(x - 9, y - 10, 18, 20); }
+        ctx.fillStyle = amino === "*" ? "#f0c779" : aa === 0 ? "#70d8bd" : "#f2e6bd"; ctx.fillText(amino, x, y);
+        const tick = worldPoint(coord); ctx.strokeStyle = aa === 0 ? "#70d8bd" : "#b19b65"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(tick.x - normal.x * 169, tick.y - normal.y * 169); ctx.lineTo(tick.x - normal.x * 176, tick.y - normal.y * 176); ctx.stroke();
+      }
+    }
+    if (Number.isFinite(state.snapPreview)) {
+      const p = worldPoint(state.snapPreview); ctx.strokeStyle = "#f5d77f"; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]);
+      ctx.beginPath(); ctx.moveTo(p.x - normal.x * 238, p.y - normal.y * 238); ctx.lineTo(p.x - normal.x * 226, p.y - normal.y * 226); ctx.stroke(); ctx.setLineDash([]);
+    }
     ctx.restore();
-  } catch (error) { console.warn("Reference sequence range unavailable", error); }
+  } catch (error) { console.warn("Reference sequence rendering failed", error); stateEl.textContent = `Sequence rendering failed · ${error.message}`; }
 }
 function drawMini() {
+  viewpointEl.classList.toggle("above-mini", Boolean(state.focus && state.viewMode === "map"));
   mini.parentElement.style.display = state.focus ? "block" : "none";
   const r = mini.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2); mini.width = Math.round(r.width * dpr); mini.height = Math.round(r.height * dpr); miniCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   miniCtx.fillStyle = "#101820"; miniCtx.fillRect(0, 0, r.width, r.height);
   const cols = 8, cellW = r.width / cols, cellH = r.height / 3, max = Math.max(...state.data.chromosomes.map(c => c.length));
   state.data.chromosomes.forEach((chr, i) => { const x = (i % cols + .5) * cellW, y = Math.floor(i / cols) * cellH + 5, h = (cellH - 11) * chr.length / max; miniCtx.fillStyle = state.focus?.name === chr.name ? "#83e5c6" : "#82909a"; miniCtx.fillRect(x - 2, y, 4, Math.max(6, h)); });
-  if (state.focus && state.view) { const w = r.width / cols, i = state.data.chromosomes.indexOf(state.focus); miniCtx.strokeStyle = "#d7f7ec"; miniCtx.lineWidth = 1; miniCtx.strokeRect(i % cols * w + 1, Math.floor(i / cols) * cellH + 1, w - 2, cellH - 2); }
+  if (state.focus && state.view) {
+    const w = r.width / cols, i = state.data.chromosomes.indexOf(state.focus); miniCtx.strokeStyle = "#d7f7ec"; miniCtx.lineWidth = 1;
+    miniCtx.strokeRect(i % cols * w + 1, Math.floor(i / cols) * cellH + 1, w - 2, cellH - 2);
+    const x = (i % cols + .5) * cellW, y = Math.floor(i / cols) * cellH + 5, h = (cellH - 11) * state.focus.length / max, bounds = state.view.visibleBounds();
+    const lo = clamp(bounds.minX, 0, state.focus.length) / state.focus.length, hi = clamp(bounds.maxX, 0, state.focus.length) / state.focus.length;
+    miniCtx.strokeStyle = "#effcf7"; miniCtx.lineWidth = 2; miniCtx.strokeRect(x - 5, y + lo * h, 10, Math.max(3, (hi - lo) * h));
+  }
 }
 function draw() {
   if (!state.data) return;
+  if (state.viewMode === "nucleus") {
+    canvas.style.display = "none"; nucleusCanvas.style.display = "block"; mini.parentElement.style.display = "none";
+    contextEl.classList.remove("show"); nucleusNote.hidden = Boolean(nucleusRenderer.metadata); nucleusRenderer.render(); return;
+  }
+  canvas.style.display = "block"; nucleusCanvas.style.display = "none"; nucleusNote.hidden = true;
   const { width, height } = canvasSize(); ctx.fillStyle = "#090d12"; ctx.fillRect(0, 0, width, height);
-  if (!state.focus || !state.view) drawOverview();
+  if (!state.focus || !state.view) {
+    drawOverview(); ctx.fillStyle = "#7f8c94"; ctx.font = "10px system-ui"; ctx.textAlign = "left";
+    ctx.fillText("T2T-CHM13v2 reference catalog · Y sequence from HG002 · not a diploid cell karyotype", 16, height - 14);
+  }
   else {
-    if (state.view.zoomLevel >= 15) {
+    if (state.view.zoomLevel >= 40) {
       const bounds = state.view.visibleBounds();
       loadFeatureTiles(state.focus, bounds.minX, bounds.maxX);
     }
-    const t = clamp(Math.log10(Math.max(1, state.view.zoomLevel)) / 1.8, 0, 1);
-    drawOverview(1 - t); drawDetail(t);
+    const t = Math.max(clamp(Math.log10(Math.max(1, state.view.zoomLevel)) / .6, 0, 1), state.focusProgress || 0);
+    drawOverview(1 - t); drawDetail(1);
     if (t < .9) { ctx.save(); ctx.globalAlpha = 1 - t; ctx.fillStyle = "#aebac2"; ctx.font = "12px system-ui"; ctx.fillText(`chr${state.focus.name}`, 22, height - 28); ctx.restore(); }
   }
   drawMini();
+}
+function setViewMode(mode) {
+  state.viewMode = mode; mapTab.classList.toggle("active", mode === "map"); nucleusTab.classList.toggle("active", mode === "nucleus");
+  draw();
 }
 function overviewHit(p) {
   const x = (p.x - canvas.clientWidth / 2 - state.overviewX) / state.overviewScale + canvas.clientWidth / 2;
@@ -253,43 +681,219 @@ function overviewHit(p) {
   }
   return null;
 }
-function focusAt(chr, bp, screen = { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, targetZoom = 1) {
+function focusAt(chr, bp, screen = { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, targetZoom = 1, animate = true) {
+  cancelCameraAnimation();
   const rect = canvas.getBoundingClientRect();
-  const scale = Math.max(1e-12, (rect.height - 120) / chr.length);
-  state.focus = chr; state.zoom = targetZoom;
+  const item = state.layout.find(x => x.chr.name === chr.name);
+  const overviewX = item ? rect.width / 2 + state.overviewX + (item.x - rect.width / 2) * state.overviewScale : rect.width / 2;
+  const overviewH = item ? item.h * state.overviewScale : rect.height * .24;
+  const scale = Math.max(1e-12, overviewH / chr.length);
+  state.focus = chr; state.zoom = 1; state.focusProgress = animate ? 0 : 1;
+  if (animate) { viewpointEl.value = "chromosome"; showLegend(); }
   state.view = new GenomeViewport({ width: rect.width, height: rect.height, centerX: bp, centerY: 0, scale, zoomLevel: 1, minZoom: 1, maxZoom: 1e9 });
-  const anchor = state.view.screenToWorld(screen); state.view.centerX += bp - anchor.x; state.view.centerY -= anchor.y;
-  if (targetZoom > 1) state.view.zoomAt(screen, targetZoom);
+  const startX = bp - (screen.y - rect.height / 2) / scale, startY = (rect.width / 2 - (Number.isFinite(screen.x) ? screen.x : overviewX)) / scale;
+  state.view.centerX = startX; state.view.centerY = startY;
+  // Retain the chromosome's overview x-position until its single ideogram
+  // finishes morphing into the centered chromosome axis.
+  if (!animate) state.view.constrainToAxis(chr.length);
   if (state.locked) state.view.setOrientationLock(Math.PI / 2);
   draw();
+  if (!animate) { state.view.centerOn({ x: bp, y: 0 }); state.view.setZoomLevel(targetZoom); state.zoom = targetZoom; draw(); return; }
+  const start = performance.now(), duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300;
+  function transition(now) {
+    const t = duration ? clamp((now - start) / duration, 0, 1) : 1;
+    const eased = 1 - (1 + 8 * t) * Math.exp(-8 * t);
+    const progress = clamp(eased, 0, 1), level = Math.pow(Math.max(1, targetZoom), progress);
+    state.focusProgress = progress; state.view.setZoomLevel(level);
+    state.view.centerOn({ x: startX + (bp - startX) * progress, y: startY * (1 - progress) });
+    if (progress >= 1) state.view.constrainToAxis(chr.length);
+    state.zoom = level; draw();
+    if (t < 1) cameraAnimation = requestAnimationFrame(transition); else { cameraAnimation = 0; state.focusProgress = 1; state.view.centerOn({ x: bp, y: 0 }).constrainToAxis(chr.length); draw(); }
+  }
+  cameraAnimation = requestAnimationFrame(transition);
+}
+function baseScaleFor(chr) {
+  const item = state.layout.find(entry => entry.chr.name === chr.name);
+  return (item?.h || canvas.clientHeight * .24) / chr.length;
+}
+function representativeTranscript(gene) {
+  const features = state.featuresByChr.get(gene[0]) || [];
+  const transcripts = features.filter(f => f[0] === "t" && f[3] === gene[5]);
+  const coding = new Set(features.filter(f => f[0] === "c").map(f => f[4]));
+  return transcripts.sort((a, b) => Number(/^NM_/.test(b[4])) - Number(/^NM_/.test(a[4])) || Number(coding.has(b[4])) - Number(coding.has(a[4])) || (b[2] - b[1]) - (a[2] - a[1]))[0] || null;
+}
+function neighborhoodSpan(gene) {
+  const genes = state.genesByChr.get(gene[0]) || [], i = genes.findIndex(g => g[5] === gene[5]);
+  const neighbors = i < 0 ? [gene] : genes.slice(Math.max(0, i - 3), Math.min(genes.length, i + 4));
+  const localSpan = neighbors.at(-1)[2] - neighbors[0][1];
+  const flank = clamp(Math.max(gene[2] - gene[1], localSpan) * .5, 100_000, 1_500_000);
+  return Math.min(state.data.chromosomes.find(c => c.name === gene[0]).length, Math.max(localSpan + flank * 2, (gene[2] - gene[1]) * 1.25));
+}
+function destinationFor(gene, destination) {
+  showTooltip(null);
+  const chr = state.data.chromosomes.find(c => c.name === gene?.[0]) || state.focus || state.data.chromosomes[0];
+  if (!chr) return;
+  cancelCameraAnimation();
+  if (state.viewMode !== "map") setViewMode("map");
+  viewpointEl.value = destination;
+  if (destination === "genome") {
+    state.focus = null; state.view = null; state.zoom = 1; state.overviewScale = 1; state.overviewX = 0; state.overviewY = 0;
+    draw(); return;
+  }
+  const center = destination === "chromosome" ? chr.length / 2 : gene ? (gene[1] + gene[2]) / 2 : state.view?.centerX || chr.length / 2;
+  const needsFocus = !state.view || state.focus?.name !== chr.name;
+  if (needsFocus) { focusAt(chr, center, undefined, 1, false); state.focusProgress = 0; }
+  if ((destination === "transcripts" || destination === "sequence") && !gene) { viewpointEl.value = "chromosome"; return; }
+  const span = destination === "chromosome" ? chr.length : destination === "neighborhood" ? (gene ? neighborhoodSpan(gene) : 1_000_000) : destination === "sequence" ? 80 : Math.max(1, gene[2] - gene[1]) * 1.2;
+  const angle = destination === "chromosome" ? Math.PI / 2 : destination === "neighborhood" ? Math.atan2(canvas.clientHeight * .75, canvas.clientWidth) : 0;
+  const axisPixels = Math.abs(Math.cos(angle)) * canvas.clientWidth + Math.abs(Math.sin(angle)) * canvas.clientHeight;
+  const fit = destination === "chromosome" ? .68 : .82;
+  const currentScale = state.view.scale, currentZoom = state.view.zoomLevel, targetZoom = clamp(currentZoom * axisPixels * fit / (span * currentScale), 1, 1e9);
+  const targetCenter = destination === "sequence" ? selectedSequenceAnchor(gene, chr) : center;
+  const fromCenter = state.view.centerX, fromZoom = currentZoom, start = performance.now(), duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 280;
+  if (state.locked) state.view.setOrientationLock(angle);
+  function frame(now) {
+    const t = clamp((now - start) / duration, 0, 1), eased = t * t * (3 - 2 * t);
+    if (needsFocus) state.focusProgress = eased;
+    state.view.centerOn({ x: fromCenter + (targetCenter - fromCenter) * eased, y: 0 });
+    state.view.setZoomLevel(fromZoom + (targetZoom - fromZoom) * eased).constrainToAxis(chr.length);
+    state.zoom = state.view.zoomLevel; draw();
+    if (t < 1) cameraAnimation = requestAnimationFrame(frame);
+    else {
+      cameraAnimation = 0;
+      if (gene) { selectGene(gene); if (destination === "transcripts" || destination === "sequence") loadFeatureTiles(chr, gene[1], gene[2]); }
+      draw();
+    }
+  }
+  cameraAnimation = requestAnimationFrame(frame);
+}
+function selectedSequenceAnchor(gene, chr) {
+  const transcript = representativeTranscript(gene), features = state.featuresByChr.get(gene[0]) || [];
+  const cds = transcript && features.find(f => f[0] === "c" && f[4] === transcript[4]);
+  return cds ? (cds[1] + cds[2]) / 2 : transcript ? (transcript[1] + transcript[2]) / 2 : clamp(gene?.[1] || 0, 0, chr.length - 1);
 }
 function animateSearch(gene) {
-  const chr = state.data.chromosomes.find(c => c.name === gene[0]); if (!chr) return;
-  const start = performance.now(), duration = 480, rect = canvas.getBoundingClientRect(), center = (gene[1] + gene[2]) / 2;
-  if (!state.focus || state.focus.name !== chr.name) focusAt(chr, center, { x: rect.width / 2, y: rect.height / 2 }, 1);
-  const from = state.view.centerX, to = center, startZoom = state.view.zoomLevel, target = Math.max(1000, startZoom);
-  function frame(now) { const t = clamp((now - start) / duration, 0, 1), eased = t * t * (3 - 2 * t); state.view.centerOn({ x: from + (to - from) * eased, y: 0 }); state.view.setZoomLevel(startZoom + (target - startZoom) * eased); draw(); if (t < 1) requestAnimationFrame(frame); else selectGene(gene); }
-  requestAnimationFrame(frame);
+  state.selected = gene; state.selectedFeature = null; state.selectedTranscript = representativeTranscript(gene)?.[4] || null; state.frameMode = "off";
+  state.sequenceSelection = null; state.activeEndpoint = null; document.querySelector("#endpoint-magnifier")?.setAttribute("hidden", "");
+  destinationFor(gene, "transcripts");
 }
 function selectGene(gene) {
-  state.selected = gene; const chr = state.data.chromosomes.find(c => c.name === gene[0]);
+  if (state.selected?.[5] !== gene[5]) { state.sequenceSelection = null; state.activeEndpoint = null; document.querySelector("#endpoint-magnifier")?.setAttribute("hidden", ""); }
+  state.selected = gene; state.selectedFeature = null; state.selectedTranscript = representativeTranscript(gene)?.[4] || null; state.frameMode = "off"; const chr = state.data.chromosomes.find(c => c.name === gene[0]);
   showGeneContext(gene);
-  if (chr && (!state.focus || state.focus.name !== chr.name)) focusAt(chr, (gene[1] + gene[2]) / 2, undefined, 1000);
   if (chr) loadFeatureTiles(chr, gene[1], gene[2]); draw();
 }
 function showGeneContext(gene) {
   const features = state.featuresByChr.get(gene[0]), transcripts = features?.filter(f => f[0] === "t" && f[3] === gene[5]) || [];
+  if (!state.selectedTranscript) state.selectedTranscript = representativeTranscript(gene)?.[4] || null;
   const exons = features?.filter(f => f[0] === "e" && f[3] === gene[5]).length;
-  contextEl.innerHTML = `<strong>${gene[4]}</strong><span>chr${gene[0]}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()} · ${gene[6]} · ${gene[3]} strand</span>${features ? `<span style="display:block;margin-top:5px">${transcripts.length} transcript isoforms · ${exons} annotated exons</span><div class="isoforms"></div>` : "<span style=\"display:block;margin-top:5px\">Loading RefSeq transcript models…</span>"}`;
+  const detail = state.selectedFeature?.[3] === gene[5] ? state.selectedFeature : null;
+  const featureName = detail ? ({ t: "Transcript", e: "Exon", c: "Coding sequence", z: "Stop codon" }[detail[0]] || "Feature") : "";
+  const subfeature = detail?.[0] === "c" && detail[8] ? ` · phase ${detail[8]}` : detail?.[0] === "e" && detail[8] ? ` · exon ${detail[8]}` : "";
+  contextEl.innerHTML = `<strong>${gene[4]}</strong><span>chr${gene[0]}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()} · ${geneBiotypeLabel(gene)} (RefSeq: ${gene[6]}) · ${gene[3]} strand</span>${detail ? `<span class="tx-title">${featureName} · chr${gene[0]}:${(detail[1] + 1).toLocaleString()}–${detail[2].toLocaleString()} · ${(detail[2] - detail[1]).toLocaleString()} bp${subfeature}</span>${detail[0] === "e" ? '<button class="tool" data-gc-junction style="margin-top:6px">Exon–intron GC</button><div data-gc-profile></div>' : ""}` : ""}${features ? `<span style="display:block;margin-top:5px">${transcripts.length} transcript isoforms · ${exons} annotated exons</span><select class="isoforms" aria-label="Transcript isoform"></select><div id="tx-detail"></div>${viewpointEl.value === "sequence" ? `<button class="tool" data-frames style="margin-top:6px">${state.frameMode === "six" ? "Hide" : "Show"} theoretical frames</button>` : ""}` : "<span style=\"display:block;margin-top:5px\">Loading RefSeq transcript models…</span>"}`;
   contextEl.classList.add("show");
-  if (features) for (const t of transcripts.slice(0, 8)) { const b = document.createElement("button"); b.className = "result"; b.textContent = t[5] || t[4]; b.title = t[4]; b.onclick = () => { const chr = state.data.chromosomes.find(c => c.name === gene[0]); focusAt(chr, (t[1] + t[2]) / 2, undefined, 600); }; contextEl.querySelector(".isoforms").append(b); }
+  contextEl.classList.toggle("molecular-context", viewpointEl.value === "sequence");
+  if (features) {
+    const selector = contextEl.querySelector(".isoforms");
+    for (const t of transcripts) {
+      const option = document.createElement("option"); option.value = t[4]; option.textContent = `${t[5] || t[4]} · ${t[4]} · ${t[6]}`; option.selected = t[4] === state.selectedTranscript; selector.append(option);
+    }
+    selector.onchange = () => { state.selectedFeature = null; state.selectedTranscript = selector.value; showGeneContext(gene); const transcript = transcripts.find(t => t[4] === state.selectedTranscript); if (transcript) loadTranscriptData(gene, transcript); draw(); };
+    contextEl.querySelector("[data-frames]")?.addEventListener("click", event => { state.frameMode = state.frameMode === "six" ? "off" : "six"; event.currentTarget.textContent = `${state.frameMode === "six" ? "Hide" : "Show"} theoretical frames`; draw(); });
+    contextEl.querySelector("[data-gc-junction]")?.addEventListener("click", event => showExonGCProfile(gene, detail, event.currentTarget));
+    const selected = transcripts.find(t => t[4] === state.selectedTranscript);
+    if (selected) {
+      const cached = state.transcriptCache.get(selected[4]);
+      const hasCds = features.some(f => (f[0] === "c" || f[0] === "z") && f[4] === selected[4]);
+      contextEl.querySelector("#tx-detail").innerHTML = cached
+        ? `<span class="tx-title">Spliced transcript DNA (UTRs included) · ${cached.transcript.length.toLocaleString()} nt${hasCds ? ` · ${cached.coding.length.toLocaleString()} CDS nt` : " · annotated noncoding transcript"}</span><pre class="seq-preview">${cached.transcript.slice(0, 600)}${cached.transcript.length > 600 ? "…" : ""}</pre>${hasCds ? `<span class="tx-title">Translation from annotated spliced CDS · ${cached.protein.length.toLocaleString()} aa</span><pre class="seq-preview">${cached.protein.slice(0, 300)}${cached.protein.length > 300 ? "…" : ""}</pre><span class="tx-title">Translated from the displayed T2T sequence; a RefSeq protein comparison is not loaded here.</span>` : "<span class=\"tx-title\">No annotated CDS or protein translation for this transcript.</span>"}<button class="tool" data-copy-tx>Copy spliced transcript</button>${hasCds ? " <button class=\"tool\" data-copy-protein>Copy protein</button>" : ""}`
+        : `<span id="tx-status" class="tx-title">Loading exon-joined transcript and CDS from T2T reference…</span>`;
+      if (cached) {
+        contextEl.querySelector("[data-copy-tx]").onclick = () => navigator.clipboard.writeText(cached.transcript);
+        contextEl.querySelector("[data-copy-protein]")?.addEventListener("click", () => navigator.clipboard.writeText(cached.protein));
+      } else loadTranscriptData(gene, selected);
+    }
+  }
 }
-function showSequenceActions() {
-  const s = state.sequenceSelection; if (!s) return;
-  contextEl.innerHTML = `<strong>Genomic DNA</strong><span>chr${s.chr}:${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()} · ${s.end - s.start} bases</span><div style="display:flex;gap:6px;margin-top:8px"><button class="tool" data-copy="forward">Copy sequence</button><button class="tool" data-copy="reverse">Copy reverse complement</button></div>`;
+function gcStats(sequence) {
+  let gc = 0, canonical = 0;
+  for (let i = 0; i < sequence.length; i++) { const base = sequence.charCodeAt(i); if (base === 71 || base === 67) { gc++; canonical++; } else if (base === 65 || base === 84) canonical++; }
+  return { gc, canonical, percent: canonical ? 100 * gc / canonical : null };
+}
+async function showExonGCProfile(gene, exon, button) {
+  const container = contextEl.querySelector("[data-gc-profile]");
+  if (!container || !state.sequenceReader) { if (container) container.textContent = "Reference sequence unavailable for GC analysis."; return; }
+  const transcriptId = exon[4], strand = exon[7], features = state.featuresByChr.get(gene[0]) || [];
+  const exons = features.filter(feature => feature[0] === "e" && feature[4] === transcriptId).sort((a, b) => strand === "+" ? a[1] - b[1] : b[1] - a[1]);
+  const index = exons.findIndex(feature => feature[1] === exon[1] && feature[2] === exon[2]);
+  const previous = exons[index - 1], next = exons[index + 1];
+  const upstream = previous ? (strand === "+" ? [previous[2], exon[1]] : [exon[2], previous[1]]) : null;
+  const downstream = next ? (strand === "+" ? [exon[2], next[1]] : [next[2], exon[1]]) : null;
+  const local = button.dataset.window !== "full", flankWindow = 2_000;
+  const nearBoundary = (interval, side) => {
+    if (!interval) return null;
+    if (!local) return interval;
+    const length = interval[1] - interval[0];
+    return side === "upstream"
+      ? strand === "+" ? [Math.max(interval[0], exon[1] - flankWindow), exon[1]] : [exon[2], Math.min(interval[1], exon[2] + flankWindow)]
+      : strand === "+" ? [exon[2], Math.min(interval[1], exon[2] + flankWindow)] : [Math.max(interval[0], exon[1] - flankWindow), exon[1]];
+  };
+  const upstreamSample = nearBoundary(upstream, "upstream"), downstreamSample = nearBoundary(downstream, "downstream");
+  container.innerHTML = "<span class='tx-title'>Loading exact T2T sequence composition…</span>";
+  try {
+    const ranges = [[exon[1], exon[2]], upstreamSample, downstreamSample];
+    const sequences = await Promise.all(ranges.map(interval => interval ? fetchTranscriptRange(gene[0], interval[0], interval[1]) : Promise.resolve("")));
+    const [exonSeq, upSeq, downSeq] = sequences, exonGC = gcStats(exonSeq), upGC = gcStats(upSeq), downGC = gcStats(downSeq);
+    const delta = value => exonGC.percent == null || value == null ? "unavailable" : `${(exonGC.percent - value).toFixed(1)} percentage points`;
+    const row = (name, length, stats) => `<div style="display:grid;grid-template-columns:84px 1fr 62px;gap:5px;align-items:center;margin:3px 0"><span>${name} · ${length.toLocaleString()} bp</span><span style="height:8px;background:#27343d;border-radius:4px;overflow:hidden"><i style="display:block;width:${stats.percent == null ? 0 : stats.percent}%;height:100%;background:${gcColor(stats.percent)}"></i></span><b>${stats.percent == null ? "N/A" : `${stats.percent.toFixed(1)}%`}</b></div>`;
+    container.innerHTML = `<div class="tx-title">${local ? `2 kb local intron windows` : "Complete flanking introns"} · transcript ${transcriptId} · ${strand} strand</div>${row("Exon", exon[2] - exon[1], exonGC)}${upstreamSample ? row("Upstream intron", upstreamSample[1] - upstreamSample[0], upGC) : ""}${downstreamSample ? row("Downstream intron", downstreamSample[1] - downstreamSample[0], downGC) : ""}<small>ΔGC upstream: ${delta(upGC.percent)} · ΔGC downstream: ${delta(downGC.percent)}. Upstream/downstream follow transcript orientation. Descriptive sequence composition only.</small><br><button class="tool" data-window="${local ? "full" : "local"}">${local ? "Use complete flanking introns" : "Use local 2 kb windows"}</button>`;
+    container.querySelector("[data-window]").onclick = event => showExonGCProfile(gene, exon, event.currentTarget);
+  } catch (error) { container.textContent = `GC profile unavailable: ${error.message}`; }
+}
+async function loadTranscriptData(gene, transcript) {
+  if (!state.sequenceReader || state.transcriptCache.has(transcript[4]) || state.transcriptLoading.has(transcript[4])) return;
+  state.transcriptLoading.add(transcript[4]);
+  try {
+    const features = state.featuresByChr.get(gene[0]) || [], related = features.filter(f => f[4] === transcript[4]);
+    const exons = related.filter(f => f[0] === "e"), cds = related.filter(f => f[0] === "c" || f[0] === "z");
+    const result = await assembleTranscript(gene[0], transcript[7], exons, cds, fetchTranscriptRange);
+    state.transcriptCache.set(transcript[4], result);
+    if (state.selectedTranscript === transcript[4] && state.selected?.[5] === gene[5]) showGeneContext(gene);
+  } catch (error) {
+    console.warn("Transcript sequence or phase validation failed", error);
+    const status = contextEl.querySelector("#tx-status"); if (status) status.textContent = `Transcript sequence unavailable: ${error.message}`;
+  } finally { state.transcriptLoading.delete(transcript[4]); }
+}
+async function fetchTranscriptRange(chr, start, end) {
+  const chunks = [];
+  for (let pos = start; pos < end; pos += 100_000) chunks.push(await state.sequenceReader.fetchSequence(chr, pos, Math.min(end, pos + 100_000)));
+  return chunks.join("");
+}
+async function showSequenceActions() {
+  const selection = state.sequenceSelection; if (!selection) return; const s = { ...selection };
+  let gcText = "GC unavailable";
+  if (s.end - s.start <= 100_000 && state.sequenceReader) {
+    try { const sequence = await state.sequenceReader.fetchSequence(s.chr, s.start, s.end); const canonical = sequence.match(/[ACGT]/gi)?.length || 0, gc = sequence.match(/[GC]/gi)?.length || 0; gcText = canonical ? `GC ${(100 * gc / canonical).toFixed(1)}% of ${canonical.toLocaleString()} canonical bases` : "GC unavailable"; } catch {}
+  } else {
+    const bins = state.gc.get(s.chr) || []; let gc = 0, canonical = 0;
+    for (const bin of bins) { const overlap = Math.max(0, Math.min(s.end, bin.end) - Math.max(s.start, bin.start)); if (overlap && bin.canonicalBases) { const fraction = overlap / (bin.end - bin.start); gc += bin.gcBases * fraction; canonical += bin.canonicalBases * fraction; } }
+    if (canonical) gcText = `~${(100 * gc / canonical).toFixed(1)}% GC (100 kb source bins)`;
+  }
+  if (state.sequenceSelection !== selection || selection.start !== s.start || selection.end !== s.end) return;
+  const cached = state.transcriptCache.get(state.selectedTranscript), isGeneSelection = state.selected?.[0] === s.chr && cached;
+  const overlappingGenes = (state.genesByChr.get(s.chr) || []).filter(gene => gene[1] < s.end && gene[2] > s.start).length;
+  const large = s.end - s.start > 1_000_000;
+  contextEl.innerHTML = `<strong>Genomic DNA selection</strong><span>Assembly T2T-CHM13v2.0 · chr${s.chr}:${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()} · ${s.end - s.start} bases · ${gcText} · ${overlappingGenes} overlapping genes</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="tool" data-refine="start">Refine start</button><button class="tool" data-refine="end">Refine end</button>${large ? '<button class="tool" data-download-fasta>Download FASTA</button>' : '<button class="tool" data-copy="forward">Copy genomic DNA</button><button class="tool" data-copy="reverse">Copy reverse complement</button><button class="tool" data-copy-fasta>Copy FASTA</button>'}<button class="tool" data-copy-coordinates>Copy coordinates</button>${isGeneSelection ? '<button class="tool" data-copy-spliced>Copy spliced transcript</button>' : ""}<button class="tool" data-frames>${state.frameMode === "six" ? "Hide" : "Show"} theoretical frames</button></div>`;
   contextEl.classList.add("show");
-  contextEl.querySelector('[data-copy="forward"]').onclick = () => copySequence(false);
-  contextEl.querySelector('[data-copy="reverse"]').onclick = () => copySequence(true);
+  contextEl.classList.add("molecular-context");
+  contextEl.querySelector('[data-copy="forward"]')?.addEventListener("click", () => copySequence(false));
+  contextEl.querySelector('[data-copy="reverse"]')?.addEventListener("click", () => copySequence(true));
+  contextEl.querySelector("[data-copy-fasta]")?.addEventListener("click", () => copyFasta());
+  contextEl.querySelector("[data-download-fasta]")?.addEventListener("click", () => downloadFasta());
+  contextEl.querySelector("[data-copy-coordinates]").onclick = () => navigator.clipboard.writeText(`chr${s.chr}:${s.start + 1}-${s.end}`);
+  contextEl.querySelectorAll("[data-refine]").forEach(button => button.onclick = () => showEndpointMagnifier(button.dataset.refine));
+  contextEl.querySelector("[data-copy-spliced]")?.addEventListener("click", () => navigator.clipboard.writeText(cached.transcript));
+  contextEl.querySelector("[data-frames]").onclick = e => { state.frameMode = state.frameMode === "six" ? "off" : "six"; e.currentTarget.textContent = `${state.frameMode === "six" ? "Hide" : "Show"} six frames`; draw(); };
 }
 async function copySequence(reverse = false) {
   const selection = state.sequenceSelection; if (!selection || !state.sequenceReader) return;
@@ -297,16 +901,73 @@ async function copySequence(reverse = false) {
   const text = reverse ? sequence.replace(/[ACGTN]/g, b => ({ A: "T", C: "G", G: "C", T: "A", N: "N" })[b]).split("").reverse().join("") : sequence;
   await navigator.clipboard.writeText(text);
 }
+async function copyFasta() {
+  const selection = state.sequenceSelection; if (!selection || !state.sequenceReader) return;
+  if (selection.end - selection.start > 1_000_000) return downloadFasta();
+  const sequence = await state.sequenceReader.fetchSequence(selection.chr, selection.start, selection.end);
+  const header = `>T2T-CHM13v2.0 chr${selection.chr}:${selection.start + 1}-${selection.end}`;
+  await navigator.clipboard.writeText(`${header}\n${sequence.match(/.{1,70}/g)?.join("\n") || ""}`);
+}
+async function downloadFasta() {
+  const selection = state.sequenceSelection; if (!selection || !state.sequenceReader) return;
+  const snapshot = { ...selection }, parts = [`>T2T-CHM13v2.0 chr${snapshot.chr}:${snapshot.start + 1}-${snapshot.end}\n`];
+  for (let start = snapshot.start; start < snapshot.end; start += 100_000) {
+    if (state.sequenceSelection !== selection || selection.start !== snapshot.start || selection.end !== snapshot.end) return;
+    parts.push(await state.sequenceReader.fetchSequence(snapshot.chr, start, Math.min(snapshot.end, start + 100_000)));
+  }
+  const blob = new Blob([parts.map((part, i) => i ? part.match(/.{1,70}/g)?.join("\n") + "\n" : part).join("")], { type: "text/plain" });
+  const link = document.createElement("a"), url = URL.createObjectURL(blob); link.href = url; link.download = `T2T_chr${snapshot.chr}_${snapshot.start + 1}-${snapshot.end}.fa`; link.click(); URL.revokeObjectURL(url);
+}
+async function showEndpointMagnifier(endpoint, coordinate = null, moveEndpoint = true) {
+  if (!state.focus || !state.sequenceReader || !state.sequenceSelection || state.sequenceSelection.chr !== state.focus.name) return;
+  state.activeEndpoint = endpoint;
+  const selection = state.sequenceSelection, endpointBp = endpoint === "start" ? selection.start : selection.end - 1;
+  const center = clamp(Math.round(coordinate ?? endpointBp), 0, state.focus.length - 1);
+  if (moveEndpoint && coordinate != null) { if (endpoint === "start") selection.start = Math.min(center, selection.end - 1); else selection.end = Math.max(selection.start + 1, center + 1); }
+  state.magnifierCenter = center;
+  const chr = state.focus, bp = endpoint === "start" ? selection.start : selection.end - 1, token = ++state.magnifierToken;
+  const start = Math.max(0, center - 20), end = Math.min(chr.length, start + 41);
+  let panel = document.querySelector("#endpoint-magnifier");
+  if (!panel) { panel = document.createElement("section"); panel.id = "endpoint-magnifier"; panel.className = "glass endpoint-magnifier"; document.body.append(panel); }
+  panel.innerHTML = `<header><strong>${endpoint} endpoint</strong><span>chr${chr.name}:${(bp + 1).toLocaleString()}</span><button class="tool" data-snap>${state.snapEnabled ? "Snap on" : "Snap off"}</button><button class="tool" data-close aria-label="Close endpoint magnifier">×</button></header><div class="magnifier-actions"><button class="tool" data-pan="-20">−20 bp</button><button class="tool" data-pan="20">+20 bp</button></div><div class="magnifier-bases">Loading reference bases…</div><div class="magnifier-annotations"></div><small>Arrow keys: ±1 bp · Shift+arrow: ±10 bp · Alt disables snapping</small>`;
+  panel.hidden = false;
+  panel.querySelector("[data-close]").onclick = () => { panel.hidden = true; state.magnifierToken++; state.activeEndpoint = null; };
+  panel.querySelector("[data-snap]").onclick = e => { state.snapEnabled = !state.snapEnabled; e.currentTarget.textContent = state.snapEnabled ? "Snap on" : "Snap off"; };
+  panel.querySelectorAll("[data-pan]").forEach(button => button.onclick = () => showEndpointMagnifier(endpoint, clamp((state.magnifierCenter ?? bp) + Number(button.dataset.pan), 0, chr.length - 1), false));
+  draw();
+  try {
+    const sequence = await state.sequenceReader.fetchSequence(chr.name, start, end);
+    if (token !== state.magnifierToken || state.focus?.name !== chr.name || state.sequenceSelection !== selection) return;
+    const bases = panel.querySelector(".magnifier-bases"); bases.replaceChildren();
+    for (let i = 0; i < sequence.length; i++) {
+      const pos = start + i, button = document.createElement("button"); button.type = "button"; button.className = `magnifier-base${pos === bp ? " active" : ""}`; button.textContent = sequence[i]; button.title = `chr${chr.name}:${(pos + 1).toLocaleString()}`; button.style.color = baseColors[sequence[i]] || "#aeb8bf";
+      button.onclick = () => showEndpointMagnifier(endpoint, pos); bases.append(button);
+    }
+    const features = visibleFeatures(state.featuresByChr.get(chr.name) || [], start, end).filter(f => ["e", "c", "s", "z"].includes(f[0]) && (!state.selectedTranscript || f[4] === state.selectedTranscript));
+    const annotations = new Set();
+    for (const feature of features) for (const edge of [feature[1], feature[2]]) if (edge >= start && edge <= end) annotations.add(`${({ e: "exon", c: "CDS", s: "start", z: "stop" })[feature[0]]} boundary · ${(edge + 1).toLocaleString()}`);
+    panel.querySelector(".magnifier-annotations").textContent = [...annotations].slice(0, 8).join(" · ") || "No selected-transcript boundary in this 41 bp window";
+  } catch (error) { if (token === state.magnifierToken) panel.querySelector(".magnifier-bases").textContent = `Reference sequence unavailable: ${error.message}`; }
+}
 function updateResults(query) {
   const q = query.trim().toLowerCase(); resultsEl.replaceChildren(); if (!q || !state.data) { resultsEl.style.display = "none"; return; }
   const coordinate = q.match(/^(?:chr)?([0-9]{1,2}|x|y):([0-9,]+)(?:-([0-9,]+))?$/i);
   if (coordinate) {
     const name = coordinate[1].toUpperCase(), chr = state.data.chromosomes.find(c => c.name.toUpperCase() === name), start = Number(coordinate[2].replaceAll(",", "")), end = Number((coordinate[3] || coordinate[2]).replaceAll(",", ""));
-    if (chr && start <= chr.length && end <= chr.length) { const b = document.createElement("button"); b.className = "result"; b.textContent = `chr${chr.name}:${start.toLocaleString()}–${end.toLocaleString()}`; b.onclick = () => { resultsEl.style.display = "none"; focusAt(chr, (start + end) / 2, undefined, Math.max(30, chr.length / Math.max(1, end - start))); }; resultsEl.append(b); resultsEl.style.display = "block"; return; }
+    if (chr && start <= chr.length && end <= chr.length) { const b = document.createElement("button"); b.className = "result"; b.textContent = `chr${chr.name}:${start.toLocaleString()}–${end.toLocaleString()}`; b.onclick = () => {
+      resultsEl.style.display = "none"; state.selected = null; state.selectedFeature = null; state.selectedTranscript = null; state.sequenceSelection = null; contextEl.classList.remove("show"); document.querySelector("#endpoint-magnifier")?.setAttribute("hidden", "");
+      const span = Math.max(1, end - start), destination = span <= 2_500 ? "sequence" : span <= 10_000_000 ? "neighborhood" : "chromosome";
+      viewpointEl.value = destination; showLegend(); focusAt(chr, (start + end) / 2, undefined, Math.max(30, chr.length / span));
+    }; resultsEl.append(b); resultsEl.style.display = "block"; return; }
   }
-  const matches = state.data.genes.filter(g => g[4].toLowerCase().includes(q) || g[5].toLowerCase().includes(q)).slice(0, 12);
+  const matches = state.data.genes.filter(g => g[4].toLowerCase().includes(q) || g[5].toLowerCase().includes(q));
+  matches.sort((a, b) => {
+    const score = gene => gene[4].toLowerCase() === q ? 0 : gene[5].toLowerCase() === q ? 1 : 2;
+    return score(a) - score(b) || a[4].localeCompare(b[4]) || a[0].localeCompare(b[0]) || a[1] - b[1];
+  });
+  matches.splice(12);
   if (!matches.length) { resultsEl.textContent = "No matching genes"; resultsEl.style.display = "block"; return; }
-  for (const gene of matches) { const b = document.createElement("button"); b.className = "result"; b.innerHTML = `${gene[4]}<small>chr${gene[0]}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()} · ${gene[6]}</small>`; b.onclick = () => { resultsEl.style.display = "none"; searchEl.value = gene[4]; animateSearch(gene); }; resultsEl.append(b); }
+  for (const gene of matches) { const b = document.createElement("button"); b.className = "result"; b.innerHTML = `${gene[4]}<small>chr${gene[0]}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()} · ${geneBiotypeLabel(gene)}</small>`; b.onclick = () => { resultsEl.style.display = "none"; searchEl.value = gene[4]; animateSearch(gene); }; resultsEl.append(b); }
   resultsEl.style.display = "block";
 }
 function featureAt(screen) {
@@ -321,60 +982,189 @@ function featureAt(screen) {
       const gene = genes[i], d = Math.abs((gene[1] + gene[2]) / 2 - hit.bp);
       if (hit.bp <= gene[2] && d < distance) { best = gene; distance = d; }
     }
-    return best;
+    return best || { overview: true, chr: hit.chr, bp: hit.bp };
   }
   if (!state.view) return null;
-  const world = state.view.screenToWorld(screen), genes = state.genesByChr.get(state.focus.name) || [];
-  const prefix = state.genePrefix.get(genes) || []; let low = 0, high = genes.length;
-  while (low < high) { const mid = (low + high) >> 1; if (prefix[mid] < world.x) low = mid + 1; else high = mid; }
-  let best = null, d = Infinity;
-  for (let i = low; i < genes.length && genes[i][1] <= world.x; i++) { const g = genes[i], center = (g[1] + g[2]) / 2, dist = Math.abs(world.x - center) + Math.abs(world.y) * 1e5; if (world.x <= g[2] && dist < d) { best = g; d = dist; } }
-  return best;
+  const bounds = state.view.visibleBounds(), genes = visibleGenes(state.genesByChr.get(state.focus.name) || [], bounds.minX, bounds.maxX);
+  const normal = { x: -Math.sin(state.view.angle), y: Math.cos(state.view.angle) }, zoom = state.view.zoomLevel;
+  const lane = clamp(10 * Math.sqrt(zoom), 10, 95) + 20;
+  const distanceToSegment = (p, a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+    const t = length2 ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / length2, 0, 1) : 0;
+    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+  };
+  let best = null, bestDistance = 12;
+  for (let i = 0; i < genes.length; i++) {
+    const g = genes[i], side = geneSide(g[3]), offset = side * lane;
+    const a = worldPoint(g[1]), b = worldPoint(g[2]);
+    a.x += normal.x * offset; a.y += normal.y * offset; b.x += normal.x * offset; b.y += normal.y * offset;
+    const distance = distanceToSegment(screen, a, b);
+    if (distance < bestDistance) { best = g; bestDistance = distance; }
+  }
+  if (best) return best;
+  // The ideogram body is an interactive genomic axis. Resolve its coordinate
+  // and cytoband even when no gene mark is under the pointer.
+  const bodyBp = clamp(state.view.screenToWorld(screen).x, 0, state.focus.length);
+  const axisPoint = worldPoint(bodyBp), bodyHalf = clamp(36 * Math.pow(Math.max(1, zoom / 20), -.3), 5, 36);
+  if (distanceToSegment(screen, axisPoint, axisPoint) <= bodyHalf + 12) {
+    const band = (state.bandByChr.get(state.focus.name) || []).find(item => bodyBp >= item[1] && bodyBp < item[2]);
+    return { region: true, chr: state.focus, bp: bodyBp, band };
+  }
+  if (zoom < 60) return null;
+  const features = visibleFeatures(state.featuresByChr.get(state.focus.name) || [], bounds.minX, bounds.maxX);
+  const transcripts = new Map(), transcriptOrder = [];
+  for (const feature of features) if (feature[4]) { if (!transcripts.has(feature[4])) transcripts.set(feature[4], []); transcripts.get(feature[4]).push(feature); if (feature[0] === "t") transcriptOrder.push(feature[4]); }
+  let row = 0;
+  for (const transcriptId of transcriptOrder) {
+    const related = transcripts.get(transcriptId) || [];
+    const y = (row % 2 ? 1 : -1) * (Math.floor(row / 2) + 1) * 17; row++;
+    for (const feature of related) {
+      if (feature[4] !== transcriptId || (zoom < 200 && feature[0] !== "t") || (zoom >= 200 && feature[0] !== "t" && feature[0] !== "e")) continue;
+      const a = worldPoint(feature[1]), b = worldPoint(feature[2]);
+      a.x += normal.x * y; a.y += normal.y * y; b.x += normal.x * y; b.y += normal.y * y;
+      if (distanceToSegment(screen, a, b) < 8) return feature;
+    }
+  }
+  return null;
 }
-function showTooltip(gene, x, y) {
-  if (!gene) { document.querySelector("#tooltip")?.remove(); return; }
+function showTooltip(item, x, y) {
+  if (!item) { document.querySelector("#tooltip")?.remove(); return; }
   let el = document.querySelector("#tooltip"); if (!el) { el = document.createElement("div"); el.id = "tooltip"; el.className = "glass"; el.style.cssText = "position:fixed;z-index:6;pointer-events:none;padding:8px 10px;border:1px solid #34424b;border-radius:7px;background:#101820eF;box-shadow:0 8px 24px #0008;max-width:260px"; document.body.append(el); }
-  el.innerHTML = `<strong>${gene[4]}</strong><br><span style="color:#aab6bd">chr${gene[0]}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()} · ${gene[6]}</span>`; el.style.left = `${Math.min(x + 12, innerWidth - 280)}px`; el.style.top = `${Math.min(y + 12, innerHeight - 65)}px`;
+  if (item.overview) {
+    el.innerHTML = `<strong>chr${item.chr.name}</strong><br><span style="color:#aab6bd">T2T-CHM13v2.0 reference · ${(item.chr.length / 1e6).toFixed(1)} Mb · ${(item.bp + 1).toLocaleString()} bp</span>`;
+    el.style.left = `${Math.min(x + 12, innerWidth - 280)}px`; el.style.top = `${Math.min(y + 12, innerHeight - 65)}px`; return;
+  }
+  if (item.region) {
+    const genes = state.genesByChr.get(item.chr.name) || [], band = item.band;
+    const start = band?.[1] ?? Math.floor(item.bp / 100_000) * 100_000, end = band?.[2] ?? Math.min(item.chr.length, start + 100_000);
+    const overlapping = visibleGenes(genes, start, end).filter(g => g[1] < end && g[2] > start), coding = overlapping.filter(g => classifyGeneBiotype(g[6]) === "protein-coding").length;
+    const bins = state.gc.get(item.chr.name), gc = bins?.[Math.floor(item.bp / 100_000)];
+    const gcText = gc && gc.canonicalBases ? ` · GC ${(100 * gc.gcBases / gc.canonicalBases).toFixed(1)}%` : " · GC unavailable";
+    const name = band?.[3] || `chr${item.chr.name} · 100 kb region`;
+    el.innerHTML = `<strong>${name}</strong><br><span style="color:#aab6bd">T2T-CHM13v2.0 · chr${item.chr.name}:${(start + 1).toLocaleString()}–${end.toLocaleString()}${gcText} · ${overlapping.length} genes (${coding} protein-coding, ${overlapping.length - coding} other)</span>`;
+    el.style.left = `${Math.min(x + 12, innerWidth - 280)}px`; el.style.top = `${Math.min(y + 12, innerHeight - 72)}px`; return;
+  }
+  const detail = isDetailFeature(item), name = detail ? item[5] : item[4], type = detail ? ({ t: "Transcript", e: "Exon", c: "CDS", z: "Stop codon" }[item[0]] || "Genomic feature") : `${geneBiotypeLabel(item)} · source ${item[6]}`;
+  const chr = detail ? state.focus.name : item[0], start = detail ? item[1] : item[1], end = item[2];
+  el.innerHTML = `<strong>${name}</strong><br><span style="color:#aab6bd">${type} · chr${chr}:${(start + 1).toLocaleString()}–${end.toLocaleString()}</span>`; el.style.left = `${Math.min(x + 12, innerWidth - 280)}px`; el.style.top = `${Math.min(y + 12, innerHeight - 65)}px`;
+}
+function activateFeature(item) {
+  if (!item) return;
+  if (item.region) { showTooltip(null); if (item.band) showBandCatalog(item.chr, item.band); return; }
+  if (!isDetailFeature(item)) { selectGene(item); return; }
+  const gene = state.data.genes.find(candidate => candidate[0] === state.focus.name && candidate[5] === item[3]);
+  if (!gene) return;
+  state.selectedFeature = item; state.selectedTranscript = item[4] || state.selectedTranscript; state.selected = gene;
+  showGeneContext(gene);
+  if (item[0] === "t") loadTranscriptData(gene, item);
+}
+function showBandCatalog(chr, band) {
+  const genes = visibleGenes(state.genesByChr.get(chr.name) || [], band[1], band[2]).filter(g => g[1] < band[2] && g[2] > band[1]);
+  const counts = biotypeCounts(genes), coding = counts.get("Protein-coding") || 0;
+  const summary = [...counts].sort((a, b) => b[1] - a[1]).map(([type, count]) => `${count} ${type}`).join(" · ");
+  const catalog = genes.slice().sort((a, b) => a[1] - b[1]);
+  contextEl.innerHTML = `<strong>${band[3]} · chr${chr.name}</strong><span>${(band[2] - band[1]).toLocaleString()} bp · ${genes.length} genes</span><span class="tx-title">${summary || "No overlapping annotated genes"}</span><input class="region-filter" placeholder="Filter this band" aria-label="Filter genes in cytoband"><div class="region-catalog"></div>`;
+  contextEl.classList.add("show");
+  const list = contextEl.querySelector(".region-catalog"), filter = contextEl.querySelector(".region-filter");
+  const render = () => {
+    const q = filter.value.trim().toLowerCase(); list.replaceChildren();
+    for (const gene of catalog) if (!q || gene[4].toLowerCase().includes(q) || gene[5].toLowerCase().includes(q) || gene[6].toLowerCase().includes(q)) {
+      const button = document.createElement("button"); button.className = "result";
+      button.innerHTML = `${gene[4]}<small>${gene[5]} · ${geneBiotypeLabel(gene)} (RefSeq ${gene[6]}) · ${gene[3]} strand · chr${chr.name}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()}</small>`;
+      button.onclick = () => { state.selected = gene; state.selectedFeature = null; state.selectedTranscript = null; animateSearch(gene); }; list.append(button);
+    }
+  };
+  filter.oninput = render; render();
 }
 function handleWheel(e) {
-  e.preventDefault(); const rect = canvas.getBoundingClientRect(), screen = { x: e.clientX - rect.left, y: e.clientY - rect.top }, factor = Math.exp(-e.deltaY * .0011);
-  if (!state.focus) { const hit = overviewHit(screen); if (hit) focusAt(hit.chr, hit.bp, screen); else { state.overviewScale = clamp(state.overviewScale * factor, .8, 4); draw(); return; } }
-  state.view.zoomAt(screen, factor); state.zoom = state.view.zoomLevel;
+  e.preventDefault(); cancelCameraAnimation(); const rect = canvas.getBoundingClientRect(), screen = { x: e.clientX - rect.left, y: e.clientY - rect.top }, factor = Math.exp(-e.deltaY * .0011);
+  if (!state.focus) { const hit = overviewHit(screen); if (hit) focusAt(hit.chr, hit.bp, screen, 1, false); else { zoomOverviewAt(screen, factor); viewpointEl.value = "genome"; draw(); return; } }
+  state.view.zoomAt(screen, factor).constrainToAxis(state.focus.length); state.zoom = state.view.zoomLevel;
   if (state.view.zoomLevel <= 1.001 && factor < 1) { state.focus = null; state.view = null; state.zoom = 1; }
+  syncViewpointFromCamera();
   draw();
 }
 canvas.addEventListener("wheel", handleWheel, { passive: false });
 canvas.addEventListener("pointerdown", e => {
+  cancelCameraAnimation();
   canvas.setPointerCapture(e.pointerId);
   const range = state.focus && state.view ? state.view.visibleBounds().maxX - state.view.visibleBounds().minX : Infinity;
-  const sequence = range <= 2500 && state.sequenceReader && state.currentSequence?.chr === state.focus?.name;
-  const anchor = sequence ? state.view.screenToWorld({ x: e.clientX - canvas.getBoundingClientRect().left, y: e.clientY - canvas.getBoundingClientRect().top }).x : null;
-  state.drag = { x: e.clientX, y: e.clientY, moved: false, kind: sequence ? "sequence" : "pan", anchor };
+  const rect = canvas.getBoundingClientRect(), screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  const sequenceView = viewpointEl.value === "sequence" && range <= 2500 && state.sequenceReader;
+  let endpoint = null;
+  if (state.sequenceSelection?.chr === state.focus?.name && state.view) {
+    const normal = { x: -Math.sin(state.view.angle), y: Math.cos(state.view.angle) }, offset = range <= 2500 ? -154 : 0;
+    const startPoint = worldPoint(state.sequenceSelection.start), endPoint = worldPoint(state.sequenceSelection.end - 1);
+    startPoint.x += normal.x * offset; startPoint.y += normal.y * offset; endPoint.x += normal.x * offset; endPoint.y += normal.y * offset;
+    if (Math.hypot(screen.x - startPoint.x, screen.y - startPoint.y) <= 13) endpoint = "start";
+    else if (Math.hypot(screen.x - endPoint.x, screen.y - endPoint.y) <= 13) endpoint = "end";
+  }
+  const selectRange = Boolean(state.focus && state.view && e.shiftKey);
+  const rawAnchor = (endpoint || selectRange) ? state.view.screenToWorld(screen).x : null;
+  const previous = state.sequenceSelection?.chr === state.focus?.name ? state.sequenceSelection : null;
+  const anchor = rawAnchor == null ? null : selectRange && previous ? (Math.abs(rawAnchor - previous.start) < Math.abs(rawAnchor - previous.end) ? previous.end : previous.start) : rawAnchor;
+  if (endpoint) state.activeEndpoint = endpoint;
+  state.drag = { x: e.clientX, y: e.clientY, moved: false, kind: endpoint ? `handle-${endpoint}` : selectRange ? "range" : "pan", anchor, sequenceView };
 });
 canvas.addEventListener("pointermove", e => {
   if (state.drag) {
     const dx = e.clientX - state.drag.x, dy = e.clientY - state.drag.y; if (Math.hypot(dx, dy) > 3) state.drag.moved = true;
-    if (state.drag.kind === "sequence" && state.view) {
+    if (["range", "handle-start", "handle-end"].includes(state.drag.kind) && state.view) {
       const rect = canvas.getBoundingClientRect(), world = state.view.screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }).x;
-      state.sequenceSelection = { chr: state.focus.name, start: clamp(Math.floor(Math.min(state.drag.anchor, world)), 0, state.focus.length - 1), end: clamp(Math.ceil(Math.max(state.drag.anchor, world)) + 1, 1, state.focus.length) };
+      const bounds = state.view.visibleBounds(), features = visibleFeatures(state.featuresByChr.get(state.focus.name) || [], bounds.minX, bounds.maxX);
+      let snapped = world, bestPx = 8, snappedIsEndBoundary = false;
+      if (state.snapEnabled && !e.altKey) for (const feature of features) if (["t", "e", "c", "s", "z"].includes(feature[0])) for (const [edge, isEnd] of [[feature[1], false], [feature[2], true]]) { const px = Math.abs(edge - world) * state.view.scale; if (px < bestPx) { bestPx = px; snapped = edge; snappedIsEndBoundary = isEnd; } }
+      state.snapPreview = bestPx < 8 ? snapped : null;
+      if (state.drag.kind === "handle-start" && state.sequenceSelection?.chr === state.focus.name) state.sequenceSelection.start = clamp(Math.min(Math.floor(snapped), state.sequenceSelection.end - 1), 0, state.focus.length - 1);
+      else if (state.drag.kind === "handle-end" && state.sequenceSelection?.chr === state.focus.name) state.sequenceSelection.end = clamp(Math.max(Math.ceil(snapped) + (snappedIsEndBoundary ? 0 : 1), state.sequenceSelection.start + 1), 1, state.focus.length);
+      else state.sequenceSelection = { chr: state.focus.name, start: clamp(Math.floor(Math.min(state.drag.anchor, snapped)), 0, state.focus.length - 1), end: clamp(Math.ceil(Math.max(state.drag.anchor, snapped)) + 1, 1, state.focus.length) };
+      if (state.drag.kind.startsWith("handle-")) showEndpointMagnifier(state.activeEndpoint, snapped);
     } else if (state.focus && state.view) {
-      state.view.panByScreen(dx, dy);
-      let idx = state.data.chromosomes.indexOf(state.focus), base = state.view.centerX;
-      while (base < 0 && idx > 0) { idx--; base += state.data.chromosomes[idx].length; }
-      while (idx < state.data.chromosomes.length - 1 && base > state.data.chromosomes[idx].length) { base -= state.data.chromosomes[idx].length; idx++; }
-      if (idx !== state.data.chromosomes.indexOf(state.focus)) { state.focus = state.data.chromosomes[idx]; state.view.centerX = base; }
-    } else { state.overviewX += dx; state.overviewY += dy; }
+      state.view.panByScreen(dx, dy).constrainToAxis(state.focus.length);
+    } else if (state.overviewScale > 1.0001) {
+      state.overviewX += dx; state.overviewY += dy; constrainOverview();
+    } else { state.overviewX = 0; state.overviewY = 0; }
+    if (state.drag.kind === "pan" && state.drag.moved) { contextEl.classList.remove("show"); showTooltip(null); }
     state.drag.x = e.clientX; state.drag.y = e.clientY; draw(); return;
   }
-  const rect = canvas.getBoundingClientRect(), screen = { x: e.clientX - rect.left, y: e.clientY - rect.top }, gene = featureAt(screen); showTooltip(gene, e.clientX, e.clientY);
+  const rect = canvas.getBoundingClientRect(), screen = { x: e.clientX - rect.left, y: e.clientY - rect.top }, hit = featureAt(screen);
+  const overviewChr = !state.focus ? overviewHit(screen)?.chr.name || null : null, previousChromosome = state.hoveredChromosome;
+  state.hoveredChromosome = overviewChr;
+  if (state.sequenceSelection?.chr === state.focus?.name && state.view) {
+    const normal = { x: -Math.sin(state.view.angle), y: Math.cos(state.view.angle) }, bounds = state.view.visibleBounds(), range = bounds.maxX - bounds.minX, offset = range <= 2500 ? -154 : 0;
+    const p0 = worldPoint(state.sequenceSelection.start), p1 = worldPoint(state.sequenceSelection.end - 1);
+    p0.x += normal.x * offset; p0.y += normal.y * offset; p1.x += normal.x * offset; p1.y += normal.y * offset;
+    const endpoint = Math.hypot(screen.x - p0.x, screen.y - p0.y) < 13 ? "start" : Math.hypot(screen.x - p1.x, screen.y - p1.y) < 13 ? "end" : null;
+    canvas.style.cursor = endpoint ? "crosshair" : "";
+    if (endpoint && (state.activeEndpoint !== endpoint || document.querySelector("#endpoint-magnifier")?.hidden)) showEndpointMagnifier(endpoint);
+  }
+  const gene = isDetailFeature(hit) ? state.data.genes.find(g => g[0] === state.focus?.name && g[5] === hit[3]) : hit;
+  const previous = state.hoveredGene?.[5], previousFeature = state.hoveredFeature && `${state.hoveredFeature[0]}:${state.hoveredFeature[1]}:${state.hoveredFeature[2]}:${state.hoveredFeature[4]}`;
+  state.hoveredGene = gene || null; state.hoveredFeature = isDetailFeature(hit) ? hit : null; showTooltip(hit, e.clientX, e.clientY);
+  const currentFeature = state.hoveredFeature && `${state.hoveredFeature[0]}:${state.hoveredFeature[1]}:${state.hoveredFeature[2]}:${state.hoveredFeature[4]}`;
+  if (previous !== state.hoveredGene?.[5] || previousFeature !== currentFeature || previousChromosome !== overviewChr) draw();
 });
-canvas.addEventListener("pointerup", e => { const drag = state.drag; state.drag = null; if (drag?.kind === "sequence" && drag.moved) { showSequenceActions(); draw(); return; } if (!drag?.moved) { const rect = canvas.getBoundingClientRect(), p = { x: e.clientX - rect.left, y: e.clientY - rect.top }; if (!state.focus) { const hit = overviewHit(p); if (hit) focusAt(hit.chr, hit.bp, p, 1); } else { const gene = featureAt(p); if (gene) selectGene(gene); } } });
-canvas.addEventListener("dblclick", e => { const rect = canvas.getBoundingClientRect(), p = { x: e.clientX - rect.left, y: e.clientY - rect.top }; if (!state.focus) { const hit = overviewHit(p); if (hit) focusAt(hit.chr, hit.bp, p, 30); } else { const gene = featureAt(p); if (gene) { selectGene(gene); state.view.zoomAt(p, 8); draw(); } } });
-document.querySelector("#reset").onclick = () => { state.focus = null; state.view = null; state.zoom = 1; state.overviewScale = 1; state.overviewX = 0; state.overviewY = 0; state.selected = null; contextEl.classList.remove("show"); draw(); };
+canvas.addEventListener("pointerleave", () => { if (state.hoveredGene || state.hoveredFeature) { state.hoveredGene = null; state.hoveredFeature = null; state.hoveredChromosome = null; showTooltip(null); draw(); } });
+canvas.addEventListener("pointerup", e => { const drag = state.drag; state.drag = null; state.snapPreview = null; if (["handle-start", "handle-end"].includes(drag?.kind)) { if (drag.moved) showSequenceActions(); showEndpointMagnifier(state.activeEndpoint); draw(); return; } if (drag?.kind === "range" && drag.moved) { showSequenceActions(); draw(); return; } if (!drag?.moved) { const rect = canvas.getBoundingClientRect(), p = { x: e.clientX - rect.left, y: e.clientY - rect.top }; if (!state.focus) { const hit = overviewHit(p); if (hit) focusAt(hit.chr, hit.bp, p, 1); } else if (drag?.sequenceView && state.view) { const coordinate = state.view.screenToWorld(p).x, axis = worldPoint(coordinate); if (Math.abs(p.y - axis.y) <= 26) { const base = clamp(Math.floor(coordinate), 0, state.focus.length - 1); state.sequenceSelection = { chr: state.focus.name, start: base, end: base + 1 }; state.activeEndpoint = "start"; showSequenceActions(); draw(); } else activateFeature(featureAt(p)); } else { activateFeature(featureAt(p)); } } });
+canvas.addEventListener("dblclick", e => { cancelCameraAnimation(); const rect = canvas.getBoundingClientRect(), p = { x: e.clientX - rect.left, y: e.clientY - rect.top }; if (!state.focus) { const hit = overviewHit(p); if (hit) focusAt(hit.chr, hit.bp, p, 30); } else { const item = featureAt(p); if (item) { activateFeature(item); state.view.zoomAt(p, item[0] === "e" ? 2 : 8).constrainToAxis(state.focus.length); syncViewpointFromCamera(); draw(); } } });
+document.querySelector("#reset").onclick = () => { cancelCameraAnimation(); state.focus = null; state.view = null; state.zoom = 1; state.overviewScale = 1; state.overviewX = 0; state.overviewY = 0; state.selected = null; state.selectedFeature = null; state.selectedTranscript = null; viewpointEl.value = "genome"; contextEl.classList.remove("show"); draw(); };
+mapTab.onclick = () => setViewMode("map"); nucleusTab.onclick = () => setViewMode("nucleus");
+viewpointEl.onchange = () => { showLegend(); destinationFor(state.selected, viewpointEl.value); };
 document.querySelector("#lock").onclick = e => { state.locked = !state.locked; if (state.view) state.view.setOrientationLock(state.locked ? state.view.angle : null); e.currentTarget.textContent = state.locked ? "◉" : "⌁"; e.currentTarget.title = state.locked ? "Unlock orientation" : "Lock orientation"; draw(); };
 layerEl.onchange = () => { state.layer = layerEl.value; showLegend(); draw(); };
 searchEl.addEventListener("input", () => updateResults(searchEl.value)); searchEl.addEventListener("keydown", e => { if (e.key === "Escape") { resultsEl.style.display = "none"; searchEl.blur(); } if (e.key === "Enter") resultsEl.querySelector("button")?.click(); });
-document.addEventListener("keydown", e => { if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && state.sequenceSelection) { e.preventDefault(); copySequence(false); } if (e.key === "Escape") document.querySelector("#reset").click(); if (e.key === "+" || e.key === "=") { if (state.view) state.view.zoomAt({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, 1.25); draw(); } if (e.key === "-") { if (state.view) state.view.zoomAt({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, .8); draw(); } });
+document.addEventListener("keydown", e => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+  if (state.activeEndpoint && state.sequenceSelection?.chr === state.focus?.name && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault(); const step = e.altKey ? 100 : e.shiftKey ? 10 : 1, sign = e.key === "ArrowRight" ? 1 : -1;
+    const current = state.activeEndpoint === "start" ? state.sequenceSelection.start : state.sequenceSelection.end - 1;
+    showEndpointMagnifier(state.activeEndpoint, clamp(current + sign * step, 0, state.focus.length - 1)); showSequenceActions(); draw(); return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && state.sequenceSelection) { e.preventDefault(); copySequence(false); }
+  if (e.key === "Escape") { const mag = document.querySelector("#endpoint-magnifier"); if (mag && !mag.hidden) mag.hidden = true; else document.querySelector("#reset").click(); }
+  if (e.key === "+" || e.key === "=") { if (state.view) state.view.zoomAt({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, 1.25); draw(); }
+  if (e.key === "-") { if (state.view) state.view.zoomAt({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, .8); draw(); }
+});
 mini.addEventListener("click", e => { if (!state.data) return; const r = mini.getBoundingClientRect(), col = Math.floor((e.clientX - r.left) / (r.width / 8)), row = Math.floor((e.clientY - r.top) / (r.height / 3)), chr = state.data.chromosomes[row * 8 + col]; if (chr) focusAt(chr, chr.length / 2, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, 12); });
 new ResizeObserver(() => { if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight); draw(); }).observe(canvas);
 
@@ -387,27 +1177,41 @@ async function loadFeatureTiles(chr, lo, hi) {
   const tileSize = state.manifest.features.tiles.tileSizeBp;
   const first = Math.max(0, Math.floor(Math.max(0, lo) / tileSize) - 1);
   const last = Math.floor(Math.min(chr.length - 1, Math.max(0, hi)) / tileSize) + 1;
+  const prefix = `${chr.name}:`;
+  const oldChromosomes = new Set();
+  for (const key of state.featuresLoaded) if (!key.startsWith(prefix)) { oldChromosomes.add(key.split(":", 1)[0]); state.featuresLoaded.delete(key); state.featureTileCache.delete(key); }
+  for (const old of oldChromosomes) rebuildFeatureWindow(old);
+  for (const key of state.featuresLoaded) {
+    const tile = Number(key.slice(prefix.length));
+    if (key.startsWith(prefix) && (tile < first || tile > last)) { state.featuresLoaded.delete(key); state.featureTileCache.delete(key); }
+  }
+  rebuildFeatureWindow(chr.name);
   for (let tile = first; tile <= last; tile++) {
     const key = `${chr.name}:${tile}`;
     if (state.featuresLoaded.has(key) || state.featuresLoading.has(key)) continue;
     state.featuresLoading.add(key);
     const path = `./data/t2t-chm13v2/feature-tiles/chr${chr.name}/tile${String(tile).padStart(4, "0")}.json.gz`;
     gzipJSON(path).then(loaded => {
-      state.featuresLoaded.add(key);
-      const features = state.featuresByChr.get(chr.name) || [];
-      const seen = new Set(features.map(f => `${f[0]}|${f[1]}|${f[2]}|${f[3]}|${f[4]}`));
-      for (const feature of loaded) {
-        const signature = `${feature[0]}|${feature[1]}|${feature[2]}|${feature[3]}|${feature[4]}`;
-        if (!seen.has(signature)) { seen.add(signature); features.push(feature); }
-      }
-      features.sort((a, b) => a[1] - b[1]); let end = 0;
-      state.featurePrefix.set(features, features.map(f => (end = Math.max(end, f[2]))));
-      state.featuresByChr.set(chr.name, features);
+      if (state.focus?.name !== chr.name || !state.view) return;
+      const bounds = state.view.visibleBounds(), currentFirst = Math.max(0, Math.floor(Math.max(0, bounds.minX) / tileSize) - 1), currentLast = Math.floor(Math.min(chr.length - 1, Math.max(0, bounds.maxX)) / tileSize) + 1;
+      if (tile < currentFirst || tile > currentLast) return;
+      state.featuresLoaded.add(key); state.featureTileCache.set(key, loaded); rebuildFeatureWindow(chr.name);
       if (state.selected?.[0] === chr.name) showGeneContext(state.selected);
       draw();
     }).catch(error => console.warn("Transcript annotation tile unavailable", path, error))
       .finally(() => state.featuresLoading.delete(key));
   }
+}
+function rebuildFeatureWindow(chromosome) {
+  const prefix = `${chromosome}:`, features = [], seen = new Set();
+  for (const [key, tile] of state.featureTileCache) if (key.startsWith(prefix)) for (const f of tile) {
+    const signature = `${f[0]}|${f[1]}|${f[2]}|${f[3]}|${f[4]}`;
+    if (!seen.has(signature)) { seen.add(signature); features.push(f); }
+  }
+  features.sort((a, b) => a[1] - b[1]); let end = 0;
+  for (const key of state.geneExonModels.keys()) if (key.startsWith(`${chromosome}:`)) state.geneExonModels.delete(key);
+  state.cdsCoordinateMaps.clear();
+  state.featurePrefix.set(features, features.map(f => (end = Math.max(end, f[2])))); state.featuresByChr.set(chromosome, features);
 }
 async function loadOptionalAssets() {
   try {
@@ -422,7 +1226,7 @@ async function loadOptionalAssets() {
     const option = layerEl.querySelector('[value="gc-content"]'); if (option) { option.disabled = false; option.textContent = "GC content"; }
     try {
       const index = await (await fetch(`./data/t2t-chm13v2/${state.manifest.sequence.index}`)).json();
-      const { TwoBitRangeReader } = await import("./twobit.js"); state.sequenceReader = new TwoBitRangeReader(index, `./data/t2t-chm13v2/${state.manifest.sequence.file}`);
+      const { TwoBitRangeReader } = await import("./twobit.js"); state.sequenceReader = new TwoBitRangeReader(index, `./data/t2t-chm13v2/${state.manifest.sequence.file}`, { fetcher: window.fetch.bind(window) });
     } catch (error) { console.warn("Reference sequence range index unavailable", error); }
     if (state.layer === "gc-content") showLegend(); draw();
   } catch (error) { console.info("GC content and sequence layers not yet available", error); }
