@@ -68,8 +68,18 @@ export function createProviderRegistry({ manifest, localGenes, localSequence }) 
     ucsc: {
       capabilities: ["dataset discovery", "metadata", "sequence", "regional tracks", "cached retrieval", "provenance"],
       discover: () => cached("ucsc:genomes", () => json("https://api.genome.ucsc.edu/list/ucscGenomes"), 6 * 60 * 60_000),
+      tracks: (genome, hubUrl = "", signal) => cached(`ucsc-tracks:${genome}:${hubUrl}`, async () => {
+        const params = [`genome=${encodeURIComponent(genome)}`, "trackLeavesOnly=1"];
+        if (hubUrl) params.unshift(`hubUrl=${encodeURIComponent(hubUrl)}`);
+        return json(`https://api.genome.ucsc.edu/list/tracks?${params.join(";")}`, { signal });
+      }, 30 * 60_000),
       sequence: (genome, chr, start, end, signal) => cached(`ucsc-seq:${genome}:${chr}:${start}:${end}`, async () => ({ source: "UCSC Genome Browser API", assembly: genome, coordinateSystem: "0-based half-open", chromosome: chr, start, end, ...(await json(`https://api.genome.ucsc.edu/getData/sequence?genome=${encodeURIComponent(genome)};chrom=${encodeURIComponent(chr)};start=${start};end=${end}`, { signal })) }), 5 * 60_000),
-      interval: (genome, track, chr, start, end, signal) => cached(`ucsc:${genome}:${track}:${chr}:${start}:${end}`, async () => ({ source: "UCSC Genome Browser API", assembly: genome, coordinateSystem: "0-based half-open", chromosome: chr, start, end, ...(await json(`https://api.genome.ucsc.edu/getData/track?genome=${encodeURIComponent(genome)};track=${encodeURIComponent(track)};chrom=${encodeURIComponent(chr)};start=${start};end=${end}`, { signal })) }), 5 * 60_000),
+      interval: (genome, track, chr, start, end, signal, hubUrl = "") => cached(`ucsc:${genome}:${track}:${hubUrl}:${chr}:${start}:${end}`, async () => {
+        const params = [`genome=${encodeURIComponent(genome)}`, `track=${encodeURIComponent(track)}`, `chrom=${encodeURIComponent(chr)}`, `start=${start}`, `end=${end}`];
+        if (hubUrl) params.unshift(`hubUrl=${encodeURIComponent(hubUrl)}`);
+        const url = `https://api.genome.ucsc.edu/getData/track?${params.join(";")}`;
+        return { source: "UCSC Genome Browser API", assembly: genome, coordinateSystem: "0-based half-open", chromosome: chr, start, end, ...(await json(url, { signal })) };
+      }, 5 * 60_000),
     },
     ensembl: {
       capabilities: ["GRCh37 gene lookup", "GRCh37 regional gene lookup", "assembly validation", "cached retrieval", "provenance"],

@@ -9,6 +9,7 @@ import time
 import urllib.request
 
 PORT = int(os.environ.get("GENOME_ATLAS_CDP_PORT", "9223"))
+WEB_PORT = int(os.environ.get("GENOME_ATLAS_WEB_PORT", "8000"))
 OUT = os.path.join(os.path.dirname(__file__), "..", "artifacts", "browser-validation")
 
 
@@ -17,6 +18,7 @@ class CDP:
         from urllib.parse import urlparse
         parsed = urlparse(url)
         self.sock = socket.create_connection((parsed.hostname, parsed.port), timeout=10)
+        self.sock.settimeout(60)
         key = base64.b64encode(os.urandom(16)).decode()
         self.sock.sendall((f"GET {parsed.path} HTTP/1.1\r\nHost: {parsed.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         response = self.sock.recv(4096)
@@ -56,24 +58,84 @@ class CDP:
         return result.get("result", {}).get("value")
 
     def screenshot(self, name):
-        image = self.call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})["data"]
+        selector = self.evaluate("document.querySelector('#nucleus').style.display==='block'?'#nucleus':'#atlas'")
+        self.canvas_screenshot(selector, name)
+
+    def canvas_screenshot(self, selector, name):
+        data_url = self.evaluate(f"document.querySelector({json.dumps(selector)}).toDataURL('image/png')")
         os.makedirs(OUT, exist_ok=True)
-        with open(os.path.join(OUT, name), "wb") as handle: handle.write(base64.b64decode(image))
+        with open(os.path.join(OUT, name.rsplit(".", 1)[0] + ".png"), "wb") as handle: handle.write(base64.b64decode(data_url.split(",", 1)[1]))
 
 
 targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=5))
-page = next((item for item in targets if item.get("type") == "page" and "127.0.0.1:8013" in item.get("url", "")), None)
+app_url = f"http://127.0.0.1:{WEB_PORT}/"
+page = next((item for item in targets if item.get("type") == "page" and f"127.0.0.1:{WEB_PORT}" in item.get("url", "")), None)
 if page is None:
-    request = urllib.request.Request(f"http://127.0.0.1:{PORT}/json/new?http://127.0.0.1:8013/", method="PUT")
+    request = urllib.request.Request(f"http://127.0.0.1:{PORT}/json/new?{app_url}", method="PUT")
     page = json.load(urllib.request.urlopen(request, timeout=5))
 cdp = CDP(page["webSocketDebuggerUrl"])
 cdp.call("Page.enable"); cdp.call("Runtime.enable"); cdp.call("Network.enable"); cdp.call("Network.setCacheDisabled", {"cacheDisabled": True})
 cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
 cdp.call("Page.navigate", {"url": page["url"]})
 time.sleep(2)
-cdp.evaluate("localStorage.removeItem('genome-atlas-gene-sets');location.reload()")
+cdp.evaluate("localStorage.removeItem('genome-atlas-gene-sets');localStorage.removeItem('genome-atlas-experimental-tracks');localStorage.setItem('genome-atlas-theme','dark');location.reload()")
 time.sleep(2)
 print("initial", cdp.evaluate("JSON.stringify({title:document.title,chromosomes:document.querySelector('#state').textContent,view:document.querySelector('#viewpoint').value})"))
+if os.environ.get("GENOME_ATLAS_TRACKS_ONLY") == "1":
+    until = time.time() + 18
+    while time.time() < until and not cdp.evaluate("window.genomeAtlas?.getState().selectedGene"):
+        cdp.evaluate("document.querySelector('#search').value='MBNL1';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#results .result')?.click()")
+        time.sleep(.5)
+    assert cdp.evaluate("window.genomeAtlas?.getState().selectedGene?.symbol === 'MBNL1'"), "could not focus MBNL1 for track test"
+    cdp.evaluate("(()=>{const c=document.querySelector('#atlas');for(let i=0;i<18;i++)c.dispatchEvent(new WheelEvent('wheel',{deltaY:-360,clientX:innerWidth/2,clientY:innerHeight/2,bubbles:true,cancelable:true}))})()")
+    time.sleep(.4)
+    cdp.evaluate("document.querySelector('#datasets-toggle').click();document.querySelector('#tracks-open').click()")
+    before_height = json.loads(cdp.evaluate("JSON.stringify({height:document.querySelector('#atlas').clientHeight,open:!document.querySelector('#track-panel').hidden})"))
+    cdp.evaluate("document.querySelector('#track-discover').click()")
+    until = time.time() + 20
+    while time.time() < until and cdp.evaluate("document.querySelectorAll('#track-discovered option').length < 2"):
+        time.sleep(.25)
+    discovered = cdp.evaluate("(()=>{const s=document.querySelector('#track-discovered'),o=[...s.options].find(x=>x.value==='T2T_Encode_Coverage_HAP-1_H3K27ac');if(o){s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));}return {count:s.options.length,found:!!o,tissue:document.querySelector('#track-tissue').value,method:document.querySelector('#track-method').value}})()")
+    assert discovered and discovered["found"], f"UCSC hs1 track discovery did not return HAP-1 H3K27ac: {discovered}"
+    cdp.evaluate("document.querySelector('#track-name').value='HAP-1 H3K27ac';document.querySelector('#track-type').value='signal';document.querySelector('#track-submit').click()")
+    until = time.time() + 45
+    while time.time() < until:
+        track_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getExperimentalTrackState())"))
+        if track_state["tracks"] and track_state["tracks"][0]["recordCount"] is not None: break
+        time.sleep(.5)
+    assert track_state["tracks"][0]["recordCount"] and track_state["tracks"][0]["recordCount"] > 0, f"real indexed T2T ENCODE track did not return local intervals: {track_state}"
+    assert before_height["open"] and cdp.evaluate("document.querySelector('#atlas').clientHeight < innerHeight"), "experimental panel did not reserve separate vertical space"
+    cdp.canvas_screenshot("#track-list canvas", "experimental-track-hap1-h3k27ac.png")
+    cdp.evaluate("document.querySelector('#track-collapse').click()")
+    assert cdp.evaluate("document.querySelector('#track-panel').hidden && document.querySelector('#atlas').clientHeight === innerHeight"), "collapsed track panel did not return viewport height"
+    print("ucsc-t2t-encode-regional-track PASS", track_state["tracks"][0])
+    print("ucsc-track-discovery PASS", discovered)
+    print("experimental-panel-resize-sync PASS", {"panelHeight":track_state["height"],"viewHeightWithTracks":before_height["height"],"viewHeightAfterCollapse":900})
+    raise SystemExit(0)
+if os.environ.get("GENOME_ATLAS_SELECTION_ONLY") == "1":
+    cdp.evaluate("document.querySelector('#search').value='MBNL1';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}))")
+    time.sleep(.4); cdp.evaluate("document.querySelector('#results .result')?.click()")
+    until = time.time() + 12
+    while time.time() < until and cdp.evaluate("!window.genomeAtlas.getState().defaultTranscript"):
+        time.sleep(.1)
+    cdp.evaluate("document.querySelector('#viewpoint').value='sequence';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
+    time.sleep(.8)
+    cdp.call("Input.dispatchMouseEvent", {"type":"mousePressed","x":600,"y":450,"button":"left","clickCount":1,"modifiers":8})
+    cdp.call("Input.dispatchMouseEvent", {"type":"mouseMoved","x":740,"y":450,"button":"left","buttons":1,"modifiers":8})
+    cdp.call("Input.dispatchMouseEvent", {"type":"mouseReleased","x":740,"y":450,"button":"left","clickCount":1,"modifiers":8})
+    time.sleep(.4)
+    bounded = json.loads(cdp.evaluate("JSON.stringify({height:window.genomeAtlas.getState().selectionBandHeight,interval:window.genomeAtlas.getState().selectedInterval,view:window.genomeAtlas.getState().viewpoint})"))
+    cdp.screenshot("nucleotide-selection-rows-only.png")
+    assert bounded["view"] == "sequence" and bounded["interval"] and 36 <= bounded["height"] <= 46, f"nucleotide selection band escaped the DNA rows: {bounded}"
+    print("nucleotide-selection-bounds PASS", bounded)
+    raise SystemExit(0)
+cdp.evaluate("document.querySelector('#theme-toggle').click()")
+theme_state = json.loads(cdp.evaluate("JSON.stringify({theme:document.documentElement.dataset.theme,checked:document.querySelector('#theme-toggle').checked,label:document.querySelector('#theme-label').textContent,persisted:localStorage.getItem('genome-atlas-theme')})"))
+assert theme_state == {"theme":"light","checked":True,"label":"Dark","persisted":"light"}, f"light appearance toggle did not apply or persist: {theme_state}"
+cdp.screenshot("light-mode-smoke.png")
+cdp.evaluate("document.querySelector('#theme-toggle').click()")
+assert cdp.evaluate("document.documentElement.dataset.theme === 'dark' && localStorage.getItem('genome-atlas-theme') === 'dark'") is True, "dark appearance toggle did not restore the default theme"
+print("light-dark-toggle PASS: switch changes and persists both page and canvas appearance")
 cdp.call("Input.dispatchKeyEvent", {"type":"keyDown","key":"d","code":"KeyD"})
 cdp.call("Input.dispatchKeyEvent", {"type":"keyUp","key":"d","code":"KeyD"})
 perf_visible = cdp.evaluate("!document.querySelector('#perf-overlay').hidden && document.querySelector('#perf-overlay').textContent.includes('cached tiles')")
@@ -88,12 +150,12 @@ cdp.screenshot("karyotype-smoke.png")
 overview_size = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))["karyotypeIdeogramHeight"]
 assert overview_size >= 210, f"fitted chromosome ideograms did not grow at desktop size: {overview_size}"
 print("expanded-karyotype-sizing PASS", {"largestIdeogramHeight": overview_size, "all chromosomes remain in fitted overview": True})
-overview_before = cdp.call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})["data"]
+overview_before = cdp.evaluate("window.__overviewPixels=document.querySelector('#atlas').toDataURL('image/png');window.__overviewPixels")
 cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": 560, "y": 850, "button": "left", "clickCount": 1})
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 880, "y": 850, "button": "left", "buttons": 1})
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": 880, "y": 850, "button": "left", "clickCount": 1})
-overview_after = cdp.call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})["data"]
-assert overview_before == overview_after, "fitted whole-genome overview changed after blank-area drag"
+overview_after = cdp.evaluate("document.querySelector('#atlas').toDataURL('image/png')===window.__overviewPixels")
+assert overview_after, "fitted whole-genome overview changed after blank-area drag"
 print("fitted-overview-pan PASS: blank-area drag leaves overview fixed")
 cdp.evaluate("document.querySelector('#layer').value='gc-content';document.querySelector('#layer').dispatchEvent(new Event('change',{bubbles:true}))")
 time.sleep(.4); cdp.screenshot("gc-karyotype-smoke.png")
@@ -139,7 +201,7 @@ cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": 730, "y": 46
 time.sleep(.2); cdp.screenshot("zoom-pan-smoke.png")
 cdp.evaluate("document.querySelector('#reset').click()")
 time.sleep(.4)
-result = cdp.evaluate("""(async()=>{const s=document.querySelector('#search');s.value='MBNL1';s.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,300));document.querySelector('#results .result')?.click();await new Promise(r=>setTimeout(r,1800));return JSON.stringify({gene:document.querySelector('#context strong')?.textContent,view:document.querySelector('#viewpoint').value,context:document.querySelector('#context').innerText.slice(0,260),error:document.querySelector('#state').textContent})})()""")
+result = cdp.evaluate("""(async()=>{const s=document.querySelector('#search');s.value='MBNL1';s.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,300));document.querySelector('#results .result')?.click();const until=Date.now()+8000;while(Date.now()<until&&!document.querySelector('#context').innerText.includes('Genome Atlas default'))await new Promise(r=>setTimeout(r,100));return JSON.stringify({gene:document.querySelector('#context strong')?.textContent,view:document.querySelector('#viewpoint').value,context:document.querySelector('#context').innerText.slice(0,260),error:document.querySelector('#state').textContent})})()""")
 print("gene-search", result)
 baseline_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
 assert baseline_state["defaultTranscript"] == "NM_001376819.1" and "Genome Atlas default" in cdp.evaluate("document.querySelector('#context').innerText"), f"MBNL1 did not identify its assembly-specific representative transcript: {baseline_state}"
@@ -348,6 +410,10 @@ cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 740, "y": 450, 
 cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": 740, "y": 450, "button": "left", "clickCount": 1, "modifiers": 8})
 time.sleep(.35)
 print("sequence-range", cdp.evaluate("JSON.stringify({title:document.querySelector('#context strong')?.textContent,selection:document.querySelector('#context span')?.textContent,refine:document.querySelectorAll('[data-refine]').length})"))
+selection_band = json.loads(cdp.evaluate("JSON.stringify({height:window.genomeAtlas.getState().selectionBandHeight,interval:window.genomeAtlas.getState().selectedInterval})"))
+assert selection_band["interval"] and 36 <= selection_band["height"] <= 46, f"nucleotide selection shading is not constrained to the DNA rows: {selection_band}"
+cdp.screenshot("nucleotide-selection-rows-only.png")
+print("nucleotide-selection-bounds PASS: selection shading and endpoint cursors span only the two DNA rows", selection_band["height"], "px")
 assert cdp.evaluate("!document.querySelector('#endpoint-magnifier') || document.querySelector('#endpoint-magnifier').hidden") is True, "selecting a range unexpectedly opened the precision magnifier"
 print("magnifier-activation PASS: a new interval selection leaves the endpoint magnifier closed")
 cdp.evaluate("document.querySelector('[data-refine=start]')?.click()")

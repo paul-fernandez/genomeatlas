@@ -136,7 +136,8 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     return result;
   }
   function renderFallback(width, height, dpr) {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = "#090d12"; ctx.fillRect(0, 0, width, height); projected.length = 0;
+    const lightMode = document.documentElement.dataset.theme === "light";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = lightMode ? "#e9eef1" : "#090d12"; ctx.fillRect(0, 0, width, height); projected.length = 0;
     if (!groups) return;
     const stride = sampleStride = Math.max(1, Math.ceil(64 / camera.zoom)) * (camera.drag?.moved ? 3 : 1);
     const lowerBound = (points, bp) => { let lo = 0, hi = points.length; while (lo < hi) { const mid = (lo + hi) >>> 1; if (points[mid].bp < bp) lo = mid + 1; else hi = mid; } return lo; };
@@ -155,7 +156,7 @@ export function createNucleusCanvas(canvas, handlers = {}) {
       if (segment) ctx.stroke(); ctx.globalAlpha = selected?.symbol ? (keyFor(name) === selected.chromosome ? 0.18 : 0.1) : 0.48; ctx.fillStyle = color;
       let markerIndex = 0;
       for (let i = 0; i < points.length; i += stride) { while (markerIndex < markers.length && markers[markerIndex][1] <= i) markerIndex++; if (markerIndex < markers.length && markers[markerIndex][0] <= i || i >= selectedStart && i < selectedEnd) continue; const position = project(points[i], width, height); ctx.fillRect(Math.round(position.x) - .8, Math.round(position.y) - .8, 1.6, 1.6); }
-      const mid = project(points[Math.floor(points.length / 2)], width, height); ctx.globalAlpha = 0.9; ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = color; ctx.shadowColor = "#090d12"; ctx.shadowBlur = 4; ctx.fillText(`chr${name}`, mid.x + 4, mid.y - 3); ctx.shadowBlur = 0;
+      const mid = project(points[Math.floor(points.length / 2)], width, height); ctx.globalAlpha = 0.9; ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = color; ctx.shadowColor = lightMode ? "#f8fafb" : "#090d12"; ctx.shadowBlur = 4; ctx.fillText(`chr${name}`, mid.x + 4, mid.y - 3); ctx.shadowBlur = 0;
       for (const [start, end, markerColor] of markers) { ctx.fillStyle = markerColor; ctx.globalAlpha = 1; for (let i = start; i < end; i++) { const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 3.6, 0, Math.PI * 2); ctx.fill(); } }
       if (selectedEnd > selectedStart && !selected.symbol) { ctx.fillStyle = selected.color || "#fff0a5"; ctx.globalAlpha = 1; for (let i = selectedStart; i < selectedEnd; i++) { const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 5, 0, Math.PI * 2); ctx.fill(); } }
       if (neighborhood.length) { ctx.fillStyle = "#75d4ba"; ctx.globalAlpha = .95; for (const point of neighborhood) if (point.group === name) { const position = project(point, width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 3.8, 0, Math.PI * 2); ctx.fill(); } }
@@ -184,7 +185,7 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     const renderStart = performance.now();
     const { width, height, dpr } = resize(); constrainCamera(width, height);
     if (!gl) { renderFallback(width, height, dpr); frame++; lastRenderMs = performance.now() - renderStart; return; }
-    gl.clearColor(0.025, 0.04, 0.055, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.useProgram(program);
+    const lightMode = document.documentElement.dataset.theme === "light"; gl.clearColor(...(lightMode ? [0.914, 0.933, 0.945, 1] : [0.025, 0.04, 0.055, 1])); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.useProgram(program);
     gl.uniform1f(locations.uYaw, camera.yaw); gl.uniform1f(locations.uPitch, camera.pitch); gl.uniform1f(locations.uZoom, camera.zoom); gl.uniform2f(locations.uPan, camera.panX * 2 / width, -camera.panY * 2 / height); gl.uniform3fv(locations.uTarget, camera.target); gl.uniform1f(locations.uAspect, height / width); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
     projected = []; sampleStride = Math.max(1, Math.ceil(64 / camera.zoom));
     if (groups) {
