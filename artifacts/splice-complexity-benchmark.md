@@ -7,7 +7,7 @@ Transcript coverage: Complete with respect to the local RefSeq feature package a
 
 Observed feature totals: `{"CDS": 1683055, "exon": 2148238, "gene": 58646, "start_codon": 131782, "stop_codon": 131581, "transcript": 184875}`
 Manifest totals: `{"CDS": 1683055, "exon": 2148238, "gene": 58646, "start_codon": 131782, "stop_codon": 131581, "transcript": 184875}`
-Per-gene model-analysis time (ms): median 0.015, p95 0.544, max 76.385.
+Per-gene model-analysis time (ms): median 0.016, p95 0.553, max 76.073.
 
 These are local preprocessing measurements. They are not browser render timings.
 
@@ -221,3 +221,42 @@ These are local preprocessing measurements. They are not browser render timings.
 | PARP8 | 5 | 14 | 14 | 36 | 37 | 9 | 2 | 28 |
 | SYNE1 | 6 | 50 | 50 | 166 | 170 | 16 | 1 | 149 |
 | TTN | 2 | 22 | 22 | 367 | 401 | 39 | 8 | 363 |
+
+## Splice spacing simulation
+
+Pure geometry comparison using a 14.8px lane-spacing ceiling. When measured viewport depth cannot fit all lanes at that ceiling, pitch is reduced only enough to keep every lane on screen. A separate 30% lane-count reserve is reported; it fits the complete-reference maximum in a 600 px annotation region. This is not browser-observed layout timing.
+
+The complete-reference maximum sizes the roomier spacing ceiling. Individual trapezoids remain separate and lane assignments are unchanged. Short viewports may use less than the ceiling so no connection is clipped. The 30% reserve column reports whether space remains for 30% more lanes.
+
+| Gene | Lanes | Available depth | Previous pitch | Previous visible / offscreen | Ceiling | Effective pitch | Graph extent | +30% lane depth | Reserve fits | All current lanes fit | Trapezoids / path segments |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---:|
+| GSN | 30 | 100 px | 14 px | 5 / 25 | 14.8 px | 3.11 px | 100.0 px | 128.0 px | no | yes | 44 / 132 |
+| GSN | 30 | 150 px | 14 px | 8 / 22 | 14.8 px | 4.75 px | 150.0 px | 192.8 px | no | yes | 44 / 132 |
+| GSN | 30 | 250 px | 16 px | 14 / 16 | 14.8 px | 8.03 px | 250.0 px | 322.3 px | no | yes | 44 / 132 |
+| GSN | 30 | 380 px | 16 px | 22 / 8 | 14.8 px | 12.3 px | 380.0 px | 490.7 px | no | yes | 44 / 132 |
+| GSN | 30 | 600 px | 16 px | 30 / 0 | 14.8 px | 14.8 px | 456.4 px | 589.6 px | yes | yes | 44 / 132 |
+| KHDC1-AS1 | 23 | 100 px | 14 px | 5 / 18 | 14.8 px | 4.04 px | 100.0 px | 128.3 px | no | yes | 31 / 93 |
+| KHDC1-AS1 | 23 | 150 px | 14 px | 8 / 15 | 14.8 px | 6.17 px | 150.0 px | 193.2 px | no | yes | 31 / 93 |
+| KHDC1-AS1 | 23 | 250 px | 16 px | 14 / 9 | 14.8 px | 10.43 px | 250.0 px | 323.0 px | no | yes | 31 / 93 |
+| KHDC1-AS1 | 23 | 380 px | 16 px | 22 / 1 | 14.8 px | 14.8 px | 352.8 px | 456.4 px | no | yes | 31 / 93 |
+| KHDC1-AS1 | 23 | 600 px | 16 px | 23 / 0 | 14.8 px | 14.8 px | 352.8 px | 456.4 px | yes | yes | 31 / 93 |
+| LPAR1 | 27 | 100 px | 14 px | 5 / 22 | 14.8 px | 3.45 px | 100.0 px | 131.1 px | no | yes | 39 / 117 |
+| LPAR1 | 27 | 150 px | 14 px | 8 / 19 | 14.8 px | 5.27 px | 150.0 px | 197.5 px | no | yes | 39 / 117 |
+| LPAR1 | 27 | 250 px | 16 px | 14 / 13 | 14.8 px | 8.91 px | 250.0 px | 330.2 px | no | yes | 39 / 117 |
+| LPAR1 | 27 | 380 px | 16 px | 22 / 5 | 14.8 px | 13.64 px | 380.0 px | 502.7 px | no | yes | 39 / 117 |
+| LPAR1 | 27 | 600 px | 16 px | 27 / 0 | 14.8 px | 14.8 px | 412.0 px | 545.2 px | yes | yes | 39 / 117 |
+| MBNL1 | 23 | 100 px | 14 px | 5 / 18 | 14.8 px | 4.04 px | 100.0 px | 128.3 px | no | yes | 42 / 126 |
+| MBNL1 | 23 | 150 px | 14 px | 8 / 15 | 14.8 px | 6.17 px | 150.0 px | 193.2 px | no | yes | 42 / 126 |
+| MBNL1 | 23 | 250 px | 16 px | 14 / 9 | 14.8 px | 10.43 px | 250.0 px | 323.0 px | no | yes | 42 / 126 |
+| MBNL1 | 23 | 380 px | 16 px | 22 / 1 | 14.8 px | 14.8 px | 352.8 px | 456.4 px | no | yes | 42 / 126 |
+| MBNL1 | 23 | 600 px | 16 px | 23 / 0 | 14.8 px | 14.8 px | 352.8 px | 456.4 px | yes | yes | 42 / 126 |
+| SNRPN | 29 | 100 px | 14 px | 5 / 24 | 14.8 px | 3.22 px | 100.0 px | 129.0 px | no | yes | 70 / 210 |
+| SNRPN | 29 | 150 px | 14 px | 8 / 21 | 14.8 px | 4.92 px | 150.0 px | 194.2 px | no | yes | 70 / 210 |
+| SNRPN | 29 | 250 px | 16 px | 14 / 15 | 14.8 px | 8.31 px | 250.0 px | 324.7 px | no | yes | 70 / 210 |
+| SNRPN | 29 | 380 px | 16 px | 22 / 7 | 14.8 px | 12.71 px | 380.0 px | 494.4 px | no | yes | 70 / 210 |
+| SNRPN | 29 | 600 px | 16 px | 29 / 0 | 14.8 px | 14.8 px | 441.6 px | 574.8 px | yes | yes | 70 / 210 |
+| ZEB1 | 24 | 100 px | 14 px | 5 / 19 | 14.8 px | 3.88 px | 100.0 px | 131.0 px | no | yes | 35 / 105 |
+| ZEB1 | 24 | 150 px | 14 px | 8 / 16 | 14.8 px | 5.92 px | 150.0 px | 197.3 px | no | yes | 35 / 105 |
+| ZEB1 | 24 | 250 px | 16 px | 14 / 10 | 14.8 px | 10.0 px | 250.0 px | 330.0 px | no | yes | 35 / 105 |
+| ZEB1 | 24 | 380 px | 16 px | 22 / 2 | 14.8 px | 14.8 px | 367.6 px | 486.0 px | no | yes | 35 / 105 |
+| ZEB1 | 24 | 600 px | 16 px | 24 / 0 | 14.8 px | 14.8 px | 367.6 px | 486.0 px | yes | yes | 35 / 105 |

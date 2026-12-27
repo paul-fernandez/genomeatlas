@@ -22,9 +22,9 @@
     "stop_codon": 131581
   },
   "analysisTimingMs": {
-    "median": 0.014884004485793412,
-    "p95": 0.5440530076157302,
-    "max": 76.38508101808839,
+    "median": 0.015523997717536986,
+    "p95": 0.5531170172616839,
+    "max": 76.07269001891837,
     "note": "Python preprocessing calculation, not browser interaction frame time"
   },
   "transcriptCompleteness": "Complete with respect to the local RefSeq feature package and all chromosome feature files; not a claim that RefSeq captures every biological transcript.",
@@ -48,7 +48,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 25,
-        "analysisMs": 25.07085702382028
+        "analysisMs": 25.587086012819782
       },
       {
         "geneId": "PTK2",
@@ -62,7 +62,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 38,
-        "analysisMs": 20.50214700284414
+        "analysisMs": 20.195949997287244
       },
       {
         "geneId": "PBRM1",
@@ -76,7 +76,7 @@
         "maxOverlappingSkippingJunctions": 13,
         "minimumSkippingJunctionLanes": 13,
         "maximumExonsInTranscript": 35,
-        "analysisMs": 17.175982997287065
+        "analysisMs": 17.325183987850323
       },
       {
         "geneId": "MAP4",
@@ -90,7 +90,7 @@
         "maxOverlappingSkippingJunctions": 6,
         "minimumSkippingJunctionLanes": 6,
         "maximumExonsInTranscript": 23,
-        "analysisMs": 8.649323979625478
+        "analysisMs": 8.637054008431733
       },
       {
         "geneId": "MBD1",
@@ -104,7 +104,7 @@
         "maxOverlappingSkippingJunctions": 7,
         "minimumSkippingJunctionLanes": 7,
         "maximumExonsInTranscript": 18,
-        "analysisMs": 6.298549007624388
+        "analysisMs": 6.300015025772154
       },
       {
         "geneId": "MBNL1",
@@ -118,7 +118,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 13,
-        "analysisMs": 3.2025889959186316
+        "analysisMs": 3.2493970065843314
       },
       {
         "geneId": "CELF4",
@@ -132,7 +132,7 @@
         "maxOverlappingSkippingJunctions": 4,
         "minimumSkippingJunctionLanes": 4,
         "maximumExonsInTranscript": 15,
-        "analysisMs": 3.5910299920942634
+        "analysisMs": 3.587687009712681
       },
       {
         "geneId": "ABI2",
@@ -146,7 +146,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 13,
-        "analysisMs": 3.0729830032214522
+        "analysisMs": 3.0513920064549893
       },
       {
         "geneId": "UTY",
@@ -160,7 +160,7 @@
         "maxOverlappingSkippingJunctions": 7,
         "minimumSkippingJunctionLanes": 7,
         "maximumExonsInTranscript": 32,
-        "analysisMs": 12.361103988951072
+        "analysisMs": 12.589382997248322
       },
       {
         "geneId": "CELF1",
@@ -174,7 +174,7 @@
         "maxOverlappingSkippingJunctions": 12,
         "minimumSkippingJunctionLanes": 12,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 4.73432699800469
+        "analysisMs": 4.755760019179434
       },
       {
         "geneId": "RAP1GAP",
@@ -188,7 +188,7 @@
         "maxOverlappingSkippingJunctions": 6,
         "minimumSkippingJunctionLanes": 6,
         "maximumExonsInTranscript": 29,
-        "analysisMs": 9.039274009410292
+        "analysisMs": 9.098722017370164
       },
       {
         "geneId": "ZBTB38",
@@ -202,7 +202,7 @@
         "maxOverlappingSkippingJunctions": 22,
         "minimumSkippingJunctionLanes": 22,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.8408140167593956
+        "analysisMs": 1.885865000076592
       },
       {
         "geneId": "SNRPN",
@@ -216,7 +216,7 @@
         "maxOverlappingSkippingJunctions": 29,
         "minimumSkippingJunctionLanes": 29,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 4.281469009583816
+        "analysisMs": 4.288936004741117
       },
       {
         "geneId": "NRCAM",
@@ -230,7 +230,7 @@
         "maxOverlappingSkippingJunctions": 9,
         "minimumSkippingJunctionLanes": 9,
         "maximumExonsInTranscript": 34,
-        "analysisMs": 10.310624988051131
+        "analysisMs": 10.26043001911603
       },
       {
         "geneId": "MADD",
@@ -244,7 +244,7 @@
         "maxOverlappingSkippingJunctions": 10,
         "minimumSkippingJunctionLanes": 10,
         "maximumExonsInTranscript": 37,
-        "analysisMs": 10.95328401424922
+        "analysisMs": 11.00162701914087
       },
       {
         "geneId": "CAPRIN2",
@@ -258,7 +258,7 @@
         "maxOverlappingSkippingJunctions": 5,
         "minimumSkippingJunctionLanes": 5,
         "maximumExonsInTranscript": 19,
-        "analysisMs": 4.157043993473053
+        "analysisMs": 4.173349996563047
       },
       {
         "geneId": "PTPN20",
@@ -272,7 +272,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 14,
-        "analysisMs": 1.8545020138844848
+        "analysisMs": 1.8876510148402303
       },
       {
         "geneId": "ASPH",
@@ -286,7 +286,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 27,
-        "analysisMs": 5.170824995730072
+        "analysisMs": 5.3316979901865125
       },
       {
         "geneId": "RIMS1",
@@ -300,7 +300,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 34,
-        "analysisMs": 6.543714000144973
+        "analysisMs": 6.488653016276658
       },
       {
         "geneId": "MAP2",
@@ -314,7 +314,7 @@
         "maxOverlappingSkippingJunctions": 9,
         "minimumSkippingJunctionLanes": 9,
         "maximumExonsInTranscript": 18,
-        "analysisMs": 3.134622995276004
+        "analysisMs": 3.133735997835174
       }
     ],
     "architectureCount": [
@@ -330,7 +330,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 25,
-        "analysisMs": 25.07085702382028
+        "analysisMs": 25.587086012819782
       },
       {
         "geneId": "PTK2",
@@ -344,7 +344,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 38,
-        "analysisMs": 20.50214700284414
+        "analysisMs": 20.195949997287244
       },
       {
         "geneId": "PBRM1",
@@ -358,7 +358,7 @@
         "maxOverlappingSkippingJunctions": 13,
         "minimumSkippingJunctionLanes": 13,
         "maximumExonsInTranscript": 35,
-        "analysisMs": 17.175982997287065
+        "analysisMs": 17.325183987850323
       },
       {
         "geneId": "MAP4",
@@ -372,7 +372,7 @@
         "maxOverlappingSkippingJunctions": 6,
         "minimumSkippingJunctionLanes": 6,
         "maximumExonsInTranscript": 23,
-        "analysisMs": 8.649323979625478
+        "analysisMs": 8.637054008431733
       },
       {
         "geneId": "MBD1",
@@ -386,7 +386,7 @@
         "maxOverlappingSkippingJunctions": 7,
         "minimumSkippingJunctionLanes": 7,
         "maximumExonsInTranscript": 18,
-        "analysisMs": 6.298549007624388
+        "analysisMs": 6.300015025772154
       },
       {
         "geneId": "MBNL1",
@@ -400,7 +400,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 13,
-        "analysisMs": 3.2025889959186316
+        "analysisMs": 3.2493970065843314
       },
       {
         "geneId": "CELF4",
@@ -414,7 +414,7 @@
         "maxOverlappingSkippingJunctions": 4,
         "minimumSkippingJunctionLanes": 4,
         "maximumExonsInTranscript": 15,
-        "analysisMs": 3.5910299920942634
+        "analysisMs": 3.587687009712681
       },
       {
         "geneId": "ABI2",
@@ -428,7 +428,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 13,
-        "analysisMs": 3.0729830032214522
+        "analysisMs": 3.0513920064549893
       },
       {
         "geneId": "UTY",
@@ -442,7 +442,7 @@
         "maxOverlappingSkippingJunctions": 7,
         "minimumSkippingJunctionLanes": 7,
         "maximumExonsInTranscript": 32,
-        "analysisMs": 12.361103988951072
+        "analysisMs": 12.589382997248322
       },
       {
         "geneId": "CELF1",
@@ -456,7 +456,7 @@
         "maxOverlappingSkippingJunctions": 12,
         "minimumSkippingJunctionLanes": 12,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 4.73432699800469
+        "analysisMs": 4.755760019179434
       },
       {
         "geneId": "RAP1GAP",
@@ -470,7 +470,7 @@
         "maxOverlappingSkippingJunctions": 6,
         "minimumSkippingJunctionLanes": 6,
         "maximumExonsInTranscript": 29,
-        "analysisMs": 9.039274009410292
+        "analysisMs": 9.098722017370164
       },
       {
         "geneId": "ZBTB38",
@@ -484,7 +484,7 @@
         "maxOverlappingSkippingJunctions": 22,
         "minimumSkippingJunctionLanes": 22,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.8408140167593956
+        "analysisMs": 1.885865000076592
       },
       {
         "geneId": "SNRPN",
@@ -498,7 +498,7 @@
         "maxOverlappingSkippingJunctions": 29,
         "minimumSkippingJunctionLanes": 29,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 4.281469009583816
+        "analysisMs": 4.288936004741117
       },
       {
         "geneId": "NRCAM",
@@ -512,7 +512,7 @@
         "maxOverlappingSkippingJunctions": 9,
         "minimumSkippingJunctionLanes": 9,
         "maximumExonsInTranscript": 34,
-        "analysisMs": 10.310624988051131
+        "analysisMs": 10.26043001911603
       },
       {
         "geneId": "MADD",
@@ -526,7 +526,7 @@
         "maxOverlappingSkippingJunctions": 10,
         "minimumSkippingJunctionLanes": 10,
         "maximumExonsInTranscript": 37,
-        "analysisMs": 10.95328401424922
+        "analysisMs": 11.00162701914087
       },
       {
         "geneId": "CAPRIN2",
@@ -540,7 +540,7 @@
         "maxOverlappingSkippingJunctions": 5,
         "minimumSkippingJunctionLanes": 5,
         "maximumExonsInTranscript": 19,
-        "analysisMs": 4.157043993473053
+        "analysisMs": 4.173349996563047
       },
       {
         "geneId": "ASPH",
@@ -554,7 +554,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 27,
-        "analysisMs": 5.170824995730072
+        "analysisMs": 5.3316979901865125
       },
       {
         "geneId": "PTPN20",
@@ -568,7 +568,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 14,
-        "analysisMs": 1.8545020138844848
+        "analysisMs": 1.8876510148402303
       },
       {
         "geneId": "RIMS1",
@@ -582,7 +582,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 34,
-        "analysisMs": 6.543714000144973
+        "analysisMs": 6.488653016276658
       },
       {
         "geneId": "MAP2",
@@ -596,7 +596,7 @@
         "maxOverlappingSkippingJunctions": 9,
         "minimumSkippingJunctionLanes": 9,
         "maximumExonsInTranscript": 18,
-        "analysisMs": 3.134622995276004
+        "analysisMs": 3.133735997835174
       }
     ],
     "uniqueExonIntervals": [
@@ -612,7 +612,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 363,
-        "analysisMs": 76.38508101808839
+        "analysisMs": 76.07269001891837
       },
       {
         "geneId": "NEB",
@@ -626,7 +626,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 183,
-        "analysisMs": 56.86652800068259
+        "analysisMs": 56.86161000630818
       },
       {
         "geneId": "MUC19",
@@ -640,7 +640,7 @@
         "maxOverlappingSkippingJunctions": 0,
         "minimumSkippingJunctionLanes": 0,
         "maximumExonsInTranscript": 186,
-        "analysisMs": 1.3240819971542805
+        "analysisMs": 1.3463590003084391
       },
       {
         "geneId": "SYNE1",
@@ -654,7 +654,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 149,
-        "analysisMs": 45.74390998459421
+        "analysisMs": 46.26994198770262
       },
       {
         "geneId": "SNHG14",
@@ -668,7 +668,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 148,
-        "analysisMs": 0.9280189988203347
+        "analysisMs": 0.9260349906980991
       },
       {
         "geneId": "NBPF20",
@@ -682,7 +682,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 126,
-        "analysisMs": 1.5635360032320023
+        "analysisMs": 1.5689599968027323
       },
       {
         "geneId": "SYNE2",
@@ -696,7 +696,7 @@
         "maxOverlappingSkippingJunctions": 7,
         "minimumSkippingJunctionLanes": 7,
         "maximumExonsInTranscript": 117,
-        "analysisMs": 17.907591012772173
+        "analysisMs": 17.80412398511544
       },
       {
         "geneId": "COL7A1",
@@ -710,7 +710,7 @@
         "maxOverlappingSkippingJunctions": 3,
         "minimumSkippingJunctionLanes": 3,
         "maximumExonsInTranscript": 119,
-        "analysisMs": 7.104044983861968
+        "analysisMs": 7.095271022990346
       },
       {
         "geneId": "OBSCN",
@@ -724,7 +724,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 116,
-        "analysisMs": 2.1955200063530356
+        "analysisMs": 2.1641049825120717
       },
       {
         "geneId": "MUC16",
@@ -738,7 +738,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 114,
-        "analysisMs": 2.14925900218077
+        "analysisMs": 2.1971510141156614
       },
       {
         "geneId": "RYR3",
@@ -752,7 +752,7 @@
         "maxOverlappingSkippingJunctions": 3,
         "minimumSkippingJunctionLanes": 3,
         "maximumExonsInTranscript": 104,
-        "analysisMs": 9.100993018364534
+        "analysisMs": 9.219719999236986
       },
       {
         "geneId": "UBR4",
@@ -766,7 +766,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 108,
-        "analysisMs": 25.300283974502236
+        "analysisMs": 25.253219006117433
       },
       {
         "geneId": "HMCN1",
@@ -780,7 +780,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 107,
-        "analysisMs": 2.5345199974253774
+        "analysisMs": 2.5629599986132234
       },
       {
         "geneId": "RYR2",
@@ -794,7 +794,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 107,
-        "analysisMs": 8.466986007988453
+        "analysisMs": 8.44656999106519
       },
       {
         "geneId": "DST",
@@ -808,7 +808,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 104,
-        "analysisMs": 4.836006002733484
+        "analysisMs": 4.923172004055232
       },
       {
         "geneId": "MYO15B",
@@ -822,7 +822,7 @@
         "maxOverlappingSkippingJunctions": 4,
         "minimumSkippingJunctionLanes": 4,
         "maximumExonsInTranscript": 65,
-        "analysisMs": 9.038698975928128
+        "analysisMs": 9.047580999322236
       },
       {
         "geneId": "BLTP1",
@@ -836,7 +836,7 @@
         "maxOverlappingSkippingJunctions": 6,
         "minimumSkippingJunctionLanes": 6,
         "maximumExonsInTranscript": 90,
-        "analysisMs": 17.070487985620275
+        "analysisMs": 17.26620300905779
       },
       {
         "geneId": "DNAH14",
@@ -850,7 +850,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 86,
-        "analysisMs": 9.590153000317514
+        "analysisMs": 9.627741994336247
       },
       {
         "geneId": "RYR1",
@@ -864,7 +864,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 106,
-        "analysisMs": 2.7307189884595573
+        "analysisMs": 2.755019988398999
       },
       {
         "geneId": "HMCN2",
@@ -878,7 +878,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 98,
-        "analysisMs": 3.4690139873418957
+        "analysisMs": 3.4830189833883196
       }
     ],
     "uniqueSpliceJunctions": [
@@ -894,7 +894,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 363,
-        "analysisMs": 76.38508101808839
+        "analysisMs": 76.07269001891837
       },
       {
         "geneId": "NEB",
@@ -908,7 +908,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 183,
-        "analysisMs": 56.86652800068259
+        "analysisMs": 56.86161000630818
       },
       {
         "geneId": "MUC19",
@@ -922,7 +922,7 @@
         "maxOverlappingSkippingJunctions": 0,
         "minimumSkippingJunctionLanes": 0,
         "maximumExonsInTranscript": 186,
-        "analysisMs": 1.3240819971542805
+        "analysisMs": 1.3463590003084391
       },
       {
         "geneId": "SYNE1",
@@ -936,7 +936,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 149,
-        "analysisMs": 45.74390998459421
+        "analysisMs": 46.26994198770262
       },
       {
         "geneId": "SNHG14",
@@ -950,7 +950,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 148,
-        "analysisMs": 0.9280189988203347
+        "analysisMs": 0.9260349906980991
       },
       {
         "geneId": "NBPF20",
@@ -964,7 +964,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 126,
-        "analysisMs": 1.5635360032320023
+        "analysisMs": 1.5689599968027323
       },
       {
         "geneId": "SYNE2",
@@ -978,7 +978,7 @@
         "maxOverlappingSkippingJunctions": 7,
         "minimumSkippingJunctionLanes": 7,
         "maximumExonsInTranscript": 117,
-        "analysisMs": 17.907591012772173
+        "analysisMs": 17.80412398511544
       },
       {
         "geneId": "COL7A1",
@@ -992,7 +992,7 @@
         "maxOverlappingSkippingJunctions": 3,
         "minimumSkippingJunctionLanes": 3,
         "maximumExonsInTranscript": 119,
-        "analysisMs": 7.104044983861968
+        "analysisMs": 7.095271022990346
       },
       {
         "geneId": "OBSCN",
@@ -1006,7 +1006,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 116,
-        "analysisMs": 2.1955200063530356
+        "analysisMs": 2.1641049825120717
       },
       {
         "geneId": "RYR3",
@@ -1020,7 +1020,7 @@
         "maxOverlappingSkippingJunctions": 3,
         "minimumSkippingJunctionLanes": 3,
         "maximumExonsInTranscript": 104,
-        "analysisMs": 9.100993018364534
+        "analysisMs": 9.219719999236986
       },
       {
         "geneId": "MUC16",
@@ -1034,7 +1034,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 114,
-        "analysisMs": 2.14925900218077
+        "analysisMs": 2.1971510141156614
       },
       {
         "geneId": "DST",
@@ -1048,7 +1048,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 104,
-        "analysisMs": 4.836006002733484
+        "analysisMs": 4.923172004055232
       },
       {
         "geneId": "UBR4",
@@ -1062,7 +1062,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 108,
-        "analysisMs": 25.300283974502236
+        "analysisMs": 25.253219006117433
       },
       {
         "geneId": "BLTP1",
@@ -1076,7 +1076,7 @@
         "maxOverlappingSkippingJunctions": 6,
         "minimumSkippingJunctionLanes": 6,
         "maximumExonsInTranscript": 90,
-        "analysisMs": 17.070487985620275
+        "analysisMs": 17.26620300905779
       },
       {
         "geneId": "DNAH14",
@@ -1090,7 +1090,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 86,
-        "analysisMs": 9.590153000317514
+        "analysisMs": 9.627741994336247
       },
       {
         "geneId": "RYR2",
@@ -1104,7 +1104,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 107,
-        "analysisMs": 8.466986007988453
+        "analysisMs": 8.44656999106519
       },
       {
         "geneId": "HMCN1",
@@ -1118,7 +1118,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 107,
-        "analysisMs": 2.5345199974253774
+        "analysisMs": 2.5629599986132234
       },
       {
         "geneId": "MACF1",
@@ -1132,7 +1132,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 101,
-        "analysisMs": 1.0988870053552091
+        "analysisMs": 1.0929180134553462
       },
       {
         "geneId": "RYR1",
@@ -1146,7 +1146,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 106,
-        "analysisMs": 2.7307189884595573
+        "analysisMs": 2.755019988398999
       },
       {
         "geneId": "HMCN2",
@@ -1160,7 +1160,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 98,
-        "analysisMs": 3.4690139873418957
+        "analysisMs": 3.4830189833883196
       }
     ],
     "alternativeSkippingJunctions": [
@@ -1176,7 +1176,7 @@
         "maxOverlappingSkippingJunctions": 29,
         "minimumSkippingJunctionLanes": 29,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 4.281469009583816
+        "analysisMs": 4.288936004741117
       },
       {
         "geneId": "QTMAN",
@@ -1190,7 +1190,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 20,
-        "analysisMs": 3.472437005257234
+        "analysisMs": 3.4781470021698624
       },
       {
         "geneId": "PVT1",
@@ -1204,7 +1204,7 @@
         "maxOverlappingSkippingJunctions": 17,
         "minimumSkippingJunctionLanes": 17,
         "maximumExonsInTranscript": 15,
-        "analysisMs": 1.7104169819504023
+        "analysisMs": 1.7769639962352812
       },
       {
         "geneId": "ZBTB38",
@@ -1218,7 +1218,7 @@
         "maxOverlappingSkippingJunctions": 22,
         "minimumSkippingJunctionLanes": 22,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.8408140167593956
+        "analysisMs": 1.885865000076592
       },
       {
         "geneId": "GSN",
@@ -1232,7 +1232,7 @@
         "maxOverlappingSkippingJunctions": 30,
         "minimumSkippingJunctionLanes": 30,
         "maximumExonsInTranscript": 26,
-        "analysisMs": 2.406493993476033
+        "analysisMs": 2.4247080145869404
       },
       {
         "geneId": "PTK2",
@@ -1246,7 +1246,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 38,
-        "analysisMs": 20.50214700284414
+        "analysisMs": 20.195949997287244
       },
       {
         "geneId": "C12orf42",
@@ -1260,7 +1260,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 12,
-        "analysisMs": 1.1327179963700473
+        "analysisMs": 1.1408709979150444
       },
       {
         "geneId": "ESRRG",
@@ -1274,7 +1274,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 11,
-        "analysisMs": 1.3220359978731722
+        "analysisMs": 1.3197020161896944
       },
       {
         "geneId": "SSBP2",
@@ -1288,7 +1288,7 @@
         "maxOverlappingSkippingJunctions": 13,
         "minimumSkippingJunctionLanes": 13,
         "maximumExonsInTranscript": 18,
-        "analysisMs": 4.180735006229952
+        "analysisMs": 4.171366977971047
       },
       {
         "geneId": "MBNL1",
@@ -1302,7 +1302,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 13,
-        "analysisMs": 3.2025889959186316
+        "analysisMs": 3.2493970065843314
       },
       {
         "geneId": "BRCA1",
@@ -1316,7 +1316,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 25,
-        "analysisMs": 25.07085702382028
+        "analysisMs": 25.587086012819782
       },
       {
         "geneId": "MSH2",
@@ -1330,7 +1330,7 @@
         "maxOverlappingSkippingJunctions": 12,
         "minimumSkippingJunctionLanes": 12,
         "maximumExonsInTranscript": 23,
-        "analysisMs": 3.7568719999399036
+        "analysisMs": 3.744434012332931
       },
       {
         "geneId": "NRCAM",
@@ -1344,7 +1344,7 @@
         "maxOverlappingSkippingJunctions": 9,
         "minimumSkippingJunctionLanes": 9,
         "maximumExonsInTranscript": 34,
-        "analysisMs": 10.310624988051131
+        "analysisMs": 10.26043001911603
       },
       {
         "geneId": "UTY",
@@ -1358,7 +1358,7 @@
         "maxOverlappingSkippingJunctions": 7,
         "minimumSkippingJunctionLanes": 7,
         "maximumExonsInTranscript": 32,
-        "analysisMs": 12.361103988951072
+        "analysisMs": 12.589382997248322
       },
       {
         "geneId": "LPAR1",
@@ -1372,7 +1372,7 @@
         "maxOverlappingSkippingJunctions": 27,
         "minimumSkippingJunctionLanes": 27,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.196964003611356
+        "analysisMs": 1.2383800058159977
       },
       {
         "geneId": "TRMT11",
@@ -1386,7 +1386,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 22,
-        "analysisMs": 4.768795013660565
+        "analysisMs": 4.793856991454959
       },
       {
         "geneId": "TTN",
@@ -1400,7 +1400,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 363,
-        "analysisMs": 76.38508101808839
+        "analysisMs": 76.07269001891837
       },
       {
         "geneId": "LPP",
@@ -1414,7 +1414,7 @@
         "maxOverlappingSkippingJunctions": 20,
         "minimumSkippingJunctionLanes": 20,
         "maximumExonsInTranscript": 14,
-        "analysisMs": 1.6819350130390376
+        "analysisMs": 1.6841930046211928
       },
       {
         "geneId": "NR2F1-AS1",
@@ -1428,7 +1428,7 @@
         "maxOverlappingSkippingJunctions": 17,
         "minimumSkippingJunctionLanes": 17,
         "maximumExonsInTranscript": 10,
-        "analysisMs": 1.0131410090252757
+        "analysisMs": 1.0094220051541924
       },
       {
         "geneId": "FGGY",
@@ -1442,7 +1442,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 19,
-        "analysisMs": 2.6809490227606148
+        "analysisMs": 2.6979600079357624
       }
     ],
     "maxOverlappingSkippingJunctions": [
@@ -1458,7 +1458,7 @@
         "maxOverlappingSkippingJunctions": 30,
         "minimumSkippingJunctionLanes": 30,
         "maximumExonsInTranscript": 26,
-        "analysisMs": 2.406493993476033
+        "analysisMs": 2.4247080145869404
       },
       {
         "geneId": "SNRPN",
@@ -1472,7 +1472,7 @@
         "maxOverlappingSkippingJunctions": 29,
         "minimumSkippingJunctionLanes": 29,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 4.281469009583816
+        "analysisMs": 4.288936004741117
       },
       {
         "geneId": "LPAR1",
@@ -1486,7 +1486,7 @@
         "maxOverlappingSkippingJunctions": 27,
         "minimumSkippingJunctionLanes": 27,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.196964003611356
+        "analysisMs": 1.2383800058159977
       },
       {
         "geneId": "ZEB1",
@@ -1500,7 +1500,7 @@
         "maxOverlappingSkippingJunctions": 24,
         "minimumSkippingJunctionLanes": 24,
         "maximumExonsInTranscript": 15,
-        "analysisMs": 1.3933999871369451
+        "analysisMs": 1.4637010172009468
       },
       {
         "geneId": "KHDC1-AS1",
@@ -1514,7 +1514,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 6,
-        "analysisMs": 0.36352602182887495
+        "analysisMs": 0.3653920139186084
       },
       {
         "geneId": "MBNL1",
@@ -1528,7 +1528,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 13,
-        "analysisMs": 3.2025889959186316
+        "analysisMs": 3.2493970065843314
       },
       {
         "geneId": "PSME3IP1",
@@ -1542,7 +1542,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 10,
-        "analysisMs": 1.0149779845960438
+        "analysisMs": 1.0447970125824213
       },
       {
         "geneId": "ZBTB38",
@@ -1556,7 +1556,7 @@
         "maxOverlappingSkippingJunctions": 22,
         "minimumSkippingJunctionLanes": 22,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.8408140167593956
+        "analysisMs": 1.885865000076592
       },
       {
         "geneId": "ELAVL2",
@@ -1570,7 +1570,7 @@
         "maxOverlappingSkippingJunctions": 21,
         "minimumSkippingJunctionLanes": 21,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.1555119999684393
+        "analysisMs": 1.191837014630437
       },
       {
         "geneId": "LPP",
@@ -1584,7 +1584,7 @@
         "maxOverlappingSkippingJunctions": 20,
         "minimumSkippingJunctionLanes": 20,
         "maximumExonsInTranscript": 14,
-        "analysisMs": 1.6819350130390376
+        "analysisMs": 1.6841930046211928
       },
       {
         "geneId": "DAG1",
@@ -1598,7 +1598,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 0.7048650004435331
+        "analysisMs": 0.6991680129431188
       },
       {
         "geneId": "GSE1",
@@ -1612,7 +1612,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 1.095922983950004
+        "analysisMs": 1.0882189963012934
       },
       {
         "geneId": "LINC01517",
@@ -1626,7 +1626,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 0.4914139863103628
+        "analysisMs": 0.5049890023656189
       },
       {
         "geneId": "PAK1",
@@ -1640,7 +1640,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 2.08093598484993
+        "analysisMs": 2.07564901211299
       },
       {
         "geneId": "TRMT11",
@@ -1654,7 +1654,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 22,
-        "analysisMs": 4.768795013660565
+        "analysisMs": 4.793856991454959
       },
       {
         "geneId": "ESRRG",
@@ -1668,7 +1668,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 11,
-        "analysisMs": 1.3220359978731722
+        "analysisMs": 1.3197020161896944
       },
       {
         "geneId": "FAM107B",
@@ -1682,7 +1682,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 7,
-        "analysisMs": 0.38966999272815883
+        "analysisMs": 0.42824502452276647
       },
       {
         "geneId": "LYRM1",
@@ -1696,7 +1696,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 8,
-        "analysisMs": 0.4903739900328219
+        "analysisMs": 0.491354992846027
       },
       {
         "geneId": "QTMAN",
@@ -1710,7 +1710,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 20,
-        "analysisMs": 3.472437005257234
+        "analysisMs": 3.4781470021698624
       },
       {
         "geneId": "STK33",
@@ -1724,7 +1724,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 16,
-        "analysisMs": 2.103462000377476
+        "analysisMs": 2.1063219755887985
       }
     ],
     "minimumSkippingJunctionLanes": [
@@ -1740,7 +1740,7 @@
         "maxOverlappingSkippingJunctions": 30,
         "minimumSkippingJunctionLanes": 30,
         "maximumExonsInTranscript": 26,
-        "analysisMs": 2.406493993476033
+        "analysisMs": 2.4247080145869404
       },
       {
         "geneId": "SNRPN",
@@ -1754,7 +1754,7 @@
         "maxOverlappingSkippingJunctions": 29,
         "minimumSkippingJunctionLanes": 29,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 4.281469009583816
+        "analysisMs": 4.288936004741117
       },
       {
         "geneId": "LPAR1",
@@ -1768,7 +1768,7 @@
         "maxOverlappingSkippingJunctions": 27,
         "minimumSkippingJunctionLanes": 27,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.196964003611356
+        "analysisMs": 1.2383800058159977
       },
       {
         "geneId": "ZEB1",
@@ -1782,7 +1782,7 @@
         "maxOverlappingSkippingJunctions": 24,
         "minimumSkippingJunctionLanes": 24,
         "maximumExonsInTranscript": 15,
-        "analysisMs": 1.3933999871369451
+        "analysisMs": 1.4637010172009468
       },
       {
         "geneId": "KHDC1-AS1",
@@ -1796,7 +1796,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 6,
-        "analysisMs": 0.36352602182887495
+        "analysisMs": 0.3653920139186084
       },
       {
         "geneId": "MBNL1",
@@ -1810,7 +1810,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 13,
-        "analysisMs": 3.2025889959186316
+        "analysisMs": 3.2493970065843314
       },
       {
         "geneId": "PSME3IP1",
@@ -1824,7 +1824,7 @@
         "maxOverlappingSkippingJunctions": 23,
         "minimumSkippingJunctionLanes": 23,
         "maximumExonsInTranscript": 10,
-        "analysisMs": 1.0149779845960438
+        "analysisMs": 1.0447970125824213
       },
       {
         "geneId": "ZBTB38",
@@ -1838,7 +1838,7 @@
         "maxOverlappingSkippingJunctions": 22,
         "minimumSkippingJunctionLanes": 22,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.8408140167593956
+        "analysisMs": 1.885865000076592
       },
       {
         "geneId": "ELAVL2",
@@ -1852,7 +1852,7 @@
         "maxOverlappingSkippingJunctions": 21,
         "minimumSkippingJunctionLanes": 21,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 1.1555119999684393
+        "analysisMs": 1.191837014630437
       },
       {
         "geneId": "LPP",
@@ -1866,7 +1866,7 @@
         "maxOverlappingSkippingJunctions": 20,
         "minimumSkippingJunctionLanes": 20,
         "maximumExonsInTranscript": 14,
-        "analysisMs": 1.6819350130390376
+        "analysisMs": 1.6841930046211928
       },
       {
         "geneId": "DAG1",
@@ -1880,7 +1880,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 0.7048650004435331
+        "analysisMs": 0.6991680129431188
       },
       {
         "geneId": "GSE1",
@@ -1894,7 +1894,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 1.095922983950004
+        "analysisMs": 1.0882189963012934
       },
       {
         "geneId": "LINC01517",
@@ -1908,7 +1908,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 9,
-        "analysisMs": 0.4914139863103628
+        "analysisMs": 0.5049890023656189
       },
       {
         "geneId": "PAK1",
@@ -1922,7 +1922,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 17,
-        "analysisMs": 2.08093598484993
+        "analysisMs": 2.07564901211299
       },
       {
         "geneId": "TRMT11",
@@ -1936,7 +1936,7 @@
         "maxOverlappingSkippingJunctions": 19,
         "minimumSkippingJunctionLanes": 19,
         "maximumExonsInTranscript": 22,
-        "analysisMs": 4.768795013660565
+        "analysisMs": 4.793856991454959
       },
       {
         "geneId": "ESRRG",
@@ -1950,7 +1950,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 11,
-        "analysisMs": 1.3220359978731722
+        "analysisMs": 1.3197020161896944
       },
       {
         "geneId": "FAM107B",
@@ -1964,7 +1964,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 7,
-        "analysisMs": 0.38966999272815883
+        "analysisMs": 0.42824502452276647
       },
       {
         "geneId": "LYRM1",
@@ -1978,7 +1978,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 8,
-        "analysisMs": 0.4903739900328219
+        "analysisMs": 0.491354992846027
       },
       {
         "geneId": "QTMAN",
@@ -1992,7 +1992,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 20,
-        "analysisMs": 3.472437005257234
+        "analysisMs": 3.4781470021698624
       },
       {
         "geneId": "STK33",
@@ -2006,7 +2006,7 @@
         "maxOverlappingSkippingJunctions": 18,
         "minimumSkippingJunctionLanes": 18,
         "maximumExonsInTranscript": 16,
-        "analysisMs": 2.103462000377476
+        "analysisMs": 2.1063219755887985
       }
     ],
     "maximumExonsInTranscript": [
@@ -2022,7 +2022,7 @@
         "maxOverlappingSkippingJunctions": 8,
         "minimumSkippingJunctionLanes": 8,
         "maximumExonsInTranscript": 363,
-        "analysisMs": 76.38508101808839
+        "analysisMs": 76.07269001891837
       },
       {
         "geneId": "MUC19",
@@ -2036,7 +2036,7 @@
         "maxOverlappingSkippingJunctions": 0,
         "minimumSkippingJunctionLanes": 0,
         "maximumExonsInTranscript": 186,
-        "analysisMs": 1.3240819971542805
+        "analysisMs": 1.3463590003084391
       },
       {
         "geneId": "NEB",
@@ -2050,7 +2050,7 @@
         "maxOverlappingSkippingJunctions": 16,
         "minimumSkippingJunctionLanes": 16,
         "maximumExonsInTranscript": 183,
-        "analysisMs": 56.86652800068259
+        "analysisMs": 56.86161000630818
       },
       {
         "geneId": "SYNE1",
@@ -2064,7 +2064,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 149,
-        "analysisMs": 45.74390998459421
+        "analysisMs": 46.26994198770262
       },
       {
         "geneId": "SNHG14",
@@ -2078,7 +2078,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 148,
-        "analysisMs": 0.9280189988203347
+        "analysisMs": 0.9260349906980991
       },
       {
         "geneId": "NBPF20",
@@ -2092,7 +2092,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 126,
-        "analysisMs": 1.5635360032320023
+        "analysisMs": 1.5689599968027323
       },
       {
         "geneId": "COL7A1",
@@ -2106,7 +2106,7 @@
         "maxOverlappingSkippingJunctions": 3,
         "minimumSkippingJunctionLanes": 3,
         "maximumExonsInTranscript": 119,
-        "analysisMs": 7.104044983861968
+        "analysisMs": 7.095271022990346
       },
       {
         "geneId": "SYNE2",
@@ -2120,7 +2120,7 @@
         "maxOverlappingSkippingJunctions": 7,
         "minimumSkippingJunctionLanes": 7,
         "maximumExonsInTranscript": 117,
-        "analysisMs": 17.907591012772173
+        "analysisMs": 17.80412398511544
       },
       {
         "geneId": "OBSCN",
@@ -2134,7 +2134,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 116,
-        "analysisMs": 2.1955200063530356
+        "analysisMs": 2.1641049825120717
       },
       {
         "geneId": "MUC16",
@@ -2148,7 +2148,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 114,
-        "analysisMs": 2.14925900218077
+        "analysisMs": 2.1971510141156614
       },
       {
         "geneId": "UBR4",
@@ -2162,7 +2162,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 108,
-        "analysisMs": 25.300283974502236
+        "analysisMs": 25.253219006117433
       },
       {
         "geneId": "HMCN1",
@@ -2176,7 +2176,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 107,
-        "analysisMs": 2.5345199974253774
+        "analysisMs": 2.5629599986132234
       },
       {
         "geneId": "RYR2",
@@ -2190,7 +2190,7 @@
         "maxOverlappingSkippingJunctions": 2,
         "minimumSkippingJunctionLanes": 2,
         "maximumExonsInTranscript": 107,
-        "analysisMs": 8.466986007988453
+        "analysisMs": 8.44656999106519
       },
       {
         "geneId": "RYR1",
@@ -2204,7 +2204,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 106,
-        "analysisMs": 2.7307189884595573
+        "analysisMs": 2.755019988398999
       },
       {
         "geneId": "DST",
@@ -2218,7 +2218,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 104,
-        "analysisMs": 4.836006002733484
+        "analysisMs": 4.923172004055232
       },
       {
         "geneId": "RYR3",
@@ -2232,7 +2232,7 @@
         "maxOverlappingSkippingJunctions": 3,
         "minimumSkippingJunctionLanes": 3,
         "maximumExonsInTranscript": 104,
-        "analysisMs": 9.100993018364534
+        "analysisMs": 9.219719999236986
       },
       {
         "geneId": "SSPOP",
@@ -2246,7 +2246,7 @@
         "maxOverlappingSkippingJunctions": 0,
         "minimumSkippingJunctionLanes": 0,
         "maximumExonsInTranscript": 103,
-        "analysisMs": 0.49022899474948645
+        "analysisMs": 0.4955490003339946
       },
       {
         "geneId": "HSPG2",
@@ -2260,7 +2260,7 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 102,
-        "analysisMs": 4.1228939953725785
+        "analysisMs": 4.084654006874189
       },
       {
         "geneId": "MDN1",
@@ -2274,7 +2274,7 @@
         "maxOverlappingSkippingJunctions": 0,
         "minimumSkippingJunctionLanes": 0,
         "maximumExonsInTranscript": 102,
-        "analysisMs": 0.49469000077806413
+        "analysisMs": 0.49511701217852533
       },
       {
         "geneId": "MACF1",
@@ -2288,7 +2288,524 @@
         "maxOverlappingSkippingJunctions": 1,
         "minimumSkippingJunctionLanes": 1,
         "maximumExonsInTranscript": 101,
-        "analysisMs": 1.0988870053552091
+        "analysisMs": 1.0929180134553462
+      }
+    ]
+  },
+  "spacingSimulation": {
+    "method": "Pure geometry comparison using a 14.8px lane-spacing ceiling. When measured viewport depth cannot fit all lanes at that ceiling, pitch is reduced only enough to keep every lane on screen. A separate 30% lane-count reserve is reported; it fits the complete-reference maximum in a 600 px annotation region. This is not browser-observed layout timing.",
+    "maxLaneSpacingPx": 14.8,
+    "maxGenomeLaneCount": 30,
+    "rows": [
+      {
+        "symbol": "GSN",
+        "lanes": 30,
+        "availableDepthPx": 100,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 5,
+        "previousLanesOutsideViewport": 25,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 3.11,
+        "graphExtentPx": 100.0,
+        "designLanesWith30PercentHeadroom": 39,
+        "depthWith30PercentHeadroomPx": 128.0,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 44,
+        "pathSegments": 132
+      },
+      {
+        "symbol": "GSN",
+        "lanes": 30,
+        "availableDepthPx": 150,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 8,
+        "previousLanesOutsideViewport": 22,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 4.75,
+        "graphExtentPx": 150.0,
+        "designLanesWith30PercentHeadroom": 39,
+        "depthWith30PercentHeadroomPx": 192.8,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 44,
+        "pathSegments": 132
+      },
+      {
+        "symbol": "GSN",
+        "lanes": 30,
+        "availableDepthPx": 250,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 14,
+        "previousLanesOutsideViewport": 16,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 8.03,
+        "graphExtentPx": 250.0,
+        "designLanesWith30PercentHeadroom": 39,
+        "depthWith30PercentHeadroomPx": 322.3,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 44,
+        "pathSegments": 132
+      },
+      {
+        "symbol": "GSN",
+        "lanes": 30,
+        "availableDepthPx": 380,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 22,
+        "previousLanesOutsideViewport": 8,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 12.3,
+        "graphExtentPx": 380.0,
+        "designLanesWith30PercentHeadroom": 39,
+        "depthWith30PercentHeadroomPx": 490.7,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 44,
+        "pathSegments": 132
+      },
+      {
+        "symbol": "GSN",
+        "lanes": 30,
+        "availableDepthPx": 600,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 30,
+        "previousLanesOutsideViewport": 0,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 456.4,
+        "designLanesWith30PercentHeadroom": 39,
+        "depthWith30PercentHeadroomPx": 589.6,
+        "30PercentHeadroomFits": true,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 44,
+        "pathSegments": 132
+      },
+      {
+        "symbol": "KHDC1-AS1",
+        "lanes": 23,
+        "availableDepthPx": 100,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 5,
+        "previousLanesOutsideViewport": 18,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 4.04,
+        "graphExtentPx": 100.0,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 128.3,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 31,
+        "pathSegments": 93
+      },
+      {
+        "symbol": "KHDC1-AS1",
+        "lanes": 23,
+        "availableDepthPx": 150,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 8,
+        "previousLanesOutsideViewport": 15,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 6.17,
+        "graphExtentPx": 150.0,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 193.2,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 31,
+        "pathSegments": 93
+      },
+      {
+        "symbol": "KHDC1-AS1",
+        "lanes": 23,
+        "availableDepthPx": 250,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 14,
+        "previousLanesOutsideViewport": 9,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 10.43,
+        "graphExtentPx": 250.0,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 323.0,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 31,
+        "pathSegments": 93
+      },
+      {
+        "symbol": "KHDC1-AS1",
+        "lanes": 23,
+        "availableDepthPx": 380,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 22,
+        "previousLanesOutsideViewport": 1,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 352.8,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 456.4,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 31,
+        "pathSegments": 93
+      },
+      {
+        "symbol": "KHDC1-AS1",
+        "lanes": 23,
+        "availableDepthPx": 600,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 23,
+        "previousLanesOutsideViewport": 0,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 352.8,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 456.4,
+        "30PercentHeadroomFits": true,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 31,
+        "pathSegments": 93
+      },
+      {
+        "symbol": "LPAR1",
+        "lanes": 27,
+        "availableDepthPx": 100,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 5,
+        "previousLanesOutsideViewport": 22,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 3.45,
+        "graphExtentPx": 100.0,
+        "designLanesWith30PercentHeadroom": 36,
+        "depthWith30PercentHeadroomPx": 131.1,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 39,
+        "pathSegments": 117
+      },
+      {
+        "symbol": "LPAR1",
+        "lanes": 27,
+        "availableDepthPx": 150,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 8,
+        "previousLanesOutsideViewport": 19,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 5.27,
+        "graphExtentPx": 150.0,
+        "designLanesWith30PercentHeadroom": 36,
+        "depthWith30PercentHeadroomPx": 197.5,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 39,
+        "pathSegments": 117
+      },
+      {
+        "symbol": "LPAR1",
+        "lanes": 27,
+        "availableDepthPx": 250,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 14,
+        "previousLanesOutsideViewport": 13,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 8.91,
+        "graphExtentPx": 250.0,
+        "designLanesWith30PercentHeadroom": 36,
+        "depthWith30PercentHeadroomPx": 330.2,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 39,
+        "pathSegments": 117
+      },
+      {
+        "symbol": "LPAR1",
+        "lanes": 27,
+        "availableDepthPx": 380,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 22,
+        "previousLanesOutsideViewport": 5,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 13.64,
+        "graphExtentPx": 380.0,
+        "designLanesWith30PercentHeadroom": 36,
+        "depthWith30PercentHeadroomPx": 502.7,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 39,
+        "pathSegments": 117
+      },
+      {
+        "symbol": "LPAR1",
+        "lanes": 27,
+        "availableDepthPx": 600,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 27,
+        "previousLanesOutsideViewport": 0,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 412.0,
+        "designLanesWith30PercentHeadroom": 36,
+        "depthWith30PercentHeadroomPx": 545.2,
+        "30PercentHeadroomFits": true,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 39,
+        "pathSegments": 117
+      },
+      {
+        "symbol": "MBNL1",
+        "lanes": 23,
+        "availableDepthPx": 100,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 5,
+        "previousLanesOutsideViewport": 18,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 4.04,
+        "graphExtentPx": 100.0,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 128.3,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 42,
+        "pathSegments": 126
+      },
+      {
+        "symbol": "MBNL1",
+        "lanes": 23,
+        "availableDepthPx": 150,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 8,
+        "previousLanesOutsideViewport": 15,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 6.17,
+        "graphExtentPx": 150.0,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 193.2,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 42,
+        "pathSegments": 126
+      },
+      {
+        "symbol": "MBNL1",
+        "lanes": 23,
+        "availableDepthPx": 250,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 14,
+        "previousLanesOutsideViewport": 9,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 10.43,
+        "graphExtentPx": 250.0,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 323.0,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 42,
+        "pathSegments": 126
+      },
+      {
+        "symbol": "MBNL1",
+        "lanes": 23,
+        "availableDepthPx": 380,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 22,
+        "previousLanesOutsideViewport": 1,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 352.8,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 456.4,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 42,
+        "pathSegments": 126
+      },
+      {
+        "symbol": "MBNL1",
+        "lanes": 23,
+        "availableDepthPx": 600,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 23,
+        "previousLanesOutsideViewport": 0,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 352.8,
+        "designLanesWith30PercentHeadroom": 30,
+        "depthWith30PercentHeadroomPx": 456.4,
+        "30PercentHeadroomFits": true,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 42,
+        "pathSegments": 126
+      },
+      {
+        "symbol": "SNRPN",
+        "lanes": 29,
+        "availableDepthPx": 100,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 5,
+        "previousLanesOutsideViewport": 24,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 3.22,
+        "graphExtentPx": 100.0,
+        "designLanesWith30PercentHeadroom": 38,
+        "depthWith30PercentHeadroomPx": 129.0,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 70,
+        "pathSegments": 210
+      },
+      {
+        "symbol": "SNRPN",
+        "lanes": 29,
+        "availableDepthPx": 150,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 8,
+        "previousLanesOutsideViewport": 21,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 4.92,
+        "graphExtentPx": 150.0,
+        "designLanesWith30PercentHeadroom": 38,
+        "depthWith30PercentHeadroomPx": 194.2,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 70,
+        "pathSegments": 210
+      },
+      {
+        "symbol": "SNRPN",
+        "lanes": 29,
+        "availableDepthPx": 250,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 14,
+        "previousLanesOutsideViewport": 15,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 8.31,
+        "graphExtentPx": 250.0,
+        "designLanesWith30PercentHeadroom": 38,
+        "depthWith30PercentHeadroomPx": 324.7,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 70,
+        "pathSegments": 210
+      },
+      {
+        "symbol": "SNRPN",
+        "lanes": 29,
+        "availableDepthPx": 380,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 22,
+        "previousLanesOutsideViewport": 7,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 12.71,
+        "graphExtentPx": 380.0,
+        "designLanesWith30PercentHeadroom": 38,
+        "depthWith30PercentHeadroomPx": 494.4,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 70,
+        "pathSegments": 210
+      },
+      {
+        "symbol": "SNRPN",
+        "lanes": 29,
+        "availableDepthPx": 600,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 29,
+        "previousLanesOutsideViewport": 0,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 441.6,
+        "designLanesWith30PercentHeadroom": 38,
+        "depthWith30PercentHeadroomPx": 574.8,
+        "30PercentHeadroomFits": true,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 70,
+        "pathSegments": 210
+      },
+      {
+        "symbol": "ZEB1",
+        "lanes": 24,
+        "availableDepthPx": 100,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 5,
+        "previousLanesOutsideViewport": 19,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 3.88,
+        "graphExtentPx": 100.0,
+        "designLanesWith30PercentHeadroom": 32,
+        "depthWith30PercentHeadroomPx": 131.0,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 35,
+        "pathSegments": 105
+      },
+      {
+        "symbol": "ZEB1",
+        "lanes": 24,
+        "availableDepthPx": 150,
+        "previousPitchPx": 14,
+        "previousSimultaneouslyVisibleLanes": 8,
+        "previousLanesOutsideViewport": 16,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 5.92,
+        "graphExtentPx": 150.0,
+        "designLanesWith30PercentHeadroom": 32,
+        "depthWith30PercentHeadroomPx": 197.3,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 35,
+        "pathSegments": 105
+      },
+      {
+        "symbol": "ZEB1",
+        "lanes": 24,
+        "availableDepthPx": 250,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 14,
+        "previousLanesOutsideViewport": 10,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 10.0,
+        "graphExtentPx": 250.0,
+        "designLanesWith30PercentHeadroom": 32,
+        "depthWith30PercentHeadroomPx": 330.0,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 35,
+        "pathSegments": 105
+      },
+      {
+        "symbol": "ZEB1",
+        "lanes": 24,
+        "availableDepthPx": 380,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 22,
+        "previousLanesOutsideViewport": 2,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 367.6,
+        "designLanesWith30PercentHeadroom": 32,
+        "depthWith30PercentHeadroomPx": 486.0,
+        "30PercentHeadroomFits": false,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 35,
+        "pathSegments": 105
+      },
+      {
+        "symbol": "ZEB1",
+        "lanes": 24,
+        "availableDepthPx": 600,
+        "previousPitchPx": 16,
+        "previousSimultaneouslyVisibleLanes": 24,
+        "previousLanesOutsideViewport": 0,
+        "maxLaneSpacingPx": 14.8,
+        "effectivePitchPx": 14.8,
+        "graphExtentPx": 367.6,
+        "designLanesWith30PercentHeadroom": 32,
+        "depthWith30PercentHeadroomPx": 486.0,
+        "30PercentHeadroomFits": true,
+        "allIndividualLanesFit": true,
+        "individualTrapezoids": 35,
+        "pathSegments": 105
       }
     ]
   },
@@ -2305,7 +2822,7 @@
       "maxOverlappingSkippingJunctions": 3,
       "minimumSkippingJunctionLanes": 3,
       "maximumExonsInTranscript": 79,
-      "analysisMs": 6.985582003835589
+      "analysisMs": 7.550739013822749
     },
     {
       "geneId": "MBNL1",
@@ -2319,7 +2836,7 @@
       "maxOverlappingSkippingJunctions": 23,
       "minimumSkippingJunctionLanes": 23,
       "maximumExonsInTranscript": 13,
-      "analysisMs": 3.2025889959186316
+      "analysisMs": 3.2493970065843314
     },
     {
       "geneId": "NEB",
@@ -2333,7 +2850,7 @@
       "maxOverlappingSkippingJunctions": 16,
       "minimumSkippingJunctionLanes": 16,
       "maximumExonsInTranscript": 183,
-      "analysisMs": 56.86652800068259
+      "analysisMs": 56.86161000630818
     },
     {
       "geneId": "PARP8",
@@ -2347,7 +2864,7 @@
       "maxOverlappingSkippingJunctions": 2,
       "minimumSkippingJunctionLanes": 2,
       "maximumExonsInTranscript": 28,
-      "analysisMs": 0.9304190170951188
+      "analysisMs": 0.9186489915009588
     },
     {
       "geneId": "SYNE1",
@@ -2361,7 +2878,7 @@
       "maxOverlappingSkippingJunctions": 1,
       "minimumSkippingJunctionLanes": 1,
       "maximumExonsInTranscript": 149,
-      "analysisMs": 45.74390998459421
+      "analysisMs": 46.26994198770262
     },
     {
       "geneId": "TTN",
@@ -2375,7 +2892,7 @@
       "maxOverlappingSkippingJunctions": 8,
       "minimumSkippingJunctionLanes": 8,
       "maximumExonsInTranscript": 363,
-      "analysisMs": 76.38508101808839
+      "analysisMs": 76.07269001891837
     }
   ]
 }

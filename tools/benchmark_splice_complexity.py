@@ -4,6 +4,7 @@ from __future__ import annotations
 import gzip
 import heapq
 import json
+import math
 import statistics
 import time
 from collections import Counter, defaultdict
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data/t2t-chm13v2"
 OUT = ROOT / "artifacts/splice-complexity-benchmark.json"
 CANDIDATES = ["TTN", "DMD", "NEB", "SYNE1", "MBNL1", "PARP8"]
+MAX_LANE_SPACING_PX = 14.8
 
 
 def stream_array(path: Path):
@@ -170,6 +172,18 @@ def main():
         if row["minimumSkippingJunctionLanes"] != row["maxOverlappingSkippingJunctions"]:
             raise RuntimeError(f"interval partition is not optimal for {row['symbol']} ({row['geneId']}): {row}")
     rankings = {key: sorted(all_metrics, key=lambda row: (-row[key], row["symbol"], row["geneId"]))[:20] for key in metric_keys}
+    pitch_benchmarks = []
+    pitch_symbols = {"LPAR1", "MBNL1"} | {row["symbol"] for row in rankings["minimumSkippingJunctionLanes"][:5]}
+    for row in sorted((item for item in all_metrics if item["symbol"] in pitch_symbols), key=lambda item: item["symbol"]):
+        lanes = row["minimumSkippingJunctionLanes"]
+        for depth in (100, 150, 250, 380, 600):
+            prior_pitch = 16 if depth > 190 else 14 if depth > 90 else 12
+            prior_visible = min(lanes, max(0, int(max(0, depth - 26) // prior_pitch)))
+            current_pitch = max(.2, min(MAX_LANE_SPACING_PX, max(0, depth - 5) / (max(1, lanes) + .5)))
+            current_extent = 5 + (lanes + .5) * current_pitch
+            reserve_lanes = math.ceil(lanes * 1.3)
+            reserve_depth = 5 + (reserve_lanes + .5) * current_pitch
+            pitch_benchmarks.append({"symbol": row["symbol"], "lanes": lanes, "availableDepthPx": depth, "previousPitchPx": prior_pitch, "previousSimultaneouslyVisibleLanes": prior_visible, "previousLanesOutsideViewport": max(0, lanes - prior_visible), "maxLaneSpacingPx": MAX_LANE_SPACING_PX, "effectivePitchPx": round(current_pitch, 2), "graphExtentPx": round(current_extent, 1), "designLanesWith30PercentHeadroom": reserve_lanes, "depthWith30PercentHeadroomPx": round(reserve_depth, 1), "30PercentHeadroomFits": reserve_depth <= depth + .1, "allIndividualLanesFit": current_extent <= depth + .1, "individualTrapezoids": row["alternativeSkippingJunctions"], "pathSegments": row["alternativeSkippingJunctions"] * 3})
     candidates = []
     wanted = set(CANDIDATES)
     for row in all_metrics:
@@ -189,6 +203,7 @@ def main():
             "minimumSkippingJunctionLanes": "optimal interval partition count for alternative skipping junction genomic spans; ordinary adjacent-exon junctions are not lanes",
         },
         "top20ByMetric": rankings,
+        "spacingSimulation": {"method": f"Pure geometry comparison using a {MAX_LANE_SPACING_PX}px lane-spacing ceiling. When measured viewport depth cannot fit all lanes at that ceiling, pitch is reduced only enough to keep every lane on screen. A separate 30% lane-count reserve is reported; it fits the complete-reference maximum in a 600 px annotation region. This is not browser-observed layout timing.", "maxLaneSpacingPx": MAX_LANE_SPACING_PX, "maxGenomeLaneCount": max(row["minimumSkippingJunctionLanes"] for row in all_metrics), "rows": pitch_benchmarks},
         "stressCandidates": sorted(candidates, key=lambda row: row["symbol"]),
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -203,6 +218,9 @@ def main():
     markdown.extend(["## Additional stress candidates", "", "| Symbol | Chromosome | Transcripts | Architectures | Unique exons | Junctions | Skip events | Minimum lanes | Max exons/transcript |", "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
     for row in payload["stressCandidates"]:
         markdown.append(f"| {row['symbol']} | {row['chromosome']} | {row['transcriptCount']} | {row['architectureCount']} | {row['uniqueExonIntervals']} | {row['uniqueSpliceJunctions']} | {row['alternativeSkippingJunctions']} | {row['minimumSkippingJunctionLanes']} | {row['maximumExonsInTranscript']} |")
+    markdown.extend(["", "## Splice spacing simulation", "", payload["spacingSimulation"]["method"], "", "The complete-reference maximum sizes the roomier spacing ceiling. Individual trapezoids remain separate and lane assignments are unchanged. Short viewports may use less than the ceiling so no connection is clipped. The 30% reserve column reports whether space remains for 30% more lanes.", "", "| Gene | Lanes | Available depth | Previous pitch | Previous visible / offscreen | Ceiling | Effective pitch | Graph extent | +30% lane depth | Reserve fits | All current lanes fit | Trapezoids / path segments |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---:|"])
+    for row in payload["spacingSimulation"]["rows"]:
+        markdown.append(f"| {row['symbol']} | {row['lanes']} | {row['availableDepthPx']} px | {row['previousPitchPx']} px | {row['previousSimultaneouslyVisibleLanes']} / {row['previousLanesOutsideViewport']} | {row['maxLaneSpacingPx']} px | {row['effectivePitchPx']} px | {row['graphExtentPx']} px | {row['depthWith30PercentHeadroomPx']} px | {'yes' if row['30PercentHeadroomFits'] else 'no'} | {'yes' if row['allIndividualLanesFit'] else 'no'} | {row['individualTrapezoids']} / {row['pathSegments']} |")
     (ROOT / "artifacts/splice-complexity-benchmark.md").write_text("\n".join(markdown) + "\n")
     print(f"Wrote {OUT}")
     print("Top splice-graph lane counts:")
