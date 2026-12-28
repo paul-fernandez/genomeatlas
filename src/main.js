@@ -131,7 +131,7 @@ const initialOrientation = localStorage.getItem("genome-atlas-orientation") === 
 orientationEl.value = initialOrientation;
 function restoreExperimentalTracks() { try { const value = JSON.parse(localStorage.getItem("genome-atlas-experimental-tracks") || "[]"); return Array.isArray(value) ? value.filter(track => track && track.table && track.assembly).map(track => ({ ...track, id: String(track.id || crypto.randomUUID()), enabled: track.enabled !== false, type: ["interval", "signal", "variant", "heatmap", "interaction"].includes(track.type) ? track.type : "interval", color: /^#[\da-f]{6}$/i.test(track.color) ? track.color : "#e5a34e", height: Math.max(42, Math.min(180, Number(track.height) || 64)) })) : []; } catch { return []; } }
 const savedDrawerHeight = Number(loadAtlasSetting("drawer-height", 0));
-const state = { data: null, genesByChr: new Map(), genesById: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), featureWindowVersion: new Map(), transcriptFeaturesByChr: new Map(), transcriptCatalog: new Map(), transcriptCatalogLoaded: new Set(), transcriptCatalogLoading: new Map(), transcriptRenderCache: new Map(), canonicalTranscriptByGene: new Map(), transcriptScrollByGene: new Map(), expandedTranscriptAccessions: new Map(), pinnedGeneAnnotation: null, architectureWantedTiles: new Set(), spliceGraphStates: [], userSelectedTranscript: false, genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), cdsCoordinateMaps: new Map(), transcriptOrderByGene: new Map(), manifest: null, providers: null, sequenceReader: null, currentSequence: null, sequenceTiles: new Map(), sequenceTileLoading: new Map(), sequenceCacheEpoch: 0, sequenceDirection: 1, lastSequenceCenter: null, lastSequenceChr: null, sequenceSelection: null, sequencePropertiesRequest: 0, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, drawerOpen: false, drawerGene: null, drawerHeight: savedDrawerHeight >= 160 ? savedDrawerHeight : 0, drawerTab: ["overview", "isoforms", "protein", "expression", "regulation", "sequence"].includes(loadAtlasSetting("drawer-tab", "overview")) ? loadAtlasSetting("drawer-tab", "overview") : "overview", snapEnabled: loadAtlasSetting("snap", "true") !== "false", spliceFlank: 6, spliceMode: ["all", "selected", "off"].includes(loadAtlasSetting("splice-mode", "all")) ? loadAtlasSetting("splice-mode", "all") : "all", spliceSpacing: [8, 14, 18].includes(Number(loadAtlasSetting("splice-spacing", "14"))) ? Number(loadAtlasSetting("splice-spacing", "14")) : 14, spliceLabels: loadAtlasSetting("splice-labels", "true") !== "false", featureLabels: loadAtlasSetting("feature-labels", "true") !== "false", showIndividualTranscriptTracks: loadAtlasSetting("individual-transcripts", "false") === "true", intronHitboxDebug: false, focus: null, focusProgress: 1, view: null, zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, orientationAnimating: false, spaceHeld: false, layer: "cytobands", frameMode: "off", viewMode: "map", layout: [], geneLabelHits: [], unifiedFeatureHits: [], geneSpanHits: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredHit: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0, orientationPreference: initialOrientation, geneSets: restoreGeneSets(), activeGeneSet: null, miniDrag: null, spatialRequest: 0, navigationRequest: 0, lastMolecularLayout: null, experimentalTracks: restoreExperimentalTracks(), trackPanelHeight: 270, trackPanelOpen: false, trackData: new Map(), trackRequestKey: "" };
+const state = { data: null, genesByChr: new Map(), genesById: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), featureWindowVersion: new Map(), transcriptFeaturesByChr: new Map(), transcriptCatalog: new Map(), transcriptCatalogLoaded: new Set(), transcriptCatalogLoading: new Map(), transcriptRenderCache: new Map(), canonicalTranscriptByGene: new Map(), transcriptScrollByGene: new Map(), expandedTranscriptAccessions: new Map(), pinnedGeneAnnotation: null, architectureWantedTiles: new Set(), spliceGraphStates: [], userSelectedTranscript: false, genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), cdsCoordinateMaps: new Map(), transcriptOrderByGene: new Map(), manifest: null, providers: null, sequenceReader: null, currentSequence: null, sequenceTiles: new Map(), sequenceTileLoading: new Map(), sequenceCacheEpoch: 0, sequenceDirection: 1, lastSequenceCenter: null, lastSequenceChr: null, sequenceSelection: null, sequencePropertiesRequest: 0, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, drawerOpen: false, drawerGene: null, drawerHeight: savedDrawerHeight >= 160 ? savedDrawerHeight : 0, drawerTab: ["overview", "isoforms", "protein", "expression", "regulation", "sequence"].includes(loadAtlasSetting("drawer-tab", "overview")) ? loadAtlasSetting("drawer-tab", "overview") : "overview", snapEnabled: loadAtlasSetting("snap", "true") !== "false", spliceFlank: 6, spliceMode: ["all", "selected", "off"].includes(loadAtlasSetting("splice-mode", "all")) ? loadAtlasSetting("splice-mode", "all") : "all", spliceSpacing: [8, 14, 18].includes(Number(loadAtlasSetting("splice-spacing", "14"))) ? Number(loadAtlasSetting("splice-spacing", "14")) : 14, spliceLabels: loadAtlasSetting("splice-labels", "true") !== "false", featureLabels: loadAtlasSetting("feature-labels", "true") !== "false", showIndividualTranscriptTracks: loadAtlasSetting("individual-transcripts", "false") === "true", intronHitboxDebug: false, architectureGeometryDebug: new URLSearchParams(location.search).get("debugArchitecture") === "1", focus: null, focusProgress: 1, view: null, zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, orientationAnimating: false, spaceHeld: false, layer: "cytobands", frameMode: "off", viewMode: "map", layout: [], geneLabelHits: [], unifiedFeatureHits: [], geneSpanHits: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredHit: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0, orientationPreference: initialOrientation, geneSets: restoreGeneSets(), activeGeneSet: null, miniDrag: null, spatialRequest: 0, navigationRequest: 0, lastMolecularLayout: null, experimentalTracks: restoreExperimentalTracks(), trackPanelHeight: 270, trackPanelOpen: false, trackData: new Map(), trackRequestKey: "" };
 if (spliceModeEl) spliceModeEl.value = state.spliceMode;
 if (spliceSpacingEl) spliceSpacingEl.value = String(state.spliceSpacing);
 if (spliceLabelsEl) spliceLabelsEl.checked = state.spliceLabels;
@@ -146,12 +146,13 @@ window.genomeAtlas = Object.freeze({
     getState() {
     const bounds = state.view?.visibleBounds(), angle = state.view?.angle ?? Math.PI / 2;
     const coverage = state.currentSequence?.loaded || new Uint8Array();
-    return Object.freeze({ assembly: state.data?.assembly || null, assemblyName: "T2T-CHM13v2.0", coordinateSystem: state.data?.coordinateSystem || "0-based half-open", chromosome: state.focus?.name || null, chromosomeLength: state.focus?.length || null, visibleInterval: bounds && state.focus ? { chromosome: state.focus.name, start: Math.max(0, Math.floor(bounds.minX)), end: Math.min(state.focus.length, Math.ceil(bounds.maxX)) } : null, pixelsPerBase: state.view?.scale || null, zoomLevel: state.view?.zoomLevel || 1, cameraCenterX: state.view?.centerX ?? null, cameraCenterY: state.view?.centerY ?? null, renderMs: state.lastMapDrawMs || 0, renderPhases: state.lastDrawPhases || null, sequenceTiles: state.sequenceTiles.size, pendingSequenceTiles: state.sequenceTileLoading.size, sequenceCoverage: coverage.length ? coverage.reduce((sum, value) => sum + value, 0) / coverage.length : 0, karyotypeIdeogramHeight: state.layout.length ? Math.max(...state.layout.map(item => item.h)) : 0, palette: paletteName, dnaPalette: paletteName, aminoPalette: aminoPaletteName, selectedGene: state.selected ? { symbol: state.selected[4], id: state.selected[5], chromosome: state.selected[0], start: state.selected[1], end: state.selected[2] } : null, selectedTranscript: state.selectedTranscript, drawerOpen: state.drawerOpen, drawerGene: state.drawerGene?.[4] || null, drawerTab: state.drawerTab, drawerHeight: state.drawerHeight, defaultTranscript: state.selected ? state.canonicalTranscriptByGene.get(`${state.selected[0]}:${state.selected[5]}`) || null : null, transcriptRows: [...(state.renderedTranscriptOrder || [])], transcriptLanes: state.lastMolecularLayout?.lanes || [], transcriptScroll: state.lastMolecularLayout?.scroll ?? 0, molecularBaselineY: state.lastMolecularLayout?.baselineY ?? null, selectionBandHeight: state.lastSequenceSelectionBandHeight ?? null, unifiedHitCount: state.unifiedFeatureHits?.length || 0, selectedFeature: state.selectedFeature ? { kind: state.selectedFeature[0], start: state.selectedFeature[1], end: state.selectedFeature[2], hasJunction: Boolean(state.selectedFeature.spliceJunction), transcript: state.selectedFeature[4] } : null, hoveredFeature: state.hoveredFeature ? { kind: state.hoveredFeature[0], start: state.hoveredFeature[1], end: state.hoveredFeature[2], label: state.hoveredFeature[5] } : null, spliceGraphs: state.spliceGraphStates.map(({ junctionPaths, ...graph }) => ({ ...graph, renderedPaths: junctionPaths?.length || 0 })), architectureCandidates: state.lastArchitectureCandidates || [], architectureRendered: state.lastArchitectureRendered || [], spliceMode: state.spliceMode, spliceSpacing: state.spliceSpacing, frameMode: state.frameMode, selectedInterval: state.sequenceSelection ? { ...state.sequenceSelection } : null, viewpoint: viewpointEl.value, orientation: Math.abs(angle) < .15 ? "horizontal" : Math.abs(angle) > 1.35 ? "vertical" : "diagonal", orientationPreference: state.orientationPreference, layer: state.layer, geneSets: state.geneSets.map(set => ({ id: set.id, name: set.name, color: set.color, visible: set.visible !== false, genes: [...set.genes] })) });
+    return Object.freeze({ assembly: state.data?.assembly || null, assemblyName: "T2T-CHM13v2.0", coordinateSystem: state.data?.coordinateSystem || "0-based half-open", chromosome: state.focus?.name || null, chromosomeLength: state.focus?.length || null, visibleInterval: bounds && state.focus ? { chromosome: state.focus.name, start: Math.max(0, Math.floor(bounds.minX)), end: Math.min(state.focus.length, Math.ceil(bounds.maxX)) } : null, pixelsPerBase: state.view?.scale || null, zoomLevel: state.view?.zoomLevel || 1, cameraCenterX: state.view?.centerX ?? null, cameraCenterY: state.view?.centerY ?? null, renderMs: state.lastMapDrawMs || 0, renderPhases: state.lastDrawPhases || null, sequenceTiles: state.sequenceTiles.size, pendingSequenceTiles: state.sequenceTileLoading.size, sequenceCoverage: coverage.length ? coverage.reduce((sum, value) => sum + value, 0) / coverage.length : 0, karyotypeIdeogramHeight: state.layout.length ? Math.max(...state.layout.map(item => item.h)) : 0, palette: paletteName, dnaPalette: paletteName, aminoPalette: aminoPaletteName, selectedGene: state.selected ? { symbol: state.selected[4], id: state.selected[5], chromosome: state.selected[0], start: state.selected[1], end: state.selected[2] } : null, selectedTranscript: state.selectedTranscript, drawerOpen: state.drawerOpen, drawerGene: state.drawerGene?.[4] || null, drawerTab: state.drawerTab, drawerHeight: state.drawerHeight, defaultTranscript: state.selected ? state.canonicalTranscriptByGene.get(`${state.selected[0]}:${state.selected[5]}`) || null : null, transcriptRows: [...(state.renderedTranscriptOrder || [])], transcriptLanes: state.lastMolecularLayout?.lanes || [], transcriptScroll: state.lastMolecularLayout?.scroll ?? 0, molecularBaselineY: state.lastMolecularLayout?.baselineY ?? null, selectionBandHeight: state.lastSequenceSelectionBandHeight ?? null, unifiedHitCount: state.unifiedFeatureHits?.length || 0, architectureGeometryDebug: state.architectureGeometryDebug, selectedFeature: state.selectedFeature ? { kind: state.selectedFeature[0], start: state.selectedFeature[1], end: state.selectedFeature[2], hasJunction: Boolean(state.selectedFeature.spliceJunction), transcript: state.selectedFeature[4] } : null, hoveredFeature: state.hoveredFeature ? { kind: state.hoveredFeature[0], start: state.hoveredFeature[1], end: state.hoveredFeature[2], label: state.hoveredFeature[5] } : null, spliceGraphs: state.spliceGraphStates.map(({ junctionPaths, ...graph }) => ({ ...graph, renderedPaths: junctionPaths?.length || 0 })), architectureCandidates: state.lastArchitectureCandidates || [], architectureRendered: state.lastArchitectureRendered || [], spliceMode: state.spliceMode, spliceSpacing: state.spliceSpacing, frameMode: state.frameMode, selectedInterval: state.sequenceSelection ? { ...state.sequenceSelection } : null, viewpoint: viewpointEl.value, orientation: Math.abs(angle) < .15 ? "horizontal" : Math.abs(angle) > 1.35 ? "vertical" : "diagonal", orientationPreference: state.orientationPreference, layer: state.layer, geneSets: state.geneSets.map(set => ({ id: set.id, name: set.name, color: set.color, visible: set.visible !== false, genes: [...set.genes] })) });
   },
   getExperimentalTrackState() { return Object.freeze({ open: state.trackPanelOpen, height: state.trackPanelHeight, tracks: state.experimentalTracks.map(track => ({ ...track, recordCount: state.trackData.get(track.id)?.records?.length ?? null, error: state.trackData.get(track.id)?.error || "" })) }); },
   getSpliceGraphState() { return Object.freeze(state.spliceGraphStates.map(graph => Object.freeze({ ...graph }))); },
   getUnifiedFeatureHits() { return Object.freeze((state.unifiedFeatureHits || []).map(hit => Object.freeze({ left: hit.left, right: hit.right, top: hit.top, bottom: hit.bottom, segment: hit.segment ? hit.segment.map(point => ({ x: point.x, y: point.y })) : null, path: hit.path ? hit.path.map(point => ({ x: point.x, y: point.y })) : null, tolerance: hit.tolerance || null, halfHeight: hit.halfHeight || null, retained: Boolean(hit.retained), feature: Object.freeze([...hit.feature]) }))); },
   setIntronHitboxDebug(enabled = true) { state.intronHitboxDebug = Boolean(enabled); scheduleDraw(); return state.intronHitboxDebug; },
+  setArchitectureGeometryDebug(enabled = true) { state.architectureGeometryDebug = Boolean(enabled); scheduleDraw(); return state.architectureGeometryDebug; },
   getGeneSpanHits() { return Object.freeze((state.geneSpanHits || []).map(hit => Object.freeze({ a: { ...hit.a }, b: { ...hit.b }, gene: hit.gene[4], start: hit.gene[1], end: hit.gene[2], tolerance: hit.tolerance || 0 }))); },
   setGeneLabelHitboxDebug(enabled = true) { state.geneLabelHitboxDebug = Boolean(enabled); scheduleDraw(); },
   getGeneLabelHits() { return Object.freeze((state.geneLabelHits || []).map(hit => Object.freeze({ gene: hit.gene[4], id: hit.gene[5], side: hit.textSide, column: hit.column, left: hit.left, right: hit.right, top: hit.top, bottom: hit.bottom }))); },
@@ -462,6 +463,10 @@ function drawOverview(alpha = 1) {
   ctx.restore();
 }
 function worldPoint(bp, offset = 0) { const key = offset ? `${bp}\0${offset}` : bp; let point = screenPointCache.get(key); if (!point) { point = state.view.worldToScreen({ x: bp, y: offset }); screenPointCache.set(key, point); } return point; }
+function perpendicularPoint(point, normal, strandSide, distancePx) {
+  const offset = strandSide * distancePx;
+  return { x: point.x + normal.x * offset, y: point.y + normal.y * offset };
+}
 function genomicCoordinateAtScreen(screen) {
   if (!state.view) return NaN;
   const view = state.view, dx = screen.x - view.width / 2, dy = screen.y - view.height / 2;
@@ -601,34 +606,36 @@ function drawDetail(alpha = 1) {
   for (let i = 0; i < visible.length; i++) {
     const g = visible[i], mid = (g[1] + g[2]) / 2, p = worldPoint(mid), p0 = worldPoint(g[1]), p1 = worldPoint(g[2]), direction = g[3] === "+" ? 1 : -1;
     // Keep gene annotations on their actual transcriptional strand side.
-    const side = geneSide(g[3]), lane = side * geneLane;
+    const side = geneSide(g[3]), featureNormal = { x: nx, y: ny }, genePoint = bp => perpendicularPoint(worldPoint(bp), featureNormal, side, geneLane);
+    const gp0 = genePoint(g[1]), gp1 = genePoint(g[2]), gm = genePoint(mid);
     const highlighted = state.selected?.[5] === g[5], setColor = geneSetColor(g);
     const category = classifyGeneBiotype(g[6]);
     const setColors = geneSetColorsFor(g);
     ctx.strokeStyle = highlighted ? "#f2cf78" : setColor || geneColor(g); ctx.lineWidth = highlighted ? 3 : setColor ? 3 : range < 1_000_000 ? 2.6 : range < 10_000_000 ? 2 : 1.3;
     if (highlighted) {
-      const a0 = { x: p0.x + nx * (lane - 7), y: p0.y + ny * (lane - 7) }, a1 = { x: p1.x + nx * (lane - 7), y: p1.y + ny * (lane - 7) }, b1 = { x: p1.x + nx * (lane + 7), y: p1.y + ny * (lane + 7) }, b0 = { x: p0.x + nx * (lane + 7), y: p0.y + ny * (lane + 7) };
+      const a0 = perpendicularPoint(p0, featureNormal, side, geneLane - 7), a1 = perpendicularPoint(p1, featureNormal, side, geneLane - 7), b1 = perpendicularPoint(p1, featureNormal, side, geneLane + 7), b0 = perpendicularPoint(p0, featureNormal, side, geneLane + 7);
       ctx.fillStyle = "#f2cf7825"; ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y); ctx.lineTo(b0.x, b0.y); ctx.closePath(); ctx.fill();
     }
     ctx.setLineDash(category === "pseudogene" ? [3, 2] : []);
-    ctx.beginPath(); ctx.moveTo(p0.x + nx * lane, p0.y + ny * lane); ctx.lineTo(p1.x + nx * lane, p1.y + ny * lane); ctx.stroke();
-    state.geneSpanHits.push({ a: { x: p0.x + nx * lane, y: p0.y + ny * lane }, b: { x: p1.x + nx * lane, y: p1.y + ny * lane }, gene: g, tolerance: 16 });
+    ctx.beginPath(); ctx.moveTo(gp0.x, gp0.y); ctx.lineTo(gp1.x, gp1.y); ctx.stroke();
+    state.geneSpanHits.push({ a: gp0, b: gp1, gene: g, tolerance: 16 });
     ctx.setLineDash([]);
     if (!highlighted && setColors.length > 1) {
       const offsets = setColors.slice(0, 4).map((color, index) => ({ color, offset: (index - (Math.min(4, setColors.length) - 1) / 2) * 3 }));
-      for (const stripe of offsets) { ctx.strokeStyle = stripe.color; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(p0.x + nx * (lane + stripe.offset), p0.y + ny * (lane + stripe.offset)); ctx.lineTo(p1.x + nx * (lane + stripe.offset), p1.y + ny * (lane + stripe.offset)); ctx.stroke(); }
+      for (const stripe of offsets) { const start = perpendicularPoint(p0, featureNormal, side, geneLane + stripe.offset), end = perpendicularPoint(p1, featureNormal, side, geneLane + stripe.offset); ctx.strokeStyle = stripe.color; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(end.x, end.y); ctx.stroke(); }
     }
     if (range < 5_000_000 && category !== "protein-coding") {
-      ctx.save(); ctx.translate(p.x + nx * lane, p.y + ny * lane); ctx.fillStyle = ctx.strokeStyle; ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.2;
+      ctx.save(); ctx.translate(gm.x, gm.y); ctx.fillStyle = ctx.strokeStyle; ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.2;
       if (category === "long noncoding RNA") { ctx.rotate(Math.PI / 4); ctx.fillRect(-3, -3, 6, 6); }
       else if (["microRNA", "tRNA", "rRNA", "snRNA", "snoRNA", "other noncoding RNA"].includes(category)) { ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill(); }
       else { ctx.strokeRect(-3, -3, 6, 6); }
       ctx.restore();
     }
     const arrow = direction > 0 ? p1 : p0, ux = vx / len, uy = vy / len; ctx.fillStyle = ctx.strokeStyle; ctx.beginPath();
-    ctx.moveTo(arrow.x + nx * lane, arrow.y + ny * lane);
-    ctx.lineTo(arrow.x - direction * ux * 8 + nx * (lane + 4), arrow.y - direction * uy * 8 + ny * (lane + 4));
-    ctx.lineTo(arrow.x - direction * ux * 8 + nx * (lane - 4), arrow.y - direction * uy * 8 + ny * (lane - 4)); ctx.closePath(); ctx.fill();
+    const arrowPoint = genePoint(direction > 0 ? g[2] : g[1]), arrowOuter = perpendicularPoint(arrow, featureNormal, side, geneLane + 4), arrowInner = perpendicularPoint(arrow, featureNormal, side, geneLane - 4);
+    ctx.moveTo(arrowPoint.x, arrowPoint.y);
+    ctx.lineTo(arrowPoint.x - direction * ux * 8 + (arrowOuter.x - arrow.x), arrowPoint.y - direction * uy * 8 + (arrowOuter.y - arrow.y));
+    ctx.lineTo(arrowPoint.x - direction * ux * 8 + (arrowInner.x - arrow.x), arrowPoint.y - direction * uy * 8 + (arrowInner.y - arrow.y)); ctx.closePath(); ctx.fill();
     const labelSide = side;
     const axisCoord = (p.x - a.x) * vx / len + (p.y - a.y) * vy / len;
     const labelGap = range > 100_000_000 ? 28 : range > 10_000_000 ? 22 : range > 1_000_000 ? 18 : 14;
@@ -660,7 +667,7 @@ function drawDetail(alpha = 1) {
         if (labelUncovered(alternateX, alternateY, alternateAlign)) { textSide = -textSide; labelX = alternateX; labelY = alternateY; candidateAlign = alternateAlign; }
       }
       const displayedAlign = candidateAlign;
-      ctx.strokeStyle = isHighlighted ? "#f2cf7888" : "#9aa8b377"; ctx.lineWidth = isHighlighted ? 1.2 : .7; ctx.beginPath(); ctx.moveTo(p.x + nx * lane, p.y + ny * lane); ctx.lineTo(labelX, labelY); ctx.stroke();
+      ctx.strokeStyle = isHighlighted ? "#f2cf7888" : "#9aa8b377"; ctx.lineWidth = isHighlighted ? 1.2 : .7; ctx.beginPath(); ctx.moveTo(gm.x, gm.y); ctx.lineTo(labelX, labelY); ctx.stroke();
       ctx.fillStyle = isHighlighted ? "#ffe19a" : setColor || (themeName === "light" ? "#263740" : "#e1e9ed"); ctx.textAlign = displayedAlign; ctx.textBaseline = "middle";
       ctx.fillText(g[4], labelX, labelY);
       // Canvas drawing and pointer coordinates both use CSS pixels.
@@ -674,16 +681,16 @@ function drawDetail(alpha = 1) {
       const inkLeft = labelX - metrics.actualBoundingBoxLeft, inkRight = labelX + metrics.actualBoundingBoxRight;
       const inkTop = labelY - metrics.actualBoundingBoxAscent, inkBottom = labelY + metrics.actualBoundingBoxDescent;
       state.geneLabelHits.push({
-        gene: g, column, textSide, inkLeft, inkRight, inkTop, inkBottom,
+        gene: g, column, textSide, labelOffsetPx: Math.hypot(labelX - p.x, labelY - p.y), inkLeft, inkRight, inkTop, inkBottom,
         left: inkLeft - 1, right: inkRight + 1, top: inkTop - 1, bottom: inkBottom + 1,
-        lineStart: { x: p.x + nx * lane, y: p.y + ny * lane }, lineEnd: { x: labelX, y: labelY }
+        lineStart: gm, lineEnd: { x: labelX, y: labelY }
       });
     }
     if (range < 10_000_000) {
-      const tss = worldPoint(direction > 0 ? g[1] : g[2]); ctx.fillStyle = "#f2c779"; ctx.beginPath();
-      ctx.moveTo(tss.x + nx * (lane - 4), tss.y + ny * (lane - 4));
-      ctx.lineTo(tss.x + nx * (lane + 4), tss.y + ny * (lane + 4));
-      ctx.lineTo(tss.x + nx * lane + direction * vx / len * 7, tss.y + ny * lane + direction * vy / len * 7); ctx.closePath(); ctx.fill();
+      const tss = worldPoint(direction > 0 ? g[1] : g[2]), tssBase = genePoint(direction > 0 ? g[1] : g[2]);
+      const tssOuter = perpendicularPoint(tss, featureNormal, side, geneLane + 4), tssInner = perpendicularPoint(tss, featureNormal, side, geneLane - 4);
+      ctx.fillStyle = "#f2c779"; ctx.beginPath(); ctx.moveTo(tssInner.x, tssInner.y); ctx.lineTo(tssOuter.x, tssOuter.y);
+      ctx.lineTo(tssBase.x + direction * ux * 7, tssBase.y + direction * uy * 7); ctx.closePath(); ctx.fill();
     }
   }
   if (state.geneLabelHitboxDebug) {
@@ -975,7 +982,7 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap
   // Reserve a separate gene-span interaction lane before the exon/intron stack.
   const availableDepth = Math.max(0, edgeDistance), baseOffset = Math.max(chromosomeLane + 18, rowGap * 1.85), slotDepth = Math.max(0, (availableDepth - baseOffset) / Math.max(1, stackCount));
   const offset = side * (baseOffset + stackLane * slotDepth);
-  const base = point => ({ x: point.x + normal.x * offset, y: point.y + normal.y * offset });
+  const base = point => perpendicularPoint(point, normal, side, baseOffset + stackLane * slotDepth);
   const vector = { x: normal.x * side, y: normal.y * side }, junctions = model.junctions || [];
   const { blocks, gaps, retained } = displayedGeneIntervals(model);
   const same = (kind, interval) => state.hoveredFeature?.[0] === kind && state.hoveredFeature[3] === gene[5] && state.hoveredFeature[1] === interval.start && state.hoveredFeature[2] === interval.end;
@@ -1032,8 +1039,9 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap
   for (const junction of junctions) {
     if (junction.end <= lo || junction.start >= hi) continue;
     const a = base(worldPoint(junction.start)), b = base(worldPoint(junction.end)), dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy), laneIndex = junction.lane;
-    const ux = length ? dx / length : 1, uy = length ? dy / length : 0, height = side * (5 + (laneIndex + 1) * laneSpacing), shoulderRun = Math.min(22, length * .3, Math.max(1.5, Math.abs(height) / Math.tan(68 * Math.PI / 180)));
-    const a1 = { x: a.x + ux * shoulderRun + normal.x * height, y: a.y + uy * shoulderRun + normal.y * height }, b1 = { x: b.x - ux * shoulderRun + normal.x * height, y: b.y - uy * shoulderRun + normal.y * height };
+    const ux = length ? dx / length : 1, uy = length ? dy / length : 0, height = 5 + (laneIndex + 1) * laneSpacing, shoulderRun = Math.min(22, length * .3, Math.max(1.5, height / Math.tan(68 * Math.PI / 180)));
+    const a1 = perpendicularPoint({ x: a.x + ux * shoulderRun, y: a.y + uy * shoulderRun }, normal, side, height);
+    const b1 = perpendicularPoint({ x: b.x - ux * shoulderRun, y: b.y - uy * shoulderRun }, normal, side, height);
     const hovered = (hoveredJunction === junction) || bypassedByHoveredExon?.has(`${junction.start}:${junction.end}`);
     ctx.strokeStyle = hovered ? "#54F1D2" : junction.color; ctx.lineWidth = hovered ? 2.1 : lineWidth; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     if (hovered) { ctx.strokeStyle = "#54F1D2"; ctx.lineWidth = 2.2; for (const boundary of [a, b]) { ctx.beginPath(); ctx.moveTo(boundary.x - normal.x * 7, boundary.y - normal.y * 7); ctx.lineTo(boundary.x + normal.x * 7, boundary.y + normal.y * 7); ctx.stroke(); } }
@@ -1062,6 +1070,19 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap
     const path = [a, a1, b1, b], tolerance = Math.max(1.35, Math.min(6, laneSpacing * .44));
     branchFeature.spliceJunction = junction; state.unifiedFeatureHits.push({ unified: true, junction, path, tolerance, feature: branchFeature });
     graphState.junctionPaths.push({ start: junction.start, end: junction.end, lane: laneIndex, color: junction.color, shoulderPx: +shoulderRun.toFixed(2), path });
+  }
+  if (state.architectureGeometryDebug) {
+    const anchorBp = Math.max(lo, Math.min(hi, (gene[1] + gene[2]) / 2)), anchor = worldPoint(anchorBp), baseline = base(anchor);
+    const labelHit = state.geneLabelHits.find(hit => hit.gene[5] === gene[5]);
+    ctx.save(); ctx.setLineDash([3, 2]); ctx.strokeStyle = "#52e6ff"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(anchor.x, anchor.y); ctx.lineTo(baseline.x, baseline.y); ctx.stroke(); ctx.setLineDash([]);
+    for (const point of [anchor, baseline]) { ctx.beginPath(); ctx.arc(point.x, point.y, 3, 0, Math.PI * 2); ctx.fillStyle = point === anchor ? "#52e6ff" : "#ff5bd6"; ctx.fill(); }
+    const labelDisplacement = labelHit ? `${labelHit.labelOffsetPx.toFixed(0)} px` : "not rendered";
+    const debugText = `${gene[4]} · chr${chr.name}:${Math.round(anchorBp) + 1} · baseline ${baseline.x.toFixed(0)},${baseline.y.toFixed(0)} · D ${Math.abs(offset).toFixed(0)} px · label Δ ${labelDisplacement}`;
+    const textX = clamp(baseline.x + vector.x * 9, 8, canvas.clientWidth - 8), textY = clamp(baseline.y + vector.y * 9, 12, canvas.clientHeight - 10);
+    ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    const textWidth = ctx.measureText(debugText).width; ctx.fillStyle = "#090d12dd"; ctx.fillRect(textX - 3, textY - 8, textWidth + 6, 16);
+    ctx.fillStyle = "#d9f7ff"; ctx.fillText(debugText, textX, textY); ctx.restore();
   }
   graphState.drawMs = +(performance.now() - graphStarted).toFixed(3);
 }
@@ -1099,15 +1120,15 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range) {
     const catalog = state.transcriptCatalog.get(`${chr.name}:${t[3]}`), stableLane = catalog?.byId?.get(id)?.lane ?? transcriptRows.findIndex(([rowId]) => rowId === id);
     const displayLane = stableLane - transcriptStackScroll, visibleLaneCount = Math.ceil(canvas.clientHeight / rowGap / 2);
     if (displayLane < 0 || displayLane >= visibleLaneCount) continue;
-    const y = geneSide(t[7]) * (rowGap * (1 + displayLane));
-    const selected = state.selectedTranscript === id, a = worldPoint(t[1]), b = worldPoint(t[2]); ctx.strokeStyle = selected ? "#f0c779" : bioColors.transcript.intron; ctx.lineWidth = selected ? 2.8 : 1.4;
-    ctx.beginPath(); ctx.moveTo(a.x + nx * y, a.y + ny * y); ctx.lineTo(b.x + nx * y, b.y + ny * y); ctx.stroke();
-    const dir = t[7] === "+" ? 1 : -1, p = worldPoint(dir > 0 ? t[2] : t[1]); ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(p.x + nx * y, p.y + ny * y); ctx.lineTo(p.x - nx * 4 + nx * y, p.y - ny * 4 + ny * y); ctx.lineTo(p.x + nx * 4 + nx * y, p.y + ny * 4 + ny * y); ctx.fill();
+    const trackSide = geneSide(t[7]), trackOffset = rowGap * (1 + displayLane), trackPoint = bp => perpendicularPoint(worldPoint(bp), { x: nx, y: ny }, trackSide, trackOffset);
+    const selected = state.selectedTranscript === id, a = trackPoint(t[1]), b = trackPoint(t[2]); ctx.strokeStyle = selected ? "#f0c779" : bioColors.transcript.intron; ctx.lineWidth = selected ? 2.8 : 1.4;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    const dir = t[7] === "+" ? 1 : -1, p = trackPoint(dir > 0 ? t[2] : t[1]); ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - nx * 4, p.y - ny * 4); ctx.lineTo(p.x + nx * 4, p.y + ny * 4); ctx.fill();
     if (exonZoom) {
       const txVisible = visibleByTranscript.get(id) || [], exons = txVisible.filter(f => f[0] === "e"), cds = txVisible.filter(f => ["c", "s", "z"].includes(f[0])).sort((a, b) => a[1] - b[1]);
       const model = geneExonModel(chr.name, t[3], features);
       for (const exon of exons) {
-        const drawSegment = (start, end, color, width) => { if (end <= start) return; const p0 = worldPoint(start), p1 = worldPoint(end); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(p0.x + nx * y, p0.y + ny * y); ctx.lineTo(p1.x + nx * y, p1.y + ny * y); ctx.stroke(); };
+        const drawSegment = (start, end, color, width) => { if (end <= start) return; const p0 = trackPoint(start), p1 = trackPoint(end); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); };
         const shared = model.exons.get(`${exon[1]}:${exon[2]}`);
         const hovered = state.hoveredFeature?.[0] === "e" && state.hoveredFeature[1] === exon[1] && state.hoveredFeature[2] === exon[2];
         const overlaps = cds.filter(item => item[2] > exon[1] && item[1] < exon[2]);
@@ -1121,18 +1142,18 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range) {
           if (cursor < exon[2]) { const utr = t[7] === "+" ? (cursor < firstCoding ? bioColors.transcript.utr5 : bioColors.transcript.utr3) : (cursor >= lastCoding ? bioColors.transcript.utr5 : bioColors.transcript.utr3); drawSegment(cursor, exon[2], utr, 4); }
         }
         if (hovered || (state.selectedFeature?.[0] === "e" && state.selectedFeature[1] === exon[1] && state.selectedFeature[2] === exon[2])) {
-          const x0 = Math.min(worldPoint(exon[1]).x, worldPoint(exon[2]).x), x1 = Math.max(worldPoint(exon[1]).x, worldPoint(exon[2]).x);
+          const p0 = trackPoint(exon[1]), p1 = trackPoint(exon[2]), x0 = Math.min(p0.x, p1.x), x1 = Math.max(p0.x, p1.x), trackY = (p0.y + p1.y) / 2;
           ctx.strokeStyle = "#50E5C7"; ctx.lineWidth = 1.5; ctx.setLineDash([]); ctx.strokeRect(x0 - 1, trackY - 5, Math.max(2, x1 - x0 + 2), 10);
         }
         if (selected && shared && Math.hypot(worldPoint(exon[2]).x - worldPoint(exon[1]).x, worldPoint(exon[2]).y - worldPoint(exon[1]).y) > 48) {
-          const mid = worldPoint((exon[1] + exon[2]) / 2); ctx.fillStyle = "#dce6e9"; ctx.font = "9px system-ui"; ctx.textAlign = "center"; ctx.fillText(shared.id, mid.x + nx * y, mid.y + ny * y - 7);
+          const mid = trackPoint((exon[1] + exon[2]) / 2); ctx.fillStyle = "#dce6e9"; ctx.font = "9px system-ui"; ctx.textAlign = "center"; ctx.fillText(shared.id, mid.x, mid.y - 7);
         }
-        if (state.selectedFeature?.[0] === "e" && state.selectedFeature[1] === exon[1] && state.selectedFeature[2] === exon[2]) { const p0 = worldPoint(exon[1]), p1 = worldPoint(exon[2]); ctx.strokeStyle = bioColors.transcript.alternative; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(p0.x + nx * y, p0.y + ny * y); ctx.lineTo(p1.x + nx * y, p1.y + ny * y); ctx.stroke(); }
+        if (state.selectedFeature?.[0] === "e" && state.selectedFeature[1] === exon[1] && state.selectedFeature[2] === exon[2]) { const p0 = trackPoint(exon[1]), p1 = trackPoint(exon[2]); ctx.strokeStyle = bioColors.transcript.alternative; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); }
       }
       for (const intron of model.intronsByTranscript.get(id) || []) if (intron.end > lo && intron.start < hi) {
-        const p0 = worldPoint(Math.max(lo, intron.start)), p1 = worldPoint(Math.min(hi, intron.end));
-        if (state.selectedFeature?.[0] === "i" && state.selectedFeature[1] === intron.start && state.selectedFeature[2] === intron.end) { ctx.strokeStyle = bioColors.transcript.alternative; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p0.x + nx * y, p0.y + ny * y); ctx.lineTo(p1.x + nx * y, p1.y + ny * y); ctx.stroke(); }
-        if (Math.hypot(p1.x - p0.x, p1.y - p0.y) > 72) { const mid = worldPoint((intron.start + intron.end) / 2); ctx.fillStyle = "#a9b5bd"; ctx.font = "8px system-ui"; ctx.textAlign = "center"; ctx.fillText(intron.id, mid.x + nx * y, mid.y + ny * y + 9); }
+        const p0 = trackPoint(Math.max(lo, intron.start)), p1 = trackPoint(Math.min(hi, intron.end));
+        if (state.selectedFeature?.[0] === "i" && state.selectedFeature[1] === intron.start && state.selectedFeature[2] === intron.end) { ctx.strokeStyle = bioColors.transcript.alternative; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); }
+        if (Math.hypot(p1.x - p0.x, p1.y - p0.y) > 72) { const mid = trackPoint((intron.start + intron.end) / 2); ctx.fillStyle = "#a9b5bd"; ctx.font = "8px system-ui"; ctx.textAlign = "center"; ctx.fillText(intron.id, mid.x, mid.y + 9); }
       }
     }
   }
