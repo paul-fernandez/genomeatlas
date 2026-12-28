@@ -1181,12 +1181,17 @@ async function drawSequence(chr, lo, hi, range) {
   const step = Math.hypot(b.x - a.x, b.y - a.y);
   const lod = step >= 14 ? "letters" : step >= 1.25 ? "bases" : "composition";
   if (!state.sequenceReader) {
-    stateEl.textContent = "Reference sequence unavailable · T2T 2bit index or sequence file failed to load";
+    stateEl.textContent = state.referenceLoadError || "Reference sequence unavailable · T2T 2bit index or sequence file failed to load";
     return;
   }
   requestSequenceWindow(chr, Math.max(0, start - sequenceTileSize), Math.min(chr.length, end + sequenceTileSize));
   const window = state.currentSequence = sequenceWindow(chr, start, end), seq = window.sequence, loaded = window.loaded;
-  stateEl.textContent = "";
+  let failedTile = "";
+  for (let index = Math.floor(start / sequenceTileSize); index <= Math.floor(Math.max(start, end - 1) / sequenceTileSize); index++) {
+    const error = state.sequenceTileErrors?.get(`${chr.name}:${index}`);
+    if (error) { failedTile = error; break; }
+  }
+  stateEl.textContent = failedTile ? `Reference sequence unavailable · ${failedTile}` : "";
   try {
     const normal = { x: -Math.sin(state.view.angle), y: Math.cos(state.view.angle) };
     const features = state.featuresByChr.get(chr.name) || [], geneId = state.selected?.[0] === chr.name ? state.selected[5] : null;
@@ -2978,10 +2983,34 @@ function rebuildFeatureWindow(chromosome) {
   state.featurePrefix.set(features, features.map(f => (end = Math.max(end, f[2])))); state.featuresByChr.set(chromosome, features); state.transcriptFeaturesByChr.set(chromosome, byTranscript);
 }
 async function loadOptionalAssets() {
+  let manifestResponse;
   try {
-    const response = await fetch("./data/t2t-chm13v2/manifest.json"); if (!response.ok) return;
-    state.manifest = await response.json();
-    if (state.selected) { ensureTranscriptCatalog(state.selected[0]); const chr = state.data?.chromosomes.find(item => item.name === state.selected[0]); if (chr) pinGeneFeatureAnnotations(chr, state.selected); }
+    manifestResponse = await fetch("./data/t2t-chm13v2/manifest.json");
+    if (!manifestResponse.ok) throw new Error(`manifest request returned HTTP ${manifestResponse.status}`);
+    state.manifest = await manifestResponse.json();
+  } catch (error) {
+    console.warn("T2T reference manifest unavailable", error);
+    state.referenceLoadError = `T2T reference manifest unavailable (${error.message})`;
+    draw();
+    return;
+  }
+  if (state.selected) { ensureTranscriptCatalog(state.selected[0]); const chr = state.data?.chromosomes.find(item => item.name === state.selected[0]); if (chr) pinGeneFeatureAnnotations(chr, state.selected); }
+
+  // Sequence setup must not depend on optional GC data. A failed heatmap asset
+  // previously exited this loader before the sequence reader was constructed.
+  try {
+    const indexResponse = await fetch(`./data/t2t-chm13v2/${state.manifest.sequence.index}`);
+    if (!indexResponse.ok) throw new Error(`index request returned HTTP ${indexResponse.status}`);
+    const index = await indexResponse.json();
+    const { TwoBitRangeReader } = await import("./twobit.js");
+    state.sequenceReader = new TwoBitRangeReader(index, `./data/t2t-chm13v2/${state.manifest.sequence.file}`, { fetcher: window.fetch.bind(window) });
+    state.referenceLoadError = "";
+  } catch (error) {
+    console.warn("Reference sequence range index unavailable", error);
+    state.referenceLoadError = `T2T reference sequence index unavailable (${error.message})`;
+  }
+
+  try {
     const rows = await gzipJSON(`./data/t2t-chm13v2/${state.manifest.gcBins.file}`), bins = new Map();
     for (const [chrom, start, end, gcBases, canonicalBases] of rows) {
       const key = chrom.replace(/^chr/, ""); if (!bins.has(key)) bins.set(key, []);
@@ -2989,12 +3018,11 @@ async function loadOptionalAssets() {
     }
     state.gc = bins;
     const option = layerEl.querySelector('[value="gc-content"]'); if (option) { option.disabled = false; option.textContent = "GC content"; }
-    try {
-      const index = await (await fetch(`./data/t2t-chm13v2/${state.manifest.sequence.index}`)).json();
-      const { TwoBitRangeReader } = await import("./twobit.js"); state.sequenceReader = new TwoBitRangeReader(index, `./data/t2t-chm13v2/${state.manifest.sequence.file}`, { fetcher: window.fetch.bind(window) });
-    } catch (error) { console.warn("Reference sequence range index unavailable", error); }
-    if (state.layer === "gc-content") showLegend(); draw();
-  } catch (error) { console.info("GC content and sequence layers not yet available", error); }
+  } catch (error) {
+    console.info("GC content layer unavailable; reference sequence remains usable", error);
+  }
+  if (state.layer === "gc-content") showLegend();
+  draw();
 }
 layerEl.querySelector('[value="gc-content"]').disabled = true;
 try {
