@@ -131,7 +131,7 @@ const initialOrientation = localStorage.getItem("genome-atlas-orientation") === 
 orientationEl.value = initialOrientation;
 function restoreExperimentalTracks() { try { const value = JSON.parse(localStorage.getItem("genome-atlas-experimental-tracks") || "[]"); return Array.isArray(value) ? value.filter(track => track && track.table && track.assembly).map(track => ({ ...track, id: String(track.id || crypto.randomUUID()), enabled: track.enabled !== false, type: ["interval", "signal", "variant", "heatmap", "interaction"].includes(track.type) ? track.type : "interval", color: /^#[\da-f]{6}$/i.test(track.color) ? track.color : "#e5a34e", height: Math.max(42, Math.min(180, Number(track.height) || 64)) })) : []; } catch { return []; } }
 const savedDrawerHeight = Number(loadAtlasSetting("drawer-height", 0));
-const state = { data: null, genesByChr: new Map(), genesById: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), featureWindowVersion: new Map(), transcriptFeaturesByChr: new Map(), transcriptCatalog: new Map(), transcriptCatalogLoaded: new Set(), transcriptCatalogLoading: new Map(), transcriptRenderCache: new Map(), canonicalTranscriptByGene: new Map(), transcriptScrollByGene: new Map(), expandedTranscriptAccessions: new Map(), pinnedGeneAnnotation: null, architectureWantedTiles: new Set(), spliceGraphStates: [], userSelectedTranscript: false, genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), geneArchitectureLanes: new Map(), cdsCoordinateMaps: new Map(), transcriptOrderByGene: new Map(), manifest: null, providers: null, sequenceReader: null, currentSequence: null, sequenceTiles: new Map(), sequenceTileLoading: new Map(), sequenceCacheEpoch: 0, sequenceDirection: 1, lastSequenceCenter: null, lastSequenceChr: null, sequenceSelection: null, sequencePropertiesRequest: 0, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, drawerOpen: false, drawerGene: null, drawerHeight: savedDrawerHeight >= 160 ? savedDrawerHeight : 0, drawerTab: ["overview", "isoforms", "protein", "expression", "regulation", "sequence"].includes(loadAtlasSetting("drawer-tab", "overview")) ? loadAtlasSetting("drawer-tab", "overview") : "overview", snapEnabled: loadAtlasSetting("snap", "true") !== "false", spliceFlank: 6, spliceMode: ["all", "selected", "off"].includes(loadAtlasSetting("splice-mode", "all")) ? loadAtlasSetting("splice-mode", "all") : "all", spliceSpacing: [8, 14, 18].includes(Number(loadAtlasSetting("splice-spacing", "14"))) ? Number(loadAtlasSetting("splice-spacing", "14")) : 14, spliceLabels: loadAtlasSetting("splice-labels", "true") !== "false", featureLabels: loadAtlasSetting("feature-labels", "true") !== "false", showIndividualTranscriptTracks: loadAtlasSetting("individual-transcripts", "false") === "true", intronHitboxDebug: false, focus: null, focusProgress: 1, view: null, zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, orientationAnimating: false, spaceHeld: false, layer: "cytobands", frameMode: "off", viewMode: "map", layout: [], geneLabelHits: [], unifiedFeatureHits: [], geneSpanHits: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredHit: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0, orientationPreference: initialOrientation, geneSets: restoreGeneSets(), activeGeneSet: null, miniDrag: null, spatialRequest: 0, navigationRequest: 0, lastMolecularLayout: null, experimentalTracks: restoreExperimentalTracks(), trackPanelHeight: 270, trackPanelOpen: false, trackData: new Map(), trackRequestKey: "" };
+const state = { data: null, genesByChr: new Map(), genesById: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), featureWindowVersion: new Map(), transcriptFeaturesByChr: new Map(), transcriptCatalog: new Map(), transcriptCatalogLoaded: new Set(), transcriptCatalogLoading: new Map(), transcriptRenderCache: new Map(), canonicalTranscriptByGene: new Map(), transcriptScrollByGene: new Map(), expandedTranscriptAccessions: new Map(), pinnedGeneAnnotation: null, architectureWantedTiles: new Set(), spliceGraphStates: [], userSelectedTranscript: false, genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), cdsCoordinateMaps: new Map(), transcriptOrderByGene: new Map(), manifest: null, providers: null, sequenceReader: null, currentSequence: null, sequenceTiles: new Map(), sequenceTileLoading: new Map(), sequenceCacheEpoch: 0, sequenceDirection: 1, lastSequenceCenter: null, lastSequenceChr: null, sequenceSelection: null, sequencePropertiesRequest: 0, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, drawerOpen: false, drawerGene: null, drawerHeight: savedDrawerHeight >= 160 ? savedDrawerHeight : 0, drawerTab: ["overview", "isoforms", "protein", "expression", "regulation", "sequence"].includes(loadAtlasSetting("drawer-tab", "overview")) ? loadAtlasSetting("drawer-tab", "overview") : "overview", snapEnabled: loadAtlasSetting("snap", "true") !== "false", spliceFlank: 6, spliceMode: ["all", "selected", "off"].includes(loadAtlasSetting("splice-mode", "all")) ? loadAtlasSetting("splice-mode", "all") : "all", spliceSpacing: [8, 14, 18].includes(Number(loadAtlasSetting("splice-spacing", "14"))) ? Number(loadAtlasSetting("splice-spacing", "14")) : 14, spliceLabels: loadAtlasSetting("splice-labels", "true") !== "false", featureLabels: loadAtlasSetting("feature-labels", "true") !== "false", showIndividualTranscriptTracks: loadAtlasSetting("individual-transcripts", "false") === "true", intronHitboxDebug: false, focus: null, focusProgress: 1, view: null, zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, orientationAnimating: false, spaceHeld: false, layer: "cytobands", frameMode: "off", viewMode: "map", layout: [], geneLabelHits: [], unifiedFeatureHits: [], geneSpanHits: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredHit: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0, orientationPreference: initialOrientation, geneSets: restoreGeneSets(), activeGeneSet: null, miniDrag: null, spatialRequest: 0, navigationRequest: 0, lastMolecularLayout: null, experimentalTracks: restoreExperimentalTracks(), trackPanelHeight: 270, trackPanelOpen: false, trackData: new Map(), trackRequestKey: "" };
 if (spliceModeEl) spliceModeEl.value = state.spliceMode;
 if (spliceSpacingEl) spliceSpacingEl.value = String(state.spliceSpacing);
 if (spliceLabelsEl) spliceLabelsEl.checked = state.spliceLabels;
@@ -717,17 +717,22 @@ function visibleGenes(genes, lo, hi) {
   while (a < b) { const m = (a + b) >> 1; if (prefix[m] < lo) a = m + 1; else b = m; }
   const out = []; for (let i = a; i < genes.length && genes[i][1] <= hi; i++) out.push(genes[i]); return out;
 }
-function geneArchitectureLaneMap(chromosome) {
-  const key = String(chromosome), cached = state.geneArchitectureLanes.get(key), genes = state.genesByChr.get(key) || [];
-  if (cached?.source === genes) return cached;
-  const ends = { "+": [], "-": [] }, lanes = new Map(), counts = { "+": 0, "-": 0 };
-  for (const gene of genes) {
-    const side = gene[3] === "+" ? "+" : "-", slots = ends[side];
-    let lane = slots.findIndex(end => end <= gene[1]); if (lane < 0) lane = slots.length;
-    slots[lane] = gene[2]; lanes.set(gene[5], lane); counts[side] = Math.max(counts[side], lane + 1);
+function visibleArchitectureLaneMap(genes, lo, hi) {
+  const lanes = new Map(), counts = { "+": 0, "-": 0 };
+  for (const side of ["+", "-"]) {
+    const active = [];
+    const ordered = genes.filter(gene => gene[3] === side && gene[2] > lo && gene[1] < hi)
+      .slice().sort((a, b) => a[1] - b[1] || a[2] - b[2] || String(a[5]).localeCompare(String(b[5])));
+    for (const gene of ordered) {
+      const start = Math.max(lo, gene[1]), end = Math.min(hi, gene[2]);
+      let lane = active.findIndex(lastEnd => lastEnd <= start);
+      if (lane < 0) lane = active.length;
+      active[lane] = end;
+      lanes.set(gene[5], lane);
+    }
+    counts[side] = active.length;
   }
-  const result = { source: genes, lanes, counts };
-  state.geneArchitectureLanes.set(key, result); return result;
+  return { lanes, counts };
 }
 function visibleFeatures(features, lo, hi) {
   const prefix = state.featurePrefix.get(features) || []; let a = 0, b = features.length;
@@ -962,13 +967,13 @@ function displayedGeneIntervals(model) {
   }
   return model.displayIntervals = { blocks, gaps, retained: [...model.introns.values()].filter(intron => intron.retained) };
 }
-function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap, stackLane = 0, stackCount = 1) {
+function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap, chromosomeLane, stackLane = 0, stackCount = 1) {
   if (!geneAnnotationTilesReady(chr, gene)) return;
   const graphStarted = performance.now(), modelStarted = performance.now(), model = geneExonModel(chr.name, gene[5], features), modelLookupMs = performance.now() - modelStarted, side = geneSide(gene[3]);
   const axisForSpace = worldPoint(Math.max(lo, Math.min(hi, (gene[1] + gene[2]) / 2))), normalSide = { x: normal.x * side, y: normal.y * side };
   const edgeDistance = normalSide.y > .01 ? (canvas.clientHeight - 16 - axisForSpace.y) / normalSide.y : normalSide.y < -.01 ? (16 - axisForSpace.y) / normalSide.y : normalSide.x > .01 ? (canvas.clientWidth - 16 - axisForSpace.x) / normalSide.x : normalSide.x < -.01 ? (16 - axisForSpace.x) / normalSide.x : 0;
   // Reserve a separate gene-span interaction lane before the exon/intron stack.
-  const availableDepth = Math.max(0, edgeDistance), baseOffset = Math.max(82, rowGap * 1.85), slotDepth = Math.max(0, (availableDepth - baseOffset) / Math.max(1, stackCount));
+  const availableDepth = Math.max(0, edgeDistance), baseOffset = Math.max(chromosomeLane + 18, rowGap * 1.85), slotDepth = Math.max(0, (availableDepth - baseOffset) / Math.max(1, stackCount));
   const offset = side * (baseOffset + stackLane * slotDepth);
   const base = point => ({ x: point.x + normal.x * offset, y: point.y + normal.y * offset });
   const vector = { x: normal.x * side, y: normal.y * side }, junctions = model.junctions || [];
@@ -1021,7 +1026,7 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap
   const available = Math.max(0, Math.min(...limits, slotDepth - 22)), count = Math.max(1, model.junctionLaneCount);
   const laneSpacing = Math.min(state.spliceSpacing, Math.max(.2, Math.max(0, available - 5) / (count + .5))), lineWidth = 1.35;
   const graphExtentPx = 5 + (model.junctionLaneCount + .5) * laneSpacing;
-  const graphState = { gene: gene[4], chromosome: chr.name, totalJunctions: junctions.length, requiredLanes: model.junctionLaneCount, visibleJunctions: junctions.filter(j => j.end > lo && j.start < hi).length, laneSpacingPx: +laneSpacing.toFixed(2), maxLaneSpacingPx: state.spliceSpacing, junctionColor: spliceJunctionColor, availableDepthPx: +available.toFixed(1), graphExtentPx: +graphExtentPx.toFixed(1), fitsAvailableDepth: graphExtentPx <= available + .1, modelLookupMs: +modelLookupMs.toFixed(3), drawMs: 0, bundledJunctions: 0, labelledJunctions: 0, junctionPaths: [] };
+  const graphState = { gene: gene[4], chromosome: chr.name, totalJunctions: junctions.length, requiredLanes: model.junctionLaneCount, visibleJunctions: junctions.filter(j => j.end > lo && j.start < hi).length, laneSpacingPx: +laneSpacing.toFixed(2), maxLaneSpacingPx: state.spliceSpacing, junctionColor: spliceJunctionColor, availableDepthPx: +available.toFixed(1), graphExtentPx: +graphExtentPx.toFixed(1), featureOffsetPx: +Math.abs(offset).toFixed(1), stackLane, stackCount, fitsAvailableDepth: graphExtentPx <= available + .1, modelLookupMs: +modelLookupMs.toFixed(3), drawMs: 0, bundledJunctions: 0, labelledJunctions: 0, junctionPaths: [] };
   state.spliceGraphStates.push(graphState);
   const placedJunctionLabels = [];
   for (const junction of junctions) {
@@ -1073,13 +1078,12 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range) {
     const candidates = state.spliceMode === "all" ? visibleGenes(state.genesByChr.get(chr.name) || [], lo, hi) : selectedGene ? [selectedGene] : [];
     state.lastArchitectureCandidates = candidates.map(gene => gene[5]);
     state.architectureWantedTiles = new Set(candidates.flatMap(gene => geneTileKeys(chr, gene)));
-    const ready = candidates.filter(gene => geneAnnotationTilesReady(chr, gene)), laneMap = geneArchitectureLaneMap(chr.name), maxLaneBySide = { "+": 0, "-": 0 };
+    const ready = candidates.filter(gene => geneAnnotationTilesReady(chr, gene)), laneMap = visibleArchitectureLaneMap(candidates, lo, hi);
     state.lastArchitectureRendered = ready.map(gene => gene[5]);
     for (const gene of candidates) if (!geneAnnotationTilesReady(chr, gene)) loadFeatureTiles(chr, gene[1], gene[2]);
-    for (const gene of ready) { const side = gene[3] === "+" ? "+" : "-"; maxLaneBySide[side] = Math.max(maxLaneBySide[side], (laneMap.lanes.get(gene[5]) || 0) + 1); }
     for (const gene of ready) {
       const side = gene[3] === "+" ? "+" : "-", stackLane = laneMap.lanes.get(gene[5]) || 0;
-      drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, clamp(canvas.clientHeight * .075, 28, 44), stackLane, maxLaneBySide[side]);
+      drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, clamp(canvas.clientHeight * .075, 28, 44), lane, stackLane, Math.max(1, laneMap.counts[side]));
     }
   } else { state.lastArchitectureCandidates = []; state.lastArchitectureRendered = []; state.architectureWantedTiles.clear(); }
   const allTx = selectedGene ? [...(state.transcriptFeaturesByChr.get(chr.name) || new Map()).values()].map(related => related.find(feature => feature[0] === "t")).filter(tx => tx?.[3] === selectedGene[5]) : [];
