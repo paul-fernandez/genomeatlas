@@ -1,0 +1,4 @@
+
+DevTools listening on ws://127.0.0.1:9237/devtools/browser/662a6c48-90c2-4c78-ae9a-ae85f797f29e
+[874417:874417:1228/115946.656334:ERROR:components/dbus/xdg/request.cc:234] Request ended (non-user cancelled).
+Created TensorFlow Lite XNNPACK delegate for CPU.

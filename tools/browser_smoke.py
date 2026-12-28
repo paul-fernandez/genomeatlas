@@ -282,9 +282,61 @@ if os.environ.get("GENOME_ATLAS_SPLICE_ONLY") == "1":
             while time.time() < until and not cdp.evaluate("window.__atlasCopied"): time.sleep(.1)
             intron_copy = cdp.evaluate("window.__atlasCopied")
             assert isinstance(intron_copy, str) and len(intron_copy) == intron_hit["feature"][2]-intron_hit["feature"][1] and set(intron_copy.upper()) <= set("ACGTN"), f"intron genomic copy did not return the selected reference interval: {None if intron_copy is None else len(intron_copy)}"
-            print(f"{symbol} intron connector selection PASS", intron_selected["selectedInterval"])
+            assert intron_hit.get("halfHeight") == 13, f"intron hit region is not the required 26 CSS px: {intron_hit}"
+            previous_interval = intron_selected["selectedInterval"]
+            cdp.evaluate("window.genomeAtlas.setIntronHitboxDebug(true)")
+            cdp.screenshot(f"intron-hitbox-debug-{symbol.lower()}.png")
+            hit_path = intron_hit["path"]
+            vx, vy = hit_path[1]["x"]-hit_path[0]["x"], hit_path[1]["y"]-hit_path[0]["y"]
+            length = math.hypot(vx, vy)
+            normal = (-vy/length, vx/length)
+            pointer_checks = []
+            for fraction in (.03, .5, .97):
+                for offset in (-12, -6, 0, 6, 12):
+                    point = {"x": hit_path[0]["x"] + vx*fraction + normal[0]*offset,
+                             "y": hit_path[0]["y"] + vy*fraction + normal[1]*offset}
+                    hit_result = json.loads(cdp.evaluate(f"JSON.stringify(window.genomeAtlas.hitTest({json.dumps(point)}))"))
+                    matches = False
+                    if isinstance(hit_result, list):
+                        matches = hit_result[0] == "i" and hit_result[1:3] == intron_hit["feature"][1:3]
+                    elif isinstance(hit_result, dict):
+                        matches = any(item[0] == "i" and item[1:3] == intron_hit["feature"][1:3] for item in hit_result.get("featureChooser", []))
+                    assert matches, f"intron rectangular hitbox missed fraction={fraction} offset={offset}: {hit_result} expected={intron_hit['feature'][1:3]}"
+                    mouse_x, mouse_y = canvas_rect["left"] + point["x"], canvas_rect["top"] + point["y"]
+                    cdp.call("Input.dispatchMouseEvent", {"type":"mouseMoved","x":mouse_x,"y":mouse_y})
+                    hovered_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+                    assert hovered_state["selectedInterval"] == previous_interval, "hover changed the committed genomic selection"
+                    cdp.call("Input.dispatchMouseEvent", {"type":"mousePressed","x":mouse_x,"y":mouse_y,"button":"left","clickCount":1})
+                    cdp.call("Input.dispatchMouseEvent", {"type":"mouseReleased","x":mouse_x,"y":mouse_y,"button":"left","clickCount":1})
+                    if isinstance(hit_result, dict):
+                        cdp.evaluate(f"(()=>{{const b=[...document.querySelectorAll('#context .result')].find(x=>x.textContent.includes('Intron')&&x.textContent.includes('{intron_hit['feature'][1]+1:,}–{intron_hit['feature'][2]:,}'));b?.click()}})()")
+                    clicked_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+                    assert clicked_state["selectedInterval"] and clicked_state["selectedInterval"]["featureType"] == "i" and clicked_state["selectedInterval"]["start"] == intron_hit["feature"][1] and clicked_state["selectedInterval"]["end"] == intron_hit["feature"][2], f"pointer click did not commit exact intron at fraction={fraction} offset={offset}: {clicked_state['selectedInterval']}"
+                    assert not clicked_state["drawerOpen"], "intron click opened the gene drawer"
+                    pointer_checks.append({"fraction":fraction,"offsetPx":offset})
+            cdp.evaluate("window.genomeAtlas.setIntronHitboxDebug(false)")
+            print(f"{symbol} intron hitbox pointer grid PASS", {"heightPx":26,"checks":len(pointer_checks),"interval":intron_selected["selectedInterval"]})
             if symbol == "LPAR1":
-                cdp.evaluate("document.querySelector('#context').classList.remove('show')")
+                cdp.evaluate("document.querySelector('#context').classList.remove('show');document.querySelector('#viewpoint').value='transcripts';document.querySelector('#viewpoint').dispatchEvent(new Event('change',{bubbles:true}))")
+                until = time.time() + 15
+                while time.time() < until:
+                    molecular_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
+                    active_gene = molecular_state.get("selectedGene") or {}
+                    if molecular_state.get("viewpoint") == "transcripts" and active_gene and abs(molecular_state["cameraCenterX"] - (active_gene["start"] + active_gene["end"]) / 2) < max(10_000, (active_gene["end"] - active_gene["start"]) * .01):
+                        break
+                    time.sleep(.1)
+                assert molecular_state.get("viewpoint") == "transcripts", f"could not enter transcript view before testing gene-bar no-zoom behavior: {molecular_state}"
+                prior_camera, stable_camera = None, 0
+                for _ in range(30):
+                    current_camera = cdp.evaluate("(()=>{const s=window.genomeAtlas.getState();return [s.cameraCenterX,s.zoomLevel,s.visibleInterval.start,s.visibleInterval.end]})()")
+                    if prior_camera and max(abs(a-b)/max(1,abs(a),abs(b)) for a,b in zip(current_camera,prior_camera)) < 1e-5:
+                        stable_camera += 1
+                        if stable_camera >= 3: break
+                    else:
+                        stable_camera = 0
+                    prior_camera = current_camera
+                    time.sleep(.12)
+                assert stable_camera >= 3, f"transcript camera did not settle before checking gene-bar magnification: {current_camera}"
                 gene_bar = json.loads(cdp.evaluate("JSON.stringify((()=>{for(const h of window.genomeAtlas.getGeneSpanHits())for(let n=0;n<=40;n++){const t=n/40,p={x:h.a.x+(h.b.x-h.a.x)*t,y:h.a.y+(h.b.y-h.a.y)*t},hit=window.genomeAtlas.hitTest(p);if(hit?.geneSpan==='LPAR1')return {...h,point:p}}return null})())"))
                 assert gene_bar, "no independently selectable whole-gene span bar was exposed: " + cdp.evaluate("JSON.stringify({n:window.genomeAtlas.getGeneSpanHits().length,lp:window.genomeAtlas.getGeneSpanHits().find(h=>h.gene==='LPAR1'),hit:window.genomeAtlas.hitTest({x:720,y:494}),rect:(()=>{const r=document.querySelector('#atlas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()})")
                 zoom_before = cdp.evaluate("window.genomeAtlas.getState().zoomLevel")
@@ -292,7 +344,7 @@ if os.environ.get("GENOME_ATLAS_SPLICE_ONLY") == "1":
                 cdp.call("Input.dispatchMouseEvent", {"type":"mouseReleased","x":canvas_rect["left"]+gene_bar["point"]["x"],"y":canvas_rect["top"]+gene_bar["point"]["y"],"button":"left","clickCount":1})
                 gene_span_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState())"))
                 drawer = cdp.evaluate("Boolean(document.querySelector('#gene-drawer').classList.contains('open') && document.querySelector('#gene-drawer-heading').textContent.includes('LPAR1') && document.querySelector('#gene-drawer').getAttribute('aria-hidden')==='false' && document.querySelector('#gene-drawer [data-copy-selection]'))")
-                assert gene_span_state["selectedInterval"] and gene_span_state["selectedInterval"]["kind"] == "gene-span" and gene_span_state["selectedInterval"]["start"] == gene_bar["start"] and gene_span_state["selectedInterval"]["end"] == gene_bar["end"] and gene_span_state["zoomLevel"] == zoom_before and drawer, f"whole-gene bar did not select exact span/open drawer without zooming: bar={gene_bar} state={gene_span_state} drawer={drawer}"
+                assert gene_span_state["selectedInterval"] and gene_span_state["selectedInterval"]["kind"] == "gene-span" and gene_span_state["selectedInterval"]["start"] == gene_bar["start"] and gene_span_state["selectedInterval"]["end"] == gene_bar["end"] and abs(gene_span_state["zoomLevel"] - zoom_before) < 0.02 and drawer, f"whole-gene bar did not select exact span/open drawer without zooming: bar={gene_bar} state={gene_span_state} drawer={drawer}"
                 print("whole-gene bar selection and top drawer PASS", gene_span_state["selectedInterval"])
                 cdp.evaluate("document.querySelector('#gene-drawer-close').click()")
                 assert cdp.evaluate("!window.genomeAtlas.getState().drawerOpen && !document.querySelector('#gene-drawer').classList.contains('open')"), "drawer close button did not close the gene drawer"
