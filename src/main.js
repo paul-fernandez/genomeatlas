@@ -1,3 +1,4 @@
+import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js";
 import { assembleTranscript, reverseComplement, translateDNA } from "./translation.js";
 import { createNucleusCanvas } from "./nucleus.js?v=3d-visible-locus-20261224";
@@ -127,7 +128,11 @@ function aminoAcidColor(amino) {
 }
 const geneSetColors = ["#f2cf78", "#67c7e8", "#c88fe0", "#78d59e", "#f08c78", "#9ca8ee"];
 function restoreGeneSets() { try { const value = JSON.parse(localStorage.getItem("genome-atlas-gene-sets") || "[]"); return Array.isArray(value) ? value.filter(set => set && Array.isArray(set.genes)).map(set => ({ id: String(set.id), name: String(set.name || "Gene set"), color: /^#[\da-f]{6}$/i.test(set.color) ? set.color : geneSetColors[0], visible: set.visible !== false, genes: [...new Set(set.genes.map(String))] })) : []; } catch { return []; } }
-const initialOrientation = localStorage.getItem("genome-atlas-orientation") === "orthogonal" ? "orthogonal" : "adaptive";
+const compactLayout = matchMedia("(max-width: 1050px)");
+const storedOrientation = localStorage.getItem("genome-atlas-orientation");
+const initialOrientation = storedOrientation || (compactLayout.matches ? "orthogonal" : "adaptive");
+const touchSelect = document.querySelector("#touch-select");
+
 orientationEl.value = initialOrientation;
 function restoreExperimentalTracks() { try { const value = JSON.parse(localStorage.getItem("genome-atlas-experimental-tracks") || "[]"); return Array.isArray(value) ? value.filter(track => track && track.table && track.assembly).map(track => ({ ...track, id: String(track.id || crypto.randomUUID()), enabled: track.enabled !== false, type: ["interval", "signal", "variant", "heatmap", "interaction"].includes(track.type) ? track.type : "interval", color: /^#[\da-f]{6}$/i.test(track.color) ? track.color : "#e5a34e", height: Math.max(42, Math.min(180, Number(track.height) || 64)) })) : []; } catch { return []; } }
 const savedDrawerHeight = Number(loadAtlasSetting("drawer-height", 0));
@@ -751,40 +756,37 @@ function visibleArchitectureLaneMap(genes, lo, hi) {
   }
   return { lanes, counts };
 }
-function visibleArchitectureStackLayout(genes, laneMap, chr, features, lo, hi, nx, ny, chromosomeLane, rowGap) {
-  const offsets = new Map(), slots = new Map(), normal = { x: nx, y: ny };
-  const baseOffset = Math.max(chromosomeLane + 18, rowGap * 1.85);
+function spliceGraphDimensions(model, baseOffset) {
+  // Fit against the canvas, independent of the projected gene midpoint.
+  const available = Math.max(0, Math.min(canvas.clientWidth, canvas.clientHeight) / 2 - baseOffset - 42);
+  const key = `${available}:${state.spliceSpacing}`;
+  if (model.spliceDimensions?.key === key) return model.spliceDimensions;
+  const lanes = Math.max(1, model.junctionLaneCount);
+  const spacing = clamp((available - 5) / (lanes + .5), .2, state.spliceSpacing);
+  return model.spliceDimensions = { key, available, spacing, extent: 5 + (lanes + .5) * spacing };
+}
+function visibleArchitectureStackOffsets(genes, laneMap, chr, features, baseOffset) {
+  const offsets = new Map();
   for (const strand of ["+", "-"]) {
-    const byLane = new Map(); let edgeBudget = Infinity;
+    const depths = Array(laneMap.counts[strand]).fill(30);
     for (const gene of genes) {
       if (gene[3] !== strand) continue;
       const lane = laneMap.lanes.get(gene[5]) || 0;
-      // Do not seed a cached gene model from an incomplete tile. Reserve a
-      // compact initial slot until the complete annotation interval is ready.
-      const graphDepth = geneAnnotationTilesReady(chr, gene)
-        ? 27 + (geneExonModel(chr.name, gene[5], features).junctionLaneCount + .5) * state.spliceSpacing
-        : 27 + .5 * state.spliceSpacing;
-      byLane.set(lane, Math.max(byLane.get(lane) || 0, graphDepth));
-      const mid = worldPoint(Math.max(lo, Math.min(hi, (gene[1] + gene[2]) / 2))), direction = { x: nx * geneSide(strand), y: ny * geneSide(strand) };
-      const edge = direction.y > .01 ? (canvas.clientHeight - 16 - mid.y) / direction.y
-        : direction.y < -.01 ? (16 - mid.y) / direction.y
-          : direction.x > .01 ? (canvas.clientWidth - 16 - mid.x) / direction.x
-            : direction.x < -.01 ? (16 - mid.x) / direction.x : Infinity;
-      edgeBudget = Math.min(edgeBudget, edge - baseOffset);
+      const model = geneExonModel(chr.name, gene[5], features);
+      const depth = model.junctionLaneCount ? spliceGraphDimensions(model, baseOffset).extent : 0;
+      depths[lane] = Math.max(depths[lane], depth + 22);
     }
-    if (!byLane.size) continue;
-    const laneCount = Math.max(...byLane.keys()) + 1, rawDepths = Array.from({ length: laneCount }, (_, lane) => byLane.get(lane) || 27 + .5 * state.spliceSpacing);
-    const rawTotal = rawDepths.reduce((sum, depth) => sum + depth + 8, 0), scale = Math.min(1, Math.max(0, edgeBudget) / rawTotal);
-    let cursor = 0;
-    for (let lane = 0; lane < laneCount; lane++) {
-      const depth = rawDepths[lane] * scale;
-      for (const gene of genes) if (gene[3] === strand && (laneMap.lanes.get(gene[5]) || 0) === lane) {
-        offsets.set(gene[5], cursor); slots.set(gene[5], depth);
-      }
-      cursor += depth + 8 * scale;
+    let offset = 0;
+    for (let lane = 0; lane < depths.length; lane++) {
+      const depth = depths[lane];
+      depths[lane] = offset;
+      offset += depth;
+    }
+    for (const gene of genes) {
+      if (gene[3] === strand) offsets.set(gene[5], depths[laneMap.lanes.get(gene[5]) || 0]);
     }
   }
-  return { offsets, slots };
+  return offsets;
 }
 function molecularRenderLevel() {
   const zoom = state.view?.zoomLevel || 1, current = state.annotationRenderLevel || 0;
@@ -892,7 +894,7 @@ function pinnedGeneAnnotationReady(chr, gene) {
 }
 function geneAnnotationTilesReady(chr, gene) { return state.manifest?.features?.tiles ? geneTileKeys(chr, gene).every(key => state.featuresLoaded.has(key)) : false; }
 function geneExonModel(chromosome, geneId, features) {
-  const key = `${chromosome}:${geneId}`;
+  const key = `${state.manifest?.annotation || state.data?.assembly || "default"}:${chromosome}:${geneId}`;
   const version = state.featureWindowVersion.get(String(chromosome)) || 0, cached = state.geneExonModels.get(key);
   if (cached?.complete || cached?.version === version) { state.geneExonModels.delete(key); state.geneExonModels.set(key, cached); return cached; }
   const exonFeatures = features.filter(f => f[0] === "e" && f[3] === geneId), unique = new Map();
@@ -1038,13 +1040,9 @@ function displayedGeneIntervals(model) {
   }
   return model.displayIntervals = { blocks, gaps, retained: [...model.introns.values()].filter(intron => intron.retained) };
 }
-function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap, chromosomeLane, stackLane = 0, stackCount = 1, stackOffsetPx = 0, stackSlotPx = Infinity) {
+function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOffset, stackLane = 0, stackCount = 1, stackOffsetPx = 0) {
   if (!geneAnnotationTilesReady(chr, gene)) return;
   const graphStarted = performance.now(), modelStarted = performance.now(), model = geneExonModel(chr.name, gene[5], features), modelLookupMs = performance.now() - modelStarted, side = geneSide(gene[3]);
-  const axisForSpace = worldPoint(Math.max(lo, Math.min(hi, (gene[1] + gene[2]) / 2))), normalSide = { x: normal.x * side, y: normal.y * side };
-  const edgeDistance = normalSide.y > .01 ? (canvas.clientHeight - 16 - axisForSpace.y) / normalSide.y : normalSide.y < -.01 ? (16 - axisForSpace.y) / normalSide.y : normalSide.x > .01 ? (canvas.clientWidth - 16 - axisForSpace.x) / normalSide.x : normalSide.x < -.01 ? (16 - axisForSpace.x) / normalSide.x : 0;
-  // Reserve a separate gene-span interaction lane before the exon/intron stack.
-  const availableDepth = Math.max(0, edgeDistance), baseOffset = Math.max(chromosomeLane + 18, rowGap * 1.85), slotDepth = Math.min(stackSlotPx, Math.max(0, availableDepth - baseOffset - stackOffsetPx));
   const offset = side * (baseOffset + stackOffsetPx);
   const base = point => perpendicularPoint(point, normal, side, baseOffset + stackOffsetPx);
   const vector = { x: normal.x * side, y: normal.y * side }, junctions = model.junctions || [];
@@ -1092,11 +1090,8 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap
     stroke(edge, "#E8D0A1", 1.5);
   }
   ctx.setLineDash([]);
-  const axisMid = base(worldPoint(Math.max(lo, Math.min(hi, (gene[1] + gene[2]) / 2)))), safeTop = 72, safeBottom = canvas.clientHeight - 18;
-  const limits = [vector.x > 0 ? (canvas.clientWidth - 14 - axisMid.x) / vector.x : vector.x < 0 ? (14 - axisMid.x) / vector.x : Infinity, vector.y > 0 ? (safeBottom - axisMid.y) / vector.y : vector.y < 0 ? (safeTop - axisMid.y) / vector.y : Infinity];
-  const available = Math.max(0, Math.min(...limits, slotDepth - 22)), count = Math.max(1, model.junctionLaneCount);
-  const laneSpacing = Math.min(state.spliceSpacing, Math.max(.2, Math.max(0, available - 5) / (count + .5))), lineWidth = 1.35;
-  const graphExtentPx = 5 + (model.junctionLaneCount + .5) * laneSpacing;
+  const { available, spacing: laneSpacing, extent: graphExtentPx } = spliceGraphDimensions(model, baseOffset);
+  const lineWidth = 1.35;
   const graphState = { gene: gene[4], chromosome: chr.name, totalJunctions: junctions.length, requiredLanes: model.junctionLaneCount, visibleJunctions: junctions.filter(j => j.end > lo && j.start < hi).length, laneSpacingPx: +laneSpacing.toFixed(2), maxLaneSpacingPx: state.spliceSpacing, junctionColor: spliceJunctionColor, availableDepthPx: +available.toFixed(1), graphExtentPx: +graphExtentPx.toFixed(1), featureOffsetPx: +Math.abs(offset).toFixed(1), stackLane, stackCount, fitsAvailableDepth: graphExtentPx <= available + .1, modelLookupMs: +modelLookupMs.toFixed(3), drawMs: 0, bundledJunctions: 0, labelledJunctions: 0, junctionPaths: [] };
   state.spliceGraphStates.push(graphState);
   const placedJunctionLabels = [];
@@ -1133,7 +1128,7 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, rowGap
     const branchFeature = ["s", junction.start, junction.end, gene[5], junction.transcripts.values().next().value, `${concise} · ${junction.transcripts.size} transcript accessions`, "alternative splice junction", junction.strand, 0];
     const path = [a, a1, b1, b], tolerance = Math.max(1.35, Math.min(6, laneSpacing * .44));
     branchFeature.spliceJunction = junction; state.unifiedFeatureHits.push({ unified: true, junction, path, tolerance, feature: branchFeature });
-    graphState.junctionPaths.push({ start: junction.start, end: junction.end, lane: laneIndex, color: junction.color, shoulderPx: +shoulderRun.toFixed(2), path });
+    graphState.junctionPaths.push({ start: junction.start, end: junction.end, lane: laneIndex, color: junction.color, shoulderPx: +shoulderRun.toFixed(2), heightPx: height, path });
   }
   if (state.architectureGeometryDebug) {
     const anchorBp = Math.max(lo, Math.min(hi, (gene[1] + gene[2]) / 2)), anchor = worldPoint(anchorBp), baseline = base(anchor);
@@ -1173,12 +1168,15 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range) {
       .filter(gene => geneArchitectureReadable(gene, renderLevel));
     state.lastArchitectureCandidates = candidates.map(gene => gene[5]);
     state.architectureWantedTiles = new Set(candidates.flatMap(gene => geneTileKeys(chr, gene)));
-    const ready = candidates.filter(gene => geneAnnotationTilesReady(chr, gene)), laneMap = visibleArchitectureLaneMap(candidates, lo, hi), rowGap = clamp(canvas.clientHeight * .075, 28, 44), stackLayout = visibleArchitectureStackLayout(candidates, laneMap, chr, features, lo, hi, nx, ny, lane, rowGap);
+    const ready = candidates.filter(gene => geneAnnotationTilesReady(chr, gene));
+    const laneMap = visibleArchitectureLaneMap(ready, lo, hi);
+    const baseOffset = Math.max(62, clamp(canvas.clientHeight * .075, 28, 44) * 1.85);
+    const stackOffsets = visibleArchitectureStackOffsets(ready, laneMap, chr, features, baseOffset);
     state.lastArchitectureRendered = ready.map(gene => gene[5]);
     for (const gene of candidates) if (!geneAnnotationTilesReady(chr, gene)) loadFeatureTiles(chr, gene[1], gene[2]);
     for (const gene of ready) {
       const side = gene[3] === "+" ? "+" : "-", stackLane = laneMap.lanes.get(gene[5]) || 0;
-      drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, rowGap, lane, stackLane, Math.max(1, laneMap.counts[side]), stackLayout.offsets.get(gene[5]) || 0, stackLayout.slots.get(gene[5]) ?? 0);
+      drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, baseOffset, stackLane, Math.max(1, laneMap.counts[side]), stackOffsets.get(gene[5]) || 0);
     }
   } else { state.lastArchitectureCandidates = []; state.lastArchitectureRendered = []; state.architectureWantedTiles.clear(); }
   const allTx = selectedGene ? [...(state.transcriptFeaturesByChr.get(chr.name) || new Map()).values()].map(related => related.find(feature => feature[0] === "t")).filter(tx => tx?.[3] === selectedGene[5]) : [];
@@ -1606,7 +1604,7 @@ function updatePerfOverlay() {
 function setViewMode(mode) {
   const previousMode = state.viewMode;
   if (mode === "nucleus" && state.trackPanelOpen) setExperimentalPanel(false);
-  state.viewMode = mode; mapTab.classList.toggle("active", mode === "map"); nucleusTab.classList.toggle("active", mode === "nucleus");
+  state.viewMode = mode; document.body.classList.toggle("nucleus-mode", mode === "nucleus"); mapTab.classList.toggle("active", mode === "map"); nucleusTab.classList.toggle("active", mode === "nucleus");
   const mapControls = [layerEl, viewpointEl, orientationEl, document.querySelector(".palette-menu"), document.querySelector("#rotate"), document.querySelector("#lock"), document.querySelector("#reset"), document.querySelector("#datasets-toggle")];
   for (const control of mapControls) control.style.display = mode === "nucleus" ? "none" : "";
   legendEl.style.display = mode === "nucleus" ? "none" : "";
@@ -2015,7 +2013,7 @@ geneDrawerEl.querySelector("#gene-drawer-close").addEventListener("click", event
 geneDrawerEl.querySelectorAll("[data-drawer-tab]").forEach(button => button.addEventListener("click", event => { event.stopPropagation(); setDrawerTab(button.dataset.drawerTab); }));
 const drawerResize = geneDrawerEl.querySelector("#gene-drawer-resize"); let drawerResizeState = null;
 drawerResize.addEventListener("pointerdown", event => { if (!state.drawerOpen) return; event.preventDefault(); event.stopPropagation(); drawerResizeState = { y: event.clientY, height: geneDrawerEl.getBoundingClientRect().height }; drawerResize.setPointerCapture(event.pointerId); });
-drawerResize.addEventListener("pointermove", event => { if (!drawerResizeState) return; const top = geneDrawerEl.getBoundingClientRect().top, max = Math.max(160, innerHeight - top - 90); state.drawerHeight = Math.max(160, Math.min(max, drawerResizeState.height + event.clientY - drawerResizeState.y)); document.documentElement.style.setProperty("--gene-drawer-height", `${state.drawerHeight}px`); });
+drawerResize.addEventListener("pointermove", event => { if (!drawerResizeState) return; const top = geneDrawerEl.getBoundingClientRect().top, max = Math.max(160, compactLayout.matches ? innerHeight * .65 : innerHeight - top - 90); state.drawerHeight = Math.max(160, Math.min(max, drawerResizeState.height + (event.clientY - drawerResizeState.y) * (compactLayout.matches ? -1 : 1))); document.documentElement.style.setProperty("--gene-drawer-height", `${state.drawerHeight}px`); });
 drawerResize.addEventListener("pointerup", event => { if (!drawerResizeState) return; drawerResizeState = null; saveAtlasSetting("drawer-height", state.drawerHeight); drawerResize.releasePointerCapture(event.pointerId); });
 function renderSpliceGraph(gene, container) {
   const features = state.featuresByChr.get(gene[0]) || [], transcripts = features.filter(feature => feature[0] === "t" && feature[3] === gene[5]);
@@ -2150,6 +2148,21 @@ async function showSequenceActions() {
   const junction = detail?.spliceJunction || (detail?.[0] === "s" ? geneExonModel(s.chr, detail[3], state.featuresByChr.get(s.chr) || []).junctions.find(candidate => candidate.start === detail[1] && candidate.end === detail[2]) : null), junctionSupport = junction ? [...junction.transcripts].slice(0, 8).join(", ") + (junction.transcripts.size > 8 ? ` +${junction.transcripts.size - 8} more` : "") : "";
   const selectionSummary = `${selectionType} · T2T-CHM13v2.0 · chr${s.chr}:${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()} · ${s.end - s.start} bases · ${gcText}`;
   contextEl.innerHTML = `<strong>Sequence selection</strong><span data-selection-summary>${selectionSummary}</span>${detail ? `<span class="tx-title">${state.selected?.[4] || "Feature"} · ${featureLabel}${detail[4] ? " · transcript " + detail[4] : ""} · ${detail[7] || "?"} strand${["c", "s", "z"].includes(detail[0]) && detail[8] ? ` · phase ${detail[8]}` : ""}</span>${junction ? `<span class="tx-title">Skips ${junction.skipped.join(", ")} · ${junction.transcripts.size} annotated accessions support this junction · ${junctionSupport}</span><small style="display:block;color:#9ba8b2">The selected genomic span includes the intervening annotated sequence; use the flank action for split donor/acceptor windows.</small>` : ""}` : ""}<small style="display:block;color:#9ba8b2;margin-top:4px">${overlappingGenes} overlapping genes${detail ? ` · ${detail[7] || state.selected?.[3] || "?"} strand${detail[4] ? " · " + detail[4] : ""}` : ""}</small>${detail?.[0] === "i" ? '<div class="intron-copy-actions"><button class="tool" data-copy="forward" data-copy-feature>Copy genomic DNA</button><button class="tool" data-copy="reverse" data-copy-feature-reverse>Copy reverse complement</button></div>' : ""}<details class="selection-actions"><summary>Sequence actions</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="tool" data-refine="start">Refine start</button><button class="tool" data-refine="end">Refine end</button>${large ? '<button class="tool" data-download-fasta>Download FASTA</button>' : `<button class="tool" data-copy="forward" ${detail ? 'data-copy-feature' : ""}>Copy genomic DNA</button><button class="tool" data-copy="reverse" ${detail ? 'data-copy-feature-reverse' : ""}>Copy reverse complement</button><button class="tool" data-copy-fasta>Copy FASTA</button>`}${detail && detail[0] !== "t" ? '<button class="tool" data-copy-oriented>Copy transcript-oriented</button>' : ""}${junction ? '<button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>' : ""}<button class="tool" data-copy-coordinates>Copy coordinates</button>${efetch ? `<a class="tool" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}${cached ? '<button class="tool" data-copy-spliced>Copy spliced transcript</button>' : ""}${codingAvailable ? '<button class="tool" data-copy-cds>Copy annotated CDS</button><button class="tool" data-copy-protein>Copy annotated protein</button>' : ""}</div></details>`;
+  const sheetControls = document.createElement("div");
+  sheetControls.className = "mobile-sheet-controls";
+  sheetControls.innerHTML = '<button class="tool" aria-expanded="false">Expand</button><button class="tool">Close</button>';
+  contextEl.classList.remove("mobile-sheet-expanded");
+  const [expand, close] = sheetControls.children;
+  expand.onclick = () => {
+    const expanded = contextEl.classList.toggle("mobile-sheet-expanded");
+    expand.setAttribute("aria-expanded", String(expanded));
+    expand.textContent = expanded ? "Collapse" : "Expand";
+  };
+  close.onclick = () => {
+    state.sequencePropertiesRequest++;
+    contextEl.classList.remove("show", "mobile-sheet-expanded");
+  };
+  contextEl.prepend(sheetControls);
   if (detail?.combinedExons?.some(exon => exon.start !== s.start || exon.end !== s.end)) {
     const alternatives = document.createElement("details");
     const label = document.createElement("summary");
@@ -2492,12 +2505,13 @@ function transcriptFeatureAt(exon, transcript, features, coordinate) {
   }
   return exon;
 }
-function featureAt(screen) {
+function featureAt(screen, touch = false) {
+  const padding = touch ? 4 : 0;
   let label = null, bestInkDistance = Infinity;
   // Padding never steals a hit from another name's ink. Where ink boxes
   // intersect, the last painted label owns the shared pixels.
   for (const hit of state.geneLabelHits) {
-    if (screen.x < hit.left || screen.x > hit.right || screen.y < hit.top || screen.y > hit.bottom) continue;
+    if (screen.x < hit.left - padding || screen.x > hit.right + padding || screen.y < hit.top - padding || screen.y > hit.bottom + padding) continue;
     const distance = Math.hypot(
       Math.max(hit.inkLeft - screen.x, 0, screen.x - hit.inkRight),
       Math.max(hit.inkTop - screen.y, 0, screen.y - hit.inkBottom)
@@ -2521,7 +2535,7 @@ function featureAt(screen) {
       const distance = Math.hypot(screen.x - a.x - dx * clamp(t, 0, 1), screen.y - a.y - dy * clamp(t, 0, 1));
       const exon = hit.feature[0] === "e", limit = exon ? 10 : hit.tolerance || 9;
       const score = exon && distance <= 8.5 ? 0 : distance;
-      if (distance <= limit && score <= bestDistance) { bestDistance = score; owner = hit.feature; }
+      if (distance <= limit + padding && score <= bestDistance) { bestDistance = score; owner = hit.feature; }
     }
   }
   if (owner) return owner;
@@ -2724,6 +2738,40 @@ function zoomFocusedAt(screen, factor) {
   if (molecular) state.view.centerY = 0;
   state.zoom = state.view.zoomLevel;
 }
+installPinch(canvas, {
+  begin() {
+    cancelCameraAnimation();
+    state.drag = null;
+    state.snapPreview = null;
+  },
+  move(previous, current, factor) {
+    const rect = canvas.getBoundingClientRect();
+    const point = { x: previous.x - rect.left, y: previous.y - rect.top };
+    if (!state.focus) {
+      const hit = overviewHit(point);
+      if (hit && factor > 1) focusAt(hit.chr, hit.bp, point, null, false);
+      else { zoomOverviewAt(point, factor); scheduleDraw(); return; }
+    }
+    zoomFocusedAt(point, factor);
+    if (state.view && state.focus) {
+      const dx = current.x - previous.x, dy = current.y - previous.y;
+      const longitudinal = dx * Math.cos(state.view.angle) + dy * Math.sin(state.view.angle);
+      state.view.panByScreen(longitudinal * Math.cos(state.view.angle), longitudinal * Math.sin(state.view.angle))
+        .constrainToAxis(state.focus.length, 240, .20);
+    }
+    syncViewpointFromCamera();
+    scheduleDraw();
+  },
+});
+document.querySelector("#mobile-controls").onclick = event => {
+  const open = document.body.classList.toggle("mobile-controls-open");
+  event.currentTarget.setAttribute("aria-expanded", String(open));
+};
+document.querySelector("#mobile-nav").onclick = event => {
+  const open = document.body.classList.toggle("mobile-nav-open");
+  event.currentTarget.setAttribute("aria-expanded", String(open));
+};
+touchSelect.onclick = () => touchSelect.setAttribute("aria-pressed", String(touchSelect.getAttribute("aria-pressed") !== "true"));
 canvas.addEventListener("wheel", handleWheel, { passive: false });
 canvas.addEventListener("pointerdown", e => {
   if (state.drag) return;
@@ -2742,12 +2790,13 @@ canvas.addEventListener("pointerdown", e => {
     endpoint = selectionEndpointAt(screen);
   }
   const selectRange = Boolean(state.focus && state.view && sequenceTrack && e.shiftKey && !forcePan);
-  const directRange = Boolean(state.focus && state.view && sequenceTrack && !forcePan);
+  const directRange = Boolean(state.focus && state.view && sequenceTrack && !forcePan &&
+    (e.pointerType !== "touch" || touchSelect.getAttribute("aria-pressed") === "true"));
   const rawAnchor = (endpoint || selectRange || directRange) ? genomicCoordinateAtScreen(screen) : null;
   const previous = state.sequenceSelection?.chr === state.focus?.name ? state.sequenceSelection : null;
   const anchor = rawAnchor == null ? null : selectRange && previous ? (Math.abs(rawAnchor - previous.start) < Math.abs(rawAnchor - previous.end) ? previous.end : previous.start) : rawAnchor;
-  if (endpoint && !forcePan) { state.activeEndpoint = endpoint; showEndpointMagnifier(endpoint); }
-  state.drag = { x: e.clientX, y: e.clientY, originX: e.clientX, originY: e.clientY, pointerId: e.pointerId, moved: false, forcePan, kind: forcePan ? "pan" : endpoint ? `handle-${endpoint}` : selectRange || directRange ? "range" : "pan", anchor, sequenceView, sequenceTrack, shiftRange: selectRange };
+  if (endpoint && !forcePan) { state.activeEndpoint = endpoint; if (e.pointerType !== "touch") showEndpointMagnifier(endpoint); }
+  state.drag = { x: e.clientX, y: e.clientY, originX: e.clientX, originY: e.clientY, startedAt: performance.now(), pointerId: e.pointerId, moved: false, forcePan, kind: forcePan ? "pan" : endpoint ? `handle-${endpoint}` : selectRange || directRange ? "range" : "pan", anchor, sequenceView, sequenceTrack, shiftRange: selectRange };
   canvas.style.cursor = state.drag.kind === "pan" ? "grabbing" : state.drag.kind === "range" ? "text" : "crosshair";
 });
 canvas.addEventListener("pointermove", e => {
@@ -2765,10 +2814,10 @@ canvas.addEventListener("pointermove", e => {
       if (state.drag.kind === "handle-start" && state.sequenceSelection?.chr === state.focus.name) state.sequenceSelection.start = clamp(Math.min(Math.floor(snapped), state.sequenceSelection.end - 1), 0, state.focus.length - 1);
       else if (state.drag.kind === "handle-end" && state.sequenceSelection?.chr === state.focus.name) state.sequenceSelection.end = clamp(Math.max(Math.ceil(snapped) + (snappedIsEndBoundary ? 0 : 1), state.sequenceSelection.start + 1), 1, state.focus.length);
       else { state.selectedFeature = null; state.sequenceSelection = { chr: state.focus.name, start: clamp(Math.floor(Math.min(state.drag.anchor, snapped)), 0, state.focus.length - 1), end: clamp(Math.ceil(Math.max(state.drag.anchor, snapped)) + 1, 1, state.focus.length), kind: "contiguous" }; }
-      if (state.drag.kind.startsWith("handle-")) showEndpointMagnifier(state.activeEndpoint, snapped);
+      if (e.pointerType !== "touch" && state.drag.kind.startsWith("handle-")) showEndpointMagnifier(state.activeEndpoint, snapped);
     } else if (state.focus && state.view) {
       const molecular = ["transcripts", "sequence"].includes(viewpointEl.value) && Math.abs(state.view.angle) < .2;
-      state.view.panByScreen(dx, molecular ? 0 : dy).constrainToAxis(state.focus.length);
+      state.view.panByScreen(dx, molecular ? 0 : dy).constrainToAxis(state.focus.length, 240, e.pointerType === "touch" ? .20 : 0);
       if (molecular) state.view.centerY = 0;
     } else if (state.overviewScale > 1.0001) {
       state.overviewX += dx; state.overviewY += dy; constrainOverview();
@@ -2795,14 +2844,15 @@ canvas.addEventListener("pointerup", e => {
   const drag = state.drag;
   if (!drag || drag.pointerId !== e.pointerId) return;
   state.drag = null; state.snapPreview = null;
-  drag.moved ||= Math.hypot(e.clientX - drag.originX, e.clientY - drag.originY) > 4;
-  if (["handle-start", "handle-end"].includes(drag?.kind)) { if (drag.moved) showSequenceActions(); showEndpointMagnifier(state.activeEndpoint); draw(); return; }
+  drag.moved ||= Math.hypot(e.clientX - drag.originX, e.clientY - drag.originY) > 4 ||
+    (e.pointerType === "touch" && performance.now() - drag.startedAt > 550);
+  if (["handle-start", "handle-end"].includes(drag?.kind)) { if (drag.moved) showSequenceActions(); if (e.pointerType !== "touch") showEndpointMagnifier(state.activeEndpoint); draw(); return; }
   if (!drag) return;
   const rect = canvas.getBoundingClientRect(), p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
   const releaseCoordinate = state.focus && state.view ? genomicCoordinateAtScreen(p) : null;
   const releaseAxis = releaseCoordinate == null ? null : worldPoint(releaseCoordinate);
   if (drag.forcePan) return;
-  const clickedFeature = drag.moved ? null : featureAt(p);
+  const clickedFeature = drag.moved ? null : featureAt(p, e.pointerType === "touch");
   const opensDrawer = clickedFeature?.geneSpan || (Array.isArray(clickedFeature) && !isDetailFeature(clickedFeature));
   if (!drag.moved && state.drawerOpen && !opensDrawer) closeGeneDrawer();
   if (drag.kind === "range") {
@@ -3027,7 +3077,7 @@ orientationEl.onchange = () => {
   if (state.view) { const focal = state.view.screenToWorld(state.view.viewportCenter); state.view.setOrientationPreference(state.orientationPreference).centerOn({ x: focal.x, y: focal.y }).constrainToAxis(state.focus.length); }
   draw();
 };
-new ResizeObserver(() => { if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight); draw(); }).observe(canvas);
+new ResizeObserver(() => { if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight); scheduleDraw(); }).observe(canvas);
 
 async function gzipJSON(path) {
   const response = await fetch(path); if (!response.ok) throw new Error(`${path} unavailable (${response.status})`);

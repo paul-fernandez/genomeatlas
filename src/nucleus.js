@@ -1,3 +1,4 @@
+import { installPinch } from "./touch.js";
 const CHR_COLORS = ["#62cbb1", "#86a9e3", "#ce91b7", "#dfb565", "#62a6b5", "#b184cd", "#df806e", "#82b36a", "#c59061", "#768dc6", "#b5b35e", "#c87592", "#66b59f", "#9889c3", "#c59958", "#689bbc", "#bd7369", "#86a66d", "#a477b0", "#c79670", "#66a9b0", "#c77d9f", "#8297d2", "#b39b5e"];
 const hex = value => [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16) / 255);
 const chrKey = value => value.replace(/^chr/i, "").replace(/[ab]$/i, "").replace(/^0+/, "");
@@ -275,14 +276,24 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     if (focus) focusRegion(region.chromosome, region.start, region.end); else render(); return true;
   }
   function setGeneMarkers(genes) { selectedGenes = genes.filter(gene => Number.isFinite(gene.start) && Number.isFinite(gene.end)); render(); }
-  canvas.addEventListener("pointerdown", event => { if (!groups) return; cancelCameraTransition(); canvas.setPointerCapture(event.pointerId); camera.drag = { x: event.clientX, y: event.clientY, pan: event.shiftKey || event.button === 2, moved: false }; canvas.style.cursor = "grabbing"; });
+  installPinch(canvas, {
+    begin() { cancelCameraTransition(); camera.drag = null; },
+    move(previous, current, factor) {
+      if (!groups) return;
+      const rect = canvas.getBoundingClientRect();
+      zoomAt(previous.x - rect.left, previous.y - rect.top, factor);
+      panBy(current.x - previous.x, current.y - previous.y);
+      scheduleRender();
+    },
+  });
+  canvas.addEventListener("pointerdown", event => { if (!groups) return; cancelCameraTransition(); canvas.setPointerCapture(event.pointerId); camera.drag = { x: event.clientX, y: event.clientY, originX: event.clientX, originY: event.clientY, startedAt: performance.now(), pan: event.shiftKey || event.button === 2, moved: false }; canvas.style.cursor = "grabbing"; });
   canvas.addEventListener("pointermove", event => {
     const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
-    if (camera.drag) { const dx = event.clientX - camera.drag.x, dy = event.clientY - camera.drag.y; camera.drag.moved ||= Math.hypot(dx, dy) > 3; if (camera.drag.pan) panBy(dx, dy); else { camera.yaw += dx * 0.008; camera.pitch = Math.max(-1.35, Math.min(1.35, camera.pitch + dy * 0.008)); } camera.drag.x = event.clientX; camera.drag.y = event.clientY; scheduleRender(); return; }
+    if (camera.drag) { const dx = event.clientX - camera.drag.x, dy = event.clientY - camera.drag.y; camera.drag.moved ||= Math.hypot(event.clientX - camera.drag.originX, event.clientY - camera.drag.originY) > 4; if (!camera.drag.moved) return; if (camera.drag.pan) panBy(dx, dy); else { camera.yaw += dx * 0.008; camera.pitch = Math.max(-1.35, Math.min(1.35, camera.pitch + dy * 0.008)); } camera.drag.x = event.clientX; camera.drag.y = event.clientY; scheduleRender(); return; }
     const item = nearest(x, y); canvas.style.cursor = item ? "pointer" : "grab";
     if (item) { const current = `${item.group}:${item.bp}`; if (current !== hovered) { hovered = current; handlers.onHover?.(regionFor(item.group, item.bp)); } } else if (hovered) { hovered = null; handlers.onHover?.(null); }
   });
-  canvas.addEventListener("pointerup", event => { if (!camera.drag) return; const moved = camera.drag.moved; camera.drag = null; canvas.style.cursor = "grab"; if (!moved) { const rect = canvas.getBoundingClientRect(), item = nearest(event.clientX - rect.left, event.clientY - rect.top); if (item) { const region = regionFor(item.group, item.bp); selected = region; isolated = region.chromosome; scheduleRender(); handlers.onSelect?.(region); } } else scheduleRender(); });
+  canvas.addEventListener("pointerup", event => { if (!camera.drag) return; const moved = camera.drag.moved || (event.pointerType === "touch" && performance.now() - camera.drag.startedAt > 550); camera.drag = null; canvas.style.cursor = "grab"; if (!moved) { const rect = canvas.getBoundingClientRect(), item = nearest(event.clientX - rect.left, event.clientY - rect.top); if (item) { const region = regionFor(item.group, item.bp); selected = region; isolated = region.chromosome; scheduleRender(); handlers.onSelect?.(region); } } else scheduleRender(); });
   canvas.addEventListener("dblclick", event => { const rect = canvas.getBoundingClientRect(), item = nearest(event.clientX - rect.left, event.clientY - rect.top); if (!item) return; const region = regionFor(item.group, item.bp); focusRegion(region.chromosome, region.start, region.end); isolated = region.chromosome; handlers.onSelect?.(region); scheduleRender(); });
   canvas.addEventListener("pointercancel", () => { camera.drag = null; scheduleRender(); });
   canvas.addEventListener("contextmenu", event => event.preventDefault());
