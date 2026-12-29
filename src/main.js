@@ -23,7 +23,8 @@ let themeName = localStorage.getItem("genome-atlas-theme") === "light" ? "light"
 const selectionColor = () => themeName === "light" ? "#2563EB" : "#60A5FA";
 document.documentElement.dataset.theme = themeName;
 if (themeToggle) { themeToggle.checked = themeName === "light"; themeToggle.setAttribute("aria-checked", String(themeToggle.checked)); }
-if (themeLabel) themeLabel.textContent = themeName === "light" ? "Dark" : "Light";
+if (themeLabel) themeLabel.textContent = themeName === "light" ? "Light" : "Dark";
+  themeToggle?.setAttribute("aria-label", "Use light theme");
 const paletteEl = document.querySelector("#palette");
 const aminoPaletteEl = document.querySelector("#amino-palette");
 const contextEl = document.querySelector("#context"), legendEl = document.querySelector("#legend");
@@ -32,8 +33,7 @@ const settingsPanel = document.querySelector("#settings-panel"), settingsToggle 
 const spliceModeEl = document.querySelector("#setting-splice-mode"), spliceSpacingEl = document.querySelector("#setting-splice-spacing");
 const spliceLabelsEl = document.querySelector("#setting-splice-labels"), featureLabelsEl = document.querySelector("#setting-feature-labels");
 const individualTracksEl = document.querySelector("#setting-individual-transcripts"), snapSettingEl = document.querySelector("#setting-snap");
-document.querySelector("#settings-appearance")?.append(themeToggle?.closest(".theme-toggle"), paletteEl?.closest(".palette-menu"));
-document.querySelector("#settings-navigation")?.append(orientationEl);
+const zoomNavigatorSetting = document.querySelector("#setting-zoom-navigator");
 function loadAtlasSetting(key, fallback) { try { const value = localStorage.getItem(`genome-atlas-${key}`); return value === null ? fallback : value; } catch { return fallback; } }
 function saveAtlasSetting(key, value) { localStorage.setItem(`genome-atlas-${key}`, String(value)); }
 const perfOverlay = document.querySelector("#perf-overlay"); let perfTimes = [], perfLastUpdate = 0;
@@ -140,13 +140,15 @@ const touchSelect = document.querySelector("#setting-touch-select");
 orientationEl.value = initialOrientation;
 function restoreExperimentalTracks() { try { const value = JSON.parse(localStorage.getItem("genome-atlas-experimental-tracks") || "[]"); return Array.isArray(value) ? value.filter(track => track && track.table && track.assembly).map(track => ({ ...track, id: String(track.id || crypto.randomUUID()), enabled: track.enabled !== false, type: ["interval", "signal", "variant", "heatmap", "interaction"].includes(track.type) ? track.type : "interval", color: /^#[\da-f]{6}$/i.test(track.color) ? track.color : "#e5a34e", height: Math.max(42, Math.min(180, Number(track.height) || 64)) })) : []; } catch { return []; } }
 const savedDrawerHeight = Number(loadAtlasSetting("drawer-height", 0));
-const state = { data: null, genesByChr: new Map(), genesById: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), featureWindowVersion: new Map(), transcriptFeaturesByChr: new Map(), transcriptCatalog: new Map(), transcriptCatalogLoaded: new Set(), transcriptCatalogLoading: new Map(), transcriptRenderCache: new Map(), canonicalTranscriptByGene: new Map(), transcriptScrollByGene: new Map(), expandedTranscriptAccessions: new Map(), pinnedGeneAnnotation: null, architectureWantedTiles: new Set(), spliceGraphStates: [], userSelectedTranscript: false, genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), cdsCoordinateMaps: new Map(), transcriptOrderByGene: new Map(), manifest: null, providers: null, sequenceReader: null, currentSequence: null, sequenceTiles: new Map(), sequenceTileLoading: new Map(), sequenceCacheEpoch: 0, sequenceDirection: 1, lastSequenceCenter: null, lastSequenceChr: null, sequenceSelection: null, sequencePropertiesRequest: 0, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, drawerOpen: false, drawerGene: null, drawerHeight: savedDrawerHeight >= 160 ? savedDrawerHeight : 0, drawerTab: ["overview", "isoforms", "protein", "expression", "regulation", "sequence"].includes(loadAtlasSetting("drawer-tab", "overview")) ? loadAtlasSetting("drawer-tab", "overview") : "overview", snapEnabled: loadAtlasSetting("snap", "true") !== "false", spliceFlank: 6, spliceMode: ["all", "selected", "off"].includes(loadAtlasSetting("splice-mode", "all")) ? loadAtlasSetting("splice-mode", "all") : "all", spliceSpacing: [8, 14, 18].includes(Number(loadAtlasSetting("splice-spacing", "14"))) ? Number(loadAtlasSetting("splice-spacing", "14")) : 14, spliceLabels: loadAtlasSetting("splice-labels", "true") !== "false", featureLabels: loadAtlasSetting("feature-labels", "true") !== "false", showIndividualTranscriptTracks: loadAtlasSetting("individual-transcripts", "false") === "true", intronHitboxDebug: false, architectureGeometryDebug: new URLSearchParams(location.search).get("debugArchitecture") === "1", annotationRenderLevel: 0, architectureEligibility: new Map(), focus: null, view: null, viewpoint: "genome", zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, orientationAnimating: false, spaceHeld: false, layer: "cytobands", frameMode: "off", viewMode: "map", layout: [], geneLabelHits: [], unifiedFeatureHits: [], geneSpanHits: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredHit: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0, orientationPreference: initialOrientation, geneSets: restoreGeneSets(), activeGeneSet: null, miniDrag: null, spatialRequest: 0, navigationRequest: 0, lastMolecularLayout: null, experimentalTracks: restoreExperimentalTracks(), trackPanelHeight: 270, trackPanelOpen: false, trackData: new Map(), trackRequestKey: "" };
+const storedLayer = localStorage.getItem("genome-atlas-layer");
+const state = { data: null, genesByChr: new Map(), genesById: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), featureWindowVersion: new Map(), transcriptFeaturesByChr: new Map(), transcriptCatalog: new Map(), transcriptCatalogLoaded: new Set(), transcriptCatalogLoading: new Map(), transcriptRenderCache: new Map(), canonicalTranscriptByGene: new Map(), transcriptScrollByGene: new Map(), expandedTranscriptAccessions: new Map(), pinnedGeneAnnotation: null, architectureWantedTiles: new Set(), spliceGraphStates: [], userSelectedTranscript: false, genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), cdsCoordinateMaps: new Map(), transcriptOrderByGene: new Map(), manifest: null, providers: null, sequenceReader: null, currentSequence: null, sequenceTiles: new Map(), sequenceTileLoading: new Map(), sequenceCacheEpoch: 0, sequenceDirection: 1, lastSequenceCenter: null, lastSequenceChr: null, sequenceSelection: null, sequencePropertiesRequest: 0, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, drawerOpen: false, drawerGene: null, drawerHeight: savedDrawerHeight >= 160 ? savedDrawerHeight : 0, drawerTab: ["overview", "isoforms", "protein", "expression", "regulation", "sequence"].includes(loadAtlasSetting("drawer-tab", "overview")) ? loadAtlasSetting("drawer-tab", "overview") : "overview", snapEnabled: loadAtlasSetting("snap", "true") !== "false", spliceFlank: 6, spliceMode: ["all", "selected", "off"].includes(loadAtlasSetting("splice-mode", "all")) ? loadAtlasSetting("splice-mode", "all") : "all", spliceSpacing: [8, 14, 18].includes(Number(loadAtlasSetting("splice-spacing", "14"))) ? Number(loadAtlasSetting("splice-spacing", "14")) : 14, spliceLabels: loadAtlasSetting("splice-labels", "true") !== "false", featureLabels: loadAtlasSetting("feature-labels", "true") !== "false", showIndividualTranscriptTracks: loadAtlasSetting("individual-transcripts", "false") === "true", intronHitboxDebug: false, architectureGeometryDebug: new URLSearchParams(location.search).get("debugArchitecture") === "1", annotationRenderLevel: 0, architectureEligibility: new Map(), focus: null, view: null, viewpoint: "genome", zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, orientationAnimating: false, spaceHeld: false, layer: ["cytobands", "gene-density", "protein-density", "gc-content"].includes(storedLayer) ? storedLayer : "cytobands", frameMode: loadAtlasSetting("six-frames", "false") === "true" ? "six" : "off", viewMode: "map", layout: [], geneLabelHits: [], unifiedFeatureHits: [], geneSpanHits: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredHit: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0, orientationPreference: initialOrientation, geneSets: restoreGeneSets(), activeGeneSet: null, miniDrag: null, spatialRequest: 0, navigationRequest: 0, lastMolecularLayout: null, experimentalTracks: restoreExperimentalTracks(), trackPanelHeight: 270, trackPanelOpen: false, trackData: new Map(), trackRequestKey: "" };
 if (spliceModeEl) spliceModeEl.value = state.spliceMode;
 if (spliceSpacingEl) spliceSpacingEl.value = String(state.spliceSpacing);
 if (spliceLabelsEl) spliceLabelsEl.checked = state.spliceLabels;
 if (featureLabelsEl) featureLabelsEl.checked = state.featureLabels;
 if (individualTracksEl) individualTracksEl.checked = state.showIndividualTranscriptTracks;
 if (snapSettingEl) snapSettingEl.checked = state.snapEnabled;
+if (layerEl) layerEl.value = state.layer;
 const spliceJunctionColor = "#E8BD67";
 const hiddenDiagnosticLayers = new Set();
 window.genomeAtlas = Object.freeze({
@@ -350,6 +352,7 @@ legendPreference.onchange = () => {
   showLegend();
 };
 const framesControl = document.querySelector("#setting-six-frames");
+framesControl.checked = state.frameMode === "six";
 framesControl.onchange = () => {
   state.frameMode = framesControl.checked ? "six" : "off";
   draw();
@@ -3072,6 +3075,16 @@ minimapSetting.onchange = () => {
   saveAtlasSetting("show-minimap", String(minimapSetting.checked));
   syncNavigatorPreference();
 };
+function syncZoomNavigatorPreference() {
+  const visible = loadAtlasSetting("show-zoom-navigator", "true") !== "false";
+  zoomNavigatorSetting.checked = visible;
+  zoomNavigator.hidden = !visible;
+}
+syncZoomNavigatorPreference();
+zoomNavigatorSetting.onchange = () => {
+  saveAtlasSetting("show-zoom-navigator", String(zoomNavigatorSetting.checked));
+  zoomNavigator.hidden = !zoomNavigatorSetting.checked;
+};
 touchSelect.checked = loadAtlasSetting("touch-select", "false") === "true";
 touchSelect.onchange = () => saveAtlasSetting("touch-select", String(touchSelect.checked));
 canvas.addEventListener("wheel", handleWheel, { passive: false });
@@ -3211,7 +3224,8 @@ function applyTheme(name) {
   document.documentElement.dataset.theme = themeName;
   localStorage.setItem("genome-atlas-theme", themeName);
   if (themeToggle) { themeToggle.checked = themeName === "light"; themeToggle.setAttribute("aria-checked", String(themeToggle.checked)); }
-  if (themeLabel) themeLabel.textContent = themeName === "light" ? "Dark" : "Light";
+  if (themeLabel) themeLabel.textContent = themeName === "light" ? "Light" : "Dark";
+  themeToggle?.setAttribute("aria-label", "Use light theme");
   overviewKey = "";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeName === "light" ? "#e9eef1" : "#090d12");
   showLegend(); draw(); nucleusRenderer?.render();
@@ -3228,8 +3242,82 @@ spliceLabelsEl?.addEventListener("change", () => { state.spliceLabels = spliceLa
 featureLabelsEl?.addEventListener("change", () => { state.featureLabels = featureLabelsEl.checked; saveAtlasSetting("feature-labels", state.featureLabels); scheduleDraw(); });
 individualTracksEl?.addEventListener("change", () => { state.showIndividualTranscriptTracks = individualTracksEl.checked; saveAtlasSetting("individual-transcripts", state.showIndividualTranscriptTracks); scheduleDraw(); });
 snapSettingEl?.addEventListener("change", () => { state.snapEnabled = snapSettingEl.checked; saveAtlasSetting("snap", state.snapEnabled); });
+framesControl.addEventListener("change", () => saveAtlasSetting("six-frames", String(framesControl.checked)));
+layerEl.addEventListener("change", () => saveAtlasSetting("layer", state.layer));
+const settingsCategoryButtons = [...settingsPanel.querySelectorAll("[data-settings-category]")];
+const settingsPages = [...settingsPanel.querySelectorAll("[data-settings-page]")];
+const settingsSearch = document.querySelector("#settings-search"), settingsContent = document.querySelector("#settings-content");
+const settingsNoResults = settingsPanel.querySelector(".settings-no-results");
+let selectedSettingsCategory = "general";
+function selectSettingsCategory(category) {
+  selectedSettingsCategory = category;
+  settingsCategoryButtons.forEach(button => {
+    const active = button.dataset.settingsCategory === category;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  if (settingsSearch.value.trim()) { filterSettings(settingsSearch.value); return; }
+  settingsPages.forEach(page => { page.hidden = page.dataset.settingsPage !== category; });
+  settingsNoResults.hidden = true;
+}
+function filterSettings(value) {
+  const query = value.trim().toLocaleLowerCase();
+  settingsContent.querySelectorAll(".settings-search-heading").forEach(heading => heading.remove());
+  const matchesByPage = new Map();
+  for (const page of settingsPages) {
+    const category = settingsCategoryButtons.find(button => button.dataset.settingsCategory === page.dataset.settingsPage)?.textContent.trim() || "";
+    const categoryMatches = query && category.toLocaleLowerCase().includes(query);
+    const rows = [...page.querySelectorAll("[data-setting-row]")];
+    const matches = rows.filter(row => !query || categoryMatches || `${row.textContent} ${row.dataset.search || ""}`.toLocaleLowerCase().includes(query));
+    rows.forEach(row => { row.hidden = Boolean(query) && !matches.includes(row); });
+    if (query) {
+      page.hidden = matches.length === 0;
+      matchesByPage.set(page, matches);
+    }
+  }
+  if (!query) {
+    settingsPages.forEach(page => { const note = page.querySelector(".settings-general-note"); if (note) note.hidden = false; });
+    selectSettingsCategory(selectedSettingsCategory); return;
+  }
+  const matchingPages = [...matchesByPage].filter(([, rows]) => rows.length);
+  const showCategoryHeadings = matchingPages.length > 1;
+  for (const [page] of matchingPages) {
+    const note = page.querySelector(".settings-general-note");
+    if (note) note.hidden = !"application preferences saved browser".includes(query);
+    if (showCategoryHeadings) {
+      const heading = document.createElement("h2");
+      heading.className = "settings-search-heading";
+      heading.textContent = settingsCategoryButtons.find(button => button.dataset.settingsCategory === page.dataset.settingsPage)?.textContent.trim() || "";
+      page.prepend(heading);
+    }
+  }
+  settingsNoResults.hidden = matchingPages.length > 0;
+}
+settingsCategoryButtons.forEach(button => button.addEventListener("click", () => selectSettingsCategory(button.dataset.settingsCategory)));
+settingsSearch.addEventListener("input", () => filterSettings(settingsSearch.value));
+document.querySelector("#settings-defaults").addEventListener("click", () => {
+  const defaults = { "splice-mode": "all", "splice-spacing": "14", "splice-labels": "true", "feature-labels": "true", "individual-transcripts": "false", "six-frames": "false", "snap": "true", "show-legend": "true", "show-zoom-navigator": "true", "touch-select": "false", "show-minimap": String(!compactLayout.matches) };
+  Object.entries(defaults).forEach(([key, value]) => saveAtlasSetting(key, value));
+  for (const [key, value] of Object.entries(defaults)) {
+    const control = document.querySelector(`#setting-${key}`);
+    if (control) control.type === "checkbox" ? control.checked = value === "true" : control.value = value;
+  }
+  state.spliceMode = "all"; state.spliceSpacing = 14; state.spliceLabels = true; state.featureLabels = true;
+  state.showIndividualTranscriptTracks = false; state.expandedTranscriptAccessions.clear(); state.frameMode = "off"; state.snapEnabled = true;
+  applyTheme("dark"); applyPalette("atlas"); applyAminoPalette("electric");
+  state.orientationPreference = compactLayout.matches ? "orthogonal" : "adaptive";
+  localStorage.setItem("genome-atlas-orientation", state.orientationPreference);
+  orientationEl.value = state.orientationPreference; state.locked = false;
+  if (state.view && state.focus) { const focal = state.view.screenToWorld(state.view.viewportCenter); state.view.setOrientationPreference(state.orientationPreference).setOrientationLock(null).centerOn({ x: focal.x, y: focal.y }).constrainToAxis(state.focus.length); }
+  const lockButton = document.querySelector("#lock"); lockButton.textContent = "⌁"; lockButton.title = "Lock orientation";
+  state.layer = "cytobands"; layerEl.value = state.layer; localStorage.setItem("genome-atlas-layer", state.layer);
+  minimapSetting.checked = defaults["show-minimap"] === "true"; syncNavigatorPreference();
+  zoomNavigatorSetting.checked = true; zoomNavigator.hidden = false;
+  showLegend(); scheduleDraw();
+});
 searchEl.addEventListener("input", () => updateResults(searchEl.value)); searchEl.addEventListener("keydown", e => { if (e.key === "Escape") { resultsEl.style.display = "none"; searchEl.blur(); } if (e.key === "Enter") { if (isGeneListInput(searchEl.value)) { e.preventDefault(); submitGeneList(searchEl.value); } else resultsEl.querySelector("button")?.click(); } });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !settingsPanel.hidden) { e.preventDefault(); settingsPanel.hidden = true; settingsToggle?.setAttribute("aria-expanded", "false"); return; }
   if (e.key === "Escape" && state.drawerOpen) { e.preventDefault(); closeGeneDrawer(); return; }
   const editing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.target?.isContentEditable;
   if (editing || e.target?.closest?.("#zoom-navigator")) return;
