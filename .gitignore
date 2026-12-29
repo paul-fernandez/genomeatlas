@@ -39,3 +39,16 @@ node_modules/
 .env.*
 reference-manager/
 reference_manager/
+
+# GitHub infrastructure and desktop source
+!/.github/
+!/desktop/
+
+# Desktop build output
+/desktop/node_modules/
+/desktop/dist/
+/desktop/out/
+/desktop/release/
+*.AppImage
+*.dmg
+*.exe
