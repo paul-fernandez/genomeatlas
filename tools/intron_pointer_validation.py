@@ -123,7 +123,7 @@ for symbol in ("LPAR1", "MBNL1", "BRCA1"):
                 cdp.call("Input.dispatchMouseEvent", {"type":"mouseWheel","x":rect["left"]+x,"y":rect["top"]+y,"deltaY":-120,"deltaX":0})
             wait_for("window.genomeAtlas.getState().viewpoint==='sequence'", timeout=12, message=f"{symbol} nucleotide zoom at intron")
         else:
-            cdp.evaluate(f"(()=>{{const v=document.querySelector('#viewpoint');v.value={json.dumps(viewpoint)};v.dispatchEvent(new Event('change',{{bubbles:true}}))}})()")
+            cdp.evaluate(f"(()=>{{document.querySelector('[data-zoom-view='+{json.dumps(viewpoint)}+']').click()}})()")
         wait_for(f"window.genomeAtlas.getState().viewpoint==={json.dumps(viewpoint)}", message=f"{symbol} {viewpoint} viewpoint")
         # Wait for architecture hits to be repainted after camera animation.
         wait_for("window.genomeAtlas.getUnifiedFeatureHits().some(h=>h.feature[0]==='i'&&h.feature[3]===window.genomeAtlas.getState().selectedGene.id&&h.halfHeight===13)", timeout=20, message=f"{symbol} {viewpoint} intron annotations")

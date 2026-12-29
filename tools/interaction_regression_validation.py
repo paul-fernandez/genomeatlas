@@ -107,7 +107,7 @@ for symbol in os.environ.get("GENOME_ATLAS_SYMBOLS", "MBNL1,GSN,PARP8,KIF1C,KIF3
     wait_for(f"window.genomeAtlas.getState().selectedGene?.symbol==={json.dumps(symbol)}", label=f"{symbol} search navigation")
     assert not cdp.evaluate("window.genomeAtlas.getState().drawerOpen"), f"search opened drawer for {symbol}"
 
-    cdp.evaluate("(()=>{const v=document.querySelector('#viewpoint');v.value='chromosome';v.dispatchEvent(new Event('change',{bubbles:true}))})()")
+    cdp.evaluate("(()=>{document.querySelector('[data-zoom-view=chromosome]').click()})()")
     wait_for("(()=>{const s=window.genomeAtlas.getState();return s.viewpoint==='chromosome'&&s.visibleInterval.end-s.visibleInterval.start>50_000_000})()", timeout=15, label=f"{symbol} chromosome camera range")
     prior = None
     stable = 0
@@ -184,7 +184,7 @@ for symbol in os.environ.get("GENOME_ATLAS_SYMBOLS", "MBNL1,GSN,PARP8,KIF1C,KIF3
         select_rendered_feature(exon_hit, "e")
         expected_interval = cdp.evaluate("window.genomeAtlas.getState().selectedInterval")
         for viewpoint in ("sequence", "transcripts", "neighborhood"):
-            cdp.evaluate(f"(()=>{{const v=document.querySelector('#viewpoint');v.value={json.dumps(viewpoint)};v.dispatchEvent(new Event('change',{{bubbles:true}}))}})()")
+            cdp.evaluate(f"(()=>{{document.querySelector('[data-zoom-view='+{json.dumps(viewpoint)}+']').click()}})()")
             time.sleep(.38)
             retained = cdp.evaluate("window.genomeAtlas.getState().selectedInterval")
             assert retained and retained["start"] == expected_interval["start"] and retained["end"] == expected_interval["end"], f"{symbol} selection lost while navigating to {viewpoint}: {retained}"
@@ -197,10 +197,11 @@ for symbol in os.environ.get("GENOME_ATLAS_SYMBOLS", "MBNL1,GSN,PARP8,KIF1C,KIF3
                 assert after_pan["properties"], f"{symbol} sequence properties closed during panning"
                 screenshot = cdp.call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})
                 Path(f"artifacts/browser-validation/selection-persistent-{symbol.lower()}.png").write_bytes(base64.b64decode(screenshot["data"]))
-        # Leave molecular views through an explicit chromosome zoom-out; both
-        # the committed feature and sequence-properties panel should clear.
-        cdp.evaluate("(()=>{const v=document.querySelector('#viewpoint');v.value='chromosome';v.dispatchEvent(new Event('change',{bubbles:true}))})()")
-        wait_for("!window.genomeAtlas.getState().selectedInterval&&!window.genomeAtlas.getState().selectedFeature&&!document.querySelector('#context').classList.contains('show')", label=f"{symbol} molecular selection clear at chromosome scale")
+        # The zoom navigator changes scale without replacing the committed interval.
+        cdp.evaluate("document.querySelector('[data-zoom-view=chromosome]').click()")
+        wait_for("window.genomeAtlas.getState().viewpoint==='chromosome'", label=f"{symbol} chromosome shortcut")
+        retained = cdp.evaluate("window.genomeAtlas.getState().selectedInterval")
+        assert retained and retained["start"] == expected_interval["start"] and retained["end"] == expected_interval["end"], f"{symbol} chromosome shortcut changed selection"
 
     # Reopen deliberately, then prove wheel/pan do not dismiss; a stationary
     # empty-canvas click does.

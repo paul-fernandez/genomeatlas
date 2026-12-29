@@ -12,7 +12,7 @@ coverage = set()
 for index in range(50):
     cdp.evaluate("""(() => {
       if (document.querySelector('#gene-drawer').classList.contains('open')) document.querySelector('#gene-drawer-close').click();
-      const v=document.querySelector('#viewpoint'); v.value='chromosome'; v.dispatchEvent(new Event('change'));
+      document.querySelector('[data-zoom-view=chromosome]').click();
     })()""")
     wait_for("genomeAtlas.getState().viewpoint==='chromosome' && genomeAtlas.getGeneLabelHits().length>50")
     if index % 2:

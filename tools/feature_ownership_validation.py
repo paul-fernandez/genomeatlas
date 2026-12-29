@@ -19,7 +19,7 @@ for symbol in ("MBNL1", "GSN", "PARP8", "LPAR1", "chr12:65,479,540-65,804,882"):
             if not cdp.evaluate("genomeAtlas.getState().selectedGene"):
                 print("NOT TESTED", symbol, "coordinate-only view has no focused gene", flush=True)
                 break
-            cdp.evaluate(f"document.querySelector('#viewpoint').value='{view}'; document.querySelector('#viewpoint').dispatchEvent(new Event('change'))")
+            cdp.evaluate(f"document.querySelector('[data-zoom-view={view}]').click()")
             time.sleep(.5)
             wait_for("genomeAtlas.getUnifiedFeatureHits().some(h=>h.feature[3]===genomeAtlas.getState().selectedGene?.id)", timeout=12, label=f"{symbol} {view} annotations")
             for kind in ("e", "i", "s"):
