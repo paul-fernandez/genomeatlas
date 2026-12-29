@@ -1,5 +1,4 @@
 #atlas, #nucleus, #mini { touch-action: none; }
-.mobile-actions { display: none; }
 
 @media (max-width: 1050px) {
   :root {
@@ -9,26 +8,10 @@
     --compact-bottom: max(8px, env(safe-area-inset-bottom));
   }
   .stage { width: 100%; height: 100dvh; }
-  .top { left: var(--compact-left); right: var(--compact-right); top: var(--compact-top); flex-wrap: nowrap; }
-  .top .searchbox { width: 100%; max-width: none; min-width: 0; }
   .searchbox input { width: 100%; font-size: 16px; }
-  .views { left: var(--compact-left); top: calc(var(--compact-top) + 48px); transform: none; }
-  .view-tab { height: 36px; padding-inline: 7px; }
-  .mobile-actions { position: fixed; display: flex; z-index: 5; gap: 4px; right: var(--compact-right); top: calc(var(--compact-top) + 49px); }
-  .mobile-actions .tool { min-height: 40px; padding-inline: 6px; font-size: 11px; }
-  #touch-select[aria-pressed="true"] { border-color: var(--mint); color: var(--mint); }
-  .topright, .top > #layer, .top > #sets-toggle { display: none; }
-  .mobile-controls-open .topright { display: flex; flex-wrap: wrap; justify-content: flex-end; left: auto; right: var(--compact-right); top: calc(var(--compact-top) + 145px); padding: 4px; background: var(--panel); }
-  .mobile-controls-open .top > #layer, .mobile-controls-open .top > #sets-toggle { display: block; position: fixed; top: calc(var(--compact-top) + 97px); }
-  .mobile-controls-open .top > #layer { left: var(--compact-left); max-width: 48vw; }
-  .mobile-controls-open .top > #sets-toggle { right: var(--compact-right); }
-  .legend { top: calc(var(--compact-top) + 96px); right: var(--compact-right); max-width: calc(100% - 24px); font-size: 10px; }
-  .mobile-controls-open .legend { visibility: hidden; }
   .viewpoint, .viewpoint.above-mini { right: var(--compact-right); bottom: var(--compact-bottom); min-height: 38px; }
-  .minimap { visibility: hidden; pointer-events: none; right: var(--compact-right); bottom: calc(var(--compact-bottom) + 44px); }
-  .mobile-nav-open .minimap { visibility: visible; pointer-events: auto; }
+  .minimap { right: var(--compact-right); bottom: calc(var(--compact-bottom) + 44px); }
   .settings-panel, .sets-panel, .dataset-panel, .nucleus-hud {
-    top: calc(var(--compact-top) + 96px);
     max-height: calc(100dvh - var(--compact-top) - var(--compact-bottom) - 108px);
     overflow: auto;
     overscroll-behavior: contain;
@@ -50,7 +33,6 @@
   .track-resize { height: 14px; touch-action: none; }
 }
 @media (max-width: 390px) {
-  .views { gap: 0; padding-inline: 2px; }
   .view-tab { padding-inline: 5px; font-size: 11px; }
 }
 .mobile-sheet-controls { display: none; }
@@ -58,15 +40,145 @@
   .mobile-sheet-controls { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 4px; }
   .context.mobile-sheet-expanded.show { max-height: 64dvh; }
 }
-@media (max-width: 430px) {
-  .mobile-actions .tool { min-width: 38px; padding-inline: 5px; }
-}
-@media (max-width: 1050px) {
-  .nucleus-mode #mobile-nav, .nucleus-mode #touch-select { display: none; }
-}
 @media (max-width: 1050px) {
   .track-panel header { flex-wrap: wrap; }
   .track-panel header strong { flex-basis: 100%; }
   .track-panel header small { flex: 1; min-width: 0; }
   .track-form { overflow-y: auto; overscroll-behavior: contain; }
 }
+
+
+#atlas-toolbar {
+  position: fixed;
+  z-index: 10;
+  inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto max(8px, env(safe-area-inset-left));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+#atlas-toolbar:has(#results[style*="display: block"]) { z-index: 12; }
+#atlas-toolbar .searchbox {
+  width: min(100%, 24rem);
+  pointer-events: auto;
+}
+#atlas-toolbar .searchbox input { min-width: 0; }
+#atlas-toolbar .search-results {
+  top: calc(100% + 4px);
+  z-index: 1;
+  width: min(100%, 24rem);
+  max-height: min(55dvh, calc(100dvh - var(--toolbar-bottom, 104px) - 12px));
+  pointer-events: auto;
+}
+.navigation-row {
+  margin-inline-start: auto;
+  max-width: 100%;
+  --toolbar-control-height: 38px;
+  --toolbar-control-radius: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+}
+#atlas-toolbar .views {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+  flex-wrap: wrap;
+  padding: 2px;
+  border-radius: var(--toolbar-control-radius);
+  pointer-events: auto;
+}
+#atlas-toolbar .view-tab { height: calc(var(--toolbar-control-height) - 6px); }
+.navigation-row > .tool {
+  height: var(--toolbar-control-height);
+  border-radius: var(--toolbar-control-radius);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.navigation-row > .icon { width: var(--toolbar-control-height); padding: 0; font-size: 19px; }
+.legend, .settings-panel, .sets-panel, .dataset-panel, .nucleus-hud {
+  top: calc(var(--toolbar-bottom, 104px) + 6px);
+}
+@media (max-width: 1050px) {
+  .navigation-row { --toolbar-control-height: 40px; }
+  .settings-panel, .sets-panel, .dataset-panel {
+    max-height: calc(100dvh - var(--toolbar-bottom, 104px) - 14px);
+  }
+}
+
+#legend {
+  position: fixed;
+  z-index: 3;
+  --legend-top: calc(var(--toolbar-bottom, 104px) + 6px);
+  top: var(--legend-top);
+  right: max(8px, env(safe-area-inset-right));
+  width: max-content;
+  min-width: 112px;
+  max-width: calc(100vw - 16px);
+  max-height: max(0px, min(55dvh, calc(100dvh - var(--legend-top) - var(--track-reserved, 0px) - 12px)));
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 11px;
+}
+body.gene-drawer-open #legend {
+  --legend-top: calc(var(--gene-drawer-top) + var(--drawer-height) + 6px);
+}
+#legend[hidden], body:has(#results[style*="display: block"]) #legend { display: none; }
+#legend h3 { margin: 0 0 2px; color: var(--muted); font-size: 10px; }
+#legend section + section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+#legend ul { margin: 0; padding: 0; list-style: none; }
+#legend li { display: flex; gap: 6px; align-items: center; min-height: 15px; }
+#legend li i { flex: 0 0 9px; height: 9px; border-radius: 2px; }
+.legend-ramp { height: 7px; border-radius: 2px; }
+.legend-scale { display: flex; justify-content: space-between; gap: 5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+@media (max-width: 1050px) {
+  #legend { max-height: max(0px, min(36dvh, calc(100dvh - var(--legend-top) - var(--track-reserved, 0px) - 12px))); }
+}
+
+#atlas-toolbar .search-icon {
+  position: relative;
+  flex: 0 0 12px;
+  height: 12px;
+  margin: -2px 3px 0 0;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.search-icon::after {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 1.5px;
+  right: -4px;
+  bottom: -2px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  background: currentColor;
+}
+#context.molecular-context.show:has([data-selection-summary]) {
+  --selection-top: calc(var(--toolbar-bottom, 104px) + 6px);
+  top: var(--selection-top);
+  bottom: auto;
+  left: max(8px, env(safe-area-inset-left));
+  right: auto;
+  width: min(24rem, calc(100% - max(8px, env(safe-area-inset-left)) - max(8px, env(safe-area-inset-right))));
+  max-width: none;
+  max-height: max(0px, min(33dvh, calc(100dvh - var(--selection-top) - var(--track-reserved, 0px) - 8px)));
+}
+body.gene-drawer-open #context.molecular-context.show:has([data-selection-summary]) {
+  --selection-top: calc(var(--gene-drawer-top) + var(--drawer-height) + 6px);
+}
+#context.molecular-context.mobile-sheet-expanded.show:has([data-selection-summary]) {
+  max-height: max(0px, min(64dvh, calc(100dvh - var(--selection-top) - var(--track-reserved, 0px) - 8px)));
+}
+body:has(#results[style*="display: block"]) #context:has([data-selection-summary]) { visibility: hidden; }

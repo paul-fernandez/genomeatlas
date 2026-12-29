@@ -94,6 +94,7 @@ modelFileEl.addEventListener("change", async () => {
 });
 const palette = { gneg: "#dce1e3", gpos25: "#b7c0c5", gpos50: "#7f8a91", gpos75: "#505b63", gpos100: "#26323a", acen: "#df9d80", gvar: "#72828d", stalk: "#a6b7b3" };
 const dnaPalettes = {
+  atlas: { A: "#4385FF", T: "#41D9A0", G: "#F04D52", C: "#FFD34D" },
   classic: { A: "#ffcc33", C: "#3399ff", G: "#33cc66", T: "#ff3344" }, electric: { A: "#ffe600", C: "#00c8ff", G: "#00f58a", T: "#ff315d" },
   primary: { A: "#facc15", C: "#2563eb", G: "#16a34a", T: "#dc2626" }, jewel: { A: "#f4c95d", C: "#4f83cc", G: "#3da58a", T: "#c94f69" },
   oceanfire: { A: "#ffca58", C: "#19a7ce", G: "#55c6a9", T: "#ff6542" }, highlighter: { A: "#ffff00", C: "#00e5ff", G: "#39ff14", T: "#ff1744" },
@@ -112,7 +113,7 @@ const aminoPalettes = {
   scientific: { basic: "#0072b2", acidic: "#d55e00", polar: "#009e73", aliphatic: "#e6ab02", aromatic: "#cc79a7", special: "#666666" },
 };
 const transcriptColors = { coding: "#788CE0", utr5: "#B18AE2", utr3: "#D9A75F", noncoding: "#69B8C5", intron: "#737E8C", alternative: "#50E5C7" };
-let paletteName = localStorage.getItem("genome-atlas-dna-palette") in dnaPalettes ? localStorage.getItem("genome-atlas-dna-palette") : "electric";
+let paletteName = localStorage.getItem("genome-atlas-dna-palette") in dnaPalettes ? localStorage.getItem("genome-atlas-dna-palette") : "atlas";
 let aminoPaletteName = localStorage.getItem("genome-atlas-amino-palette") in aminoPalettes ? localStorage.getItem("genome-atlas-amino-palette") : "electric";
 let bioColors = { dna: dnaPalettes[paletteName], transcript: transcriptColors }; if (paletteEl) paletteEl.value = paletteName;
 let aminoColors = aminoPalettes[aminoPaletteName];
@@ -131,7 +132,7 @@ function restoreGeneSets() { try { const value = JSON.parse(localStorage.getItem
 const compactLayout = matchMedia("(max-width: 1050px)");
 const storedOrientation = localStorage.getItem("genome-atlas-orientation");
 const initialOrientation = storedOrientation || (compactLayout.matches ? "orthogonal" : "adaptive");
-const touchSelect = document.querySelector("#touch-select");
+const touchSelect = document.querySelector("#setting-touch-select");
 
 orientationEl.value = initialOrientation;
 function restoreExperimentalTracks() { try { const value = JSON.parse(localStorage.getItem("genome-atlas-experimental-tracks") || "[]"); return Array.isArray(value) ? value.filter(track => track && track.table && track.assembly).map(track => ({ ...track, id: String(track.id || crypto.randomUUID()), enabled: track.enabled !== false, type: ["interval", "signal", "variant", "heatmap", "interaction"].includes(track.type) ? track.type : "interval", color: /^#[\da-f]{6}$/i.test(track.color) ? track.color : "#e5a34e", height: Math.max(42, Math.min(180, Number(track.height) || 64)) })) : []; } catch { return []; } }
@@ -286,14 +287,20 @@ function densityFor(chr, codingOnly = false) {
   }
   bins = { step, values }; state.density.set(key, bins); return bins;
 }
-const gcStops = [[25, [32, 77, 145]], [35, [76, 139, 197]], [45, [222, 226, 222]], [55, [239, 145, 75]], [65, [177, 42, 48]]];
+const gcStops = [[67, 133, 255], [176, 181, 188], [240, 77, 82]];
+const gcGradient = "linear-gradient(90deg,#4385FF,#B0B5BC,#F04D52)";
+const unknownBaseColor = () => themeName === "light" ? "#52616c" : "#aeb9bf";
+const lightAtlasDNA = { A: "#1558C2", T: "#087453", G: "#B62135", C: "#806000" };
+const dnaColor = base => (paletteName === "atlas" && themeName === "light" ? lightAtlasDNA : bioColors.dna)[base] || unknownBaseColor();
+let renderedSequenceMode = "none";
+let renderedComposition = null;
+const gcColors = Array.from({ length: 1001 }, (_, index) => {
+  const position = index / 500, segment = position < 1 ? 0 : 1;
+  const fraction = position - segment;
+  return `rgb(${gcStops[segment].map((channel, i) => Math.round(channel + (gcStops[segment + 1][i] - channel) * fraction)).join(" ")})`;
+});
 function gcColor(percent) {
-  if (!Number.isFinite(percent)) return "#5e666c";
-  const value = clamp(percent, 25, 65);
-  let index = gcStops.findIndex((stop, i) => i < gcStops.length - 1 && value <= gcStops[i + 1][0]);
-  if (index < 0) index = gcStops.length - 2;
-  const [a, c0] = gcStops[index], [b, c1] = gcStops[index + 1], t = (value - a) / (b - a);
-  return `rgb(${c0.map((c, i) => Math.round(c + (c1[i] - c) * t)).join(" ")})`;
+  return Number.isFinite(percent) ? gcColors[Math.round(clamp(percent, 0, 100) * 10)] : unknownBaseColor();
 }
 function gcForDisplay(chr, step) {
   const source = state.gc.get(chr.name); if (!source) return [];
@@ -333,27 +340,60 @@ function globalDensityMax(codingOnly = false) {
   for (const chr of state.data.chromosomes) for (const value of densityFor(chr, codingOnly).values) maximum = Math.max(maximum, value);
   densityMaxima.set(key, maximum); return maximum;
 }
+const legendPreference = document.querySelector("#setting-show-legend");
+legendPreference.checked = loadAtlasSetting("show-legend", "true") !== "false";
+legendPreference.onchange = () => {
+  saveAtlasSetting("show-legend", String(legendPreference.checked));
+  showLegend();
+};
+const framesControl = document.querySelector("#setting-six-frames");
+framesControl.onchange = () => {
+  state.frameMode = framesControl.checked ? "six" : "off";
+  draw();
+};
+const legendArchitecture = new Set();
+let drewAminoAcids = false;
+let legendKey = "";
 function showLegend() {
-  const molecular = viewpointEl.value === "sequence" || viewpointEl.value === "transcripts";
-  if (state.layer === "cytobands" && !molecular && viewpointEl.value !== "neighborhood") {
-    legendEl.innerHTML = '<span>p / q arms</span> · <i style="background:#df9d80"></i>centromere · <i style="background:#dce1e3"></i>cytobands · <i style="background:#70d8bd"></i>protein-coding → · <i style="background:#b88be2"></i>lncRNA ◆ · <i style="background:#78afe5"></i>small ncRNA ○ · <i style="background:#7f8a96"></i>pseudogene □';
-  } else if (viewpointEl.value === "sequence") {
-    const t = bioColors.transcript, d = bioColors.dna;
-    legendEl.innerHTML = `<span>DNA</span> <i style="background:${d.A}"></i>A <i style="background:${d.C}"></i>C <i style="background:${d.G}"></i>G <i style="background:${d.T}"></i>T · <i style="background:${t.coding}"></i>CDS <i style="background:${t.utr5}"></i>5′ UTR <i style="background:${t.utr3}"></i>3′ UTR <i style="background:${t.noncoding}"></i>noncoding exon <i style="background:${t.intron}"></i>intron <i style="background:${spliceJunctionColor}"></i>alternative junction <i style="border:1px solid ${selectionColor()};background:transparent"></i>selection outline <button class="tool" data-frames-toggle aria-pressed="${state.frameMode === "six"}" style="height:25px;padding:0 7px;margin-left:7px">6 frames</button><span style="margin-left:6px">AA ${aminoPaletteName}: <i style="background:${aminoColors.basic}"></i>basic <i style="background:${aminoColors.acidic}"></i>acidic <i style="background:${aminoColors.polar}"></i>polar <i style="background:${aminoColors.aliphatic}"></i>aliphatic <i style="background:${aminoColors.aromatic}"></i>aromatic <i style="background:${aminoColors.special}"></i>special</span>`;
-  } else if (molecular) {
-    const t = bioColors.transcript; legendEl.innerHTML = `<i style="background:${t.coding}"></i>CDS · <i style="background:${t.utr5}"></i>5′ UTR · <i style="background:${t.utr3}"></i>3′ UTR · <i style="background:${t.noncoding}"></i>noncoding exon · <i style="background:${t.intron}"></i>intron · <i style="background:${spliceJunctionColor}"></i>alternative junction · <i style="border:1px solid ${selectionColor()};background:transparent"></i>selection outline`;
-  } else if (viewpointEl.value === "neighborhood") {
-    const t = bioColors.transcript; legendEl.innerHTML = `<i style="background:${t.coding}"></i>CDS · <i style="background:${t.utr5}"></i>5′ UTR · <i style="background:${t.utr3}"></i>3′ UTR · <i style="background:${t.noncoding}"></i>noncoding exon · <i style="background:${t.intron}"></i>intron · <i style="background:${spliceJunctionColor}"></i>alternative junction`;
-  } else if (state.layer === "gc-content") {
-    legendEl.innerHTML = '<i style="background:linear-gradient(90deg,#204d91,#4c8bc5,#dee2de,#ef914b,#b12a30)"></i>GC% · shared 25–65 scale · blue <25 · red >65 · GC / canonical bases; ambiguous bases excluded';
-  } else {
-    const maximum = globalDensityMax(state.layer === "protein-density");
-    legendEl.innerHTML = `<i style="background:linear-gradient(90deg,#194445,#55b89e,#d5eee0)"></i>${state.layer === "protein-density" ? "Protein-coding genes" : "All annotated genes"} overlapping each 1 Mb window · shared scale 0–${maximum}`;
+  if (framesControl.checked !== (state.frameMode === "six")) framesControl.checked = state.frameMode === "six";
+  if (!legendPreference.checked || state.viewMode === "nucleus") {
+    legendEl.hidden = true;
+    return;
   }
-  if (molecular) legendEl.insertAdjacentHTML("beforeend", ' · <span>Backbone GC · blue to red</span>');
-  const frames = legendEl.querySelector("[data-frames-toggle]");
-  if (frames) { const enabled = state.frameMode === "six"; frames.setAttribute("aria-pressed", String(enabled)); frames.classList.toggle("active", enabled); frames.style.borderColor = enabled ? "#70d8bd" : "#34424b"; frames.style.color = enabled ? "#9ee6d3" : "#dce4e9"; frames.onclick = () => { state.frameMode = enabled ? "off" : "six"; showLegend(); draw(); }; }
-  legendEl.classList.add("show");
+  const molecular = state.focus && ["sequence", "transcripts"].includes(viewpointEl.value);
+  const axisMode = molecular ? renderedSequenceMode : state.layer;
+  const architecture = [...legendArchitecture].sort().join(",");
+  const key = [axisMode, architecture, drewAminoAcids, themeName, paletteName, aminoPaletteName, Boolean(state.focus)].join("|");
+  if (key !== legendKey) {
+    legendKey = key;
+    const row = (label, color) => `<li><i aria-hidden="true" style="background:${color}"></i>${label}</li>`;
+    const section = (title, rows) => rows ? `<section><h3>${title}</h3><ul>${rows}</ul></section>` : "";
+    const gc = `<section><h3>GC composition</h3><div class="legend-ramp" style="background:${gcGradient}"></div><div class="legend-scale"><span>0%</span><span>50%</span><span>100%</span></div></section>`;
+    const items = [];
+    if (axisMode === "composition" || axisMode === "gc-content") items.push(gc);
+    if (axisMode === "cytobands") items.push(section("Chromosome", row("Cytobands", palette.gneg) + row("Centromere", palette.acen)));
+    if (axisMode === "gene-density" || axisMode === "protein-density") {
+      const label = axisMode === "protein-density" ? "Coding gene density" : "Gene density";
+      items.push(section(label, row("Low", state.focus ? "rgb(26 70 70)" : "rgb(24 66 69)") +
+        row("High", state.focus ? "rgb(26 210 190)" : "rgb(79 211 181)")));
+    }
+    if (axisMode === "bases" || axisMode === "letters") {
+      items.push(section("DNA", [["A", "Adenine"], ["T", "Thymine"], ["G", "Guanine"], ["C", "Cytosine"], ["N", "Unknown base"]]
+        .map(([base, name]) => row(`${base} · ${name}`, dnaColor(base))).join("")));
+    }
+    const transcriptEntries = [
+      ["CDS", transcriptColors.coding], ["5′ UTR", transcriptColors.utr5], ["3′ UTR", transcriptColors.utr3],
+      ["Noncoding exon", transcriptColors.noncoding], ["Intron", transcriptColors.intron], ["Splice junction", spliceJunctionColor],
+    ];
+    items.push(section("Transcript architecture", transcriptEntries.filter(([, color]) => legendArchitecture.has(color))
+      .map(([name, color]) => row(name, color)).join("")));
+    if (drewAminoAcids) {
+      items.push(section("Amino acids", [["K", "Basic"], ["D", "Acidic"], ["S", "Polar"], ["A", "Aliphatic"],
+        ["F", "Aromatic"], ["G", "Special"], ["*", "Stop"]].map(([base, label]) => row(label, aminoAcidColor(base))).join("")));
+    }
+    legendEl.innerHTML = items.join("");
+  }
+  legendEl.hidden = !legendEl.childElementCount;
 }
 const ideogramPaths = new Map();
 const exonLabelWidths = new Map();
@@ -502,18 +542,25 @@ function drawGenomicBackbone(chr, lo, hi) {
   };
   stroke(start, end, themeName === "light" ? "#7d909c" : "#526572");
   const range = hi - lo;
-  const step = gcStepForRange(range);
+  const target = Math.max(2, range / Math.max(64, Math.min(512, canvas.clientWidth)));
+  const magnitude = 10 ** Math.floor(Math.log10(target));
+  const step = [1, 2, 5, 10].map(value => value * magnitude).find(value => value >= target);
   // Keep coarse composition under pending sequence tiles. Fetch fine composition
   // only for a bounded interval where coarse bins would be visibly too wide.
-  if (range > 2500 && range <= 100_000) requestFineGC(chr, lo, hi, step);
+  if (range <= 250_000) {
+    const windowStep = step * 32;
+    requestFineGC(chr, Math.floor(lo / windowStep) * windowStep,
+      Math.min(chr.length, Math.ceil(hi / windowStep) * windowStep), step);
+  }
   const fine = state.gcWindow;
   const bins = fine?.chr === chr.name && fine.start <= lo && fine.end >= hi && fine.step === step
     ? fine.bins : gcForDisplay(chr, Math.max(100_000, step));
+  renderedComposition = { chromosome: chr.name, bins, step: bins === fine?.bins ? fine.step : Math.max(100_000, step) };
   if (bins.length) {
     const first = Math.max(0, Math.floor((lo - bins[0].start) / (bins === fine?.bins ? fine.step : Math.max(100_000, step))));
     for (let i = first; i < bins.length && bins[i].start < hi; i++) {
       const bin = bins[i];
-      if (bin.end <= lo || !bin.canonicalBases) continue;
+      if (bin.end <= lo) continue;
       stroke(worldPoint(Math.max(lo, bin.start)), worldPoint(Math.min(hi, bin.end)),
         gcColor(100 * bin.gcBases / bin.canonicalBases));
     }
@@ -576,7 +623,18 @@ function drawDetail(alpha = 1) {
     }
   }
   if (ideogram) ctx.restore();
-  if (molecularView) drawGenomicBackbone(chr, lo, hi);
+  const sequenceRange = hi - lo;
+  const drawLocalSequence = sequenceRange <= 2500 && !hiddenDiagnosticLayers.has("sequence");
+  const letterThreshold = renderedSequenceMode === "letters" ? 13 : 14;
+  const blockThreshold = ["bases", "letters"].includes(renderedSequenceMode) ? 1.1 : 1.25;
+  const requestedMode = view.scale >= letterThreshold ? "letters" : view.scale >= blockThreshold ? "bases" : "composition";
+  const localSequence = drawLocalSequence && state.sequenceReader
+    ? sequenceWindow(chr, Math.max(0, Math.floor(lo)), Math.min(chr.length, Math.ceil(hi))) : null;
+  const mode = !molecularView && !drawLocalSequence ? "none"
+    : localSequence?.loaded.includes(1) ? requestedMode : "composition";
+  renderedSequenceMode = mode;
+  renderedComposition = null;
+  if (molecularView && mode === "composition") drawGenomicBackbone(chr, lo, hi);
   const range = hi - lo;
   const rawTick = range / Math.max(2, view.height / 72), magnitude = 10 ** Math.floor(Math.log10(Math.max(1, rawTick)));
   const tickStep = [1, 2, 5, 10].map(v => v * magnitude).find(v => v >= rawTick) || 10 * magnitude;
@@ -747,7 +805,7 @@ function drawDetail(alpha = 1) {
       ctx.stroke(); ctx.restore();
     }
   }
-  if (annotationLevel && range <= 2500 && !hiddenDiagnosticLayers.has("sequence")) drawSequence(chr, lo, hi, range);
+  if (annotationLevel && range <= 2500 && !hiddenDiagnosticLayers.has("sequence")) drawSequence(chr, lo, hi, localSequence, mode);
   else if (/^(Loading reference sequence|Reference sequence unavailable|Sequence resolution reached|Sequence rendering failed)/.test(stateEl.textContent)) stateEl.textContent = "";
   ctx.restore();
 }
@@ -1079,6 +1137,7 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOf
     const feature = ["i", gap.start, gap.end, gene[5], "", gap.annotated ? "Annotated intron" : "Genomic gap between displayed exons", "intron", gene[3]];
     feature.transcriptIds = [...(gap.annotated?.transcripts || [])];
     feature.sharedIntron = gap.annotated;
+    legendArchitecture.add(transcriptColors.intron);
     stroke(path, same("i", gap) ? "#50E5C7" : transcriptColors.intron, same("i", gap) ? 3 : 1.1);
     if (state.intronHitboxDebug) stroke(path, "#48D9FF22", 26);
     state.unifiedFeatureHits.push({ unified: true, kind: "intron", path, tolerance: 13, halfHeight: 13, feature });
@@ -1086,7 +1145,7 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOf
   for (const block of blocks) {
     if (block.end <= lo || block.start >= hi) continue;
     const [a, b] = projectInterval(block), segment = [a, b];
-    for (const part of block.segments) if (part.end > lo && part.start < hi) stroke(projectInterval(part), part.color, 17);
+    for (const part of block.segments) if (part.end > lo && part.start < hi) { legendArchitecture.add(part.color); stroke(projectInterval(part), part.color, 17); }
     for (const bp of block.boundaries) if (bp >= lo && bp <= hi) {
       const p = base(worldPoint(bp));
       stroke([{ x: p.x - 8.5 * normal.x, y: p.y - 8.5 * normal.y }, { x: p.x + 8.5 * normal.x, y: p.y + 8.5 * normal.y }], "#E8D0A1", 1);
@@ -1145,6 +1204,7 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOf
     const branchFeature = ["s", junction.start, junction.end, gene[5], junction.transcripts.values().next().value, `${concise} · ${junction.transcripts.size} transcript accessions`, "alternative splice junction", junction.strand, 0];
     const path = [a, a1, b1, b], tolerance = Math.max(1.35, Math.min(6, laneSpacing * .44));
     branchFeature.spliceJunction = junction; state.unifiedFeatureHits.push({ unified: true, junction, path, tolerance, feature: branchFeature });
+    legendArchitecture.add(spliceJunctionColor);
     graphState.junctionPaths.push({ start: junction.start, end: junction.end, lane: laneIndex, color: junction.color, shoulderPx: +shoulderRun.toFixed(2), heightPx: height, path });
   }
   if (state.architectureGeometryDebug) {
@@ -1286,19 +1346,18 @@ function requestSequenceWindow(chr, start, end) {
   });
   for (const index of indices) requestSequenceTile(chr.name, index);
 }
-async function drawSequence(chr, lo, hi, range) {
+function drawSequence(chr, lo, hi, localSequence, lod) {
   if (!state.view) return;
   const start = Math.max(0, Math.floor(lo)), end = Math.min(chr.length, Math.ceil(hi));
   if (end <= start || end - start > 50_000) return;
   const a = state.view.worldToScreen({ x: start, y: 0 }), b = state.view.worldToScreen({ x: start + 1, y: 0 });
   const step = Math.hypot(b.x - a.x, b.y - a.y);
-  const lod = step >= 14 ? "letters" : step >= 1.25 ? "bases" : "composition";
   if (!state.sequenceReader) {
     stateEl.textContent = state.referenceLoadError || "Reference sequence unavailable · T2T 2bit index or sequence file failed to load";
     return;
   }
   requestSequenceWindow(chr, Math.max(0, start - sequenceTileSize), Math.min(chr.length, end + sequenceTileSize));
-  const window = state.currentSequence = sequenceWindow(chr, start, end), seq = window.sequence, loaded = window.loaded;
+  const window = state.currentSequence = localSequence || sequenceWindow(chr, start, end), seq = window.sequence, loaded = window.loaded;
   let failedTile = "";
   for (let index = Math.floor(start / sequenceTileSize); index <= Math.floor(Math.max(start, end - 1) / sequenceTileSize); index++) {
     const error = state.sequenceTileErrors?.get(`${chr.name}:${index}`);
@@ -1343,6 +1402,7 @@ async function drawSequence(chr, lo, hi, range) {
       const p0 = project(left), p1 = project(right), height = 42 / classes.size;
       let row = 0;
       for (const color of classes.values()) {
+        legendArchitecture.add(color);
         ctx.fillStyle = color + "66";
         ctx.fillRect(p0.x, p0.y - 9 + height * row++, p1.x - p0.x, height);
       }
@@ -1437,16 +1497,12 @@ async function drawSequence(chr, lo, hi, range) {
       for (let i = 0; i < seq.length; i++) {
         const p = worldPoint(start + i + .5); if (p.x < -12 || p.x > canvas.clientWidth + 12 || p.y < -12 || p.y > canvas.clientHeight + 12) continue;
         if (!loaded[i]) continue;
-        ctx.fillStyle = bioColors.dna[seq[i]] || "#aeb9bf"; ctx.fillText(seq[i], p.x, p.y);
-        const complement = ({ A: "T", C: "G", G: "C", T: "A" })[seq[i]] || "N"; ctx.fillStyle = bioColors.dna[complement] || "#aeb9bf"; ctx.fillText(complement, p.x + normal.x * 16, p.y + normal.y * 16);
+        ctx.fillStyle = dnaColor(seq[i]); ctx.fillText(seq[i], p.x, p.y);
+        const complement = ({ A: "T", C: "G", G: "C", T: "A" })[seq[i]] || "N"; ctx.fillStyle = dnaColor(complement); ctx.fillText(complement, p.x + normal.x * 16, p.y + normal.y * 16);
       }
     } else if (lod === "bases") {
       const complements = { A: "T", C: "G", G: "C", T: "A" };
-      for (let i = 0; i < seq.length; i++) { if (!loaded[i]) continue; const p = worldPoint(start + i + .5); if (p.x < -5 || p.x > canvas.clientWidth + 5) continue; const w = Math.max(1, step * .82); ctx.fillStyle = bioColors.dna[seq[i]] || "#aeb9bf"; ctx.fillRect(p.x - w / 2, p.y - 5, w, 10); ctx.fillStyle = bioColors.dna[complements[seq[i]] || "N"] || "#aeb9bf"; ctx.fillRect(p.x - w / 2, p.y + 13, w, 10); }
-    } else {
-      const bpPerBin = Math.max(2, Math.ceil(5 / Math.max(.01, step))), count = Math.ceil(seq.length / bpPerBin);
-      for (let bin = 0; bin < count; bin++) { const from = bin * bpPerBin, to = Math.min(seq.length, from + bpPerBin); let gc = 0, called = 0, at = 0; for (let i = from; i < to; i++) { if (!loaded[i]) continue; const base = seq[i]; if (base === "G" || base === "C") gc++; if ("ACGT".includes(base)) called++; if (base === "A" || base === "T") at++; } if (!called) continue; const p0 = project(start + from), p1 = project(start + to); ctx.fillStyle = gcColor(100 * gc / called); ctx.fillRect(Math.min(p0.x, p1.x), p0.y - 5, Math.max(2, Math.abs(p1.x - p0.x)), 10); ctx.fillStyle = at > gc ? "#7ea7ce" : "#df8e69"; ctx.fillRect(Math.min(p0.x, p1.x), p0.y + 13, Math.max(2, Math.abs(p1.x - p0.x)), 10); }
-      ctx.font = "9px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = "#dce5e9"; ctx.fillText("sequence composition · GC / AT", 8, baselineY - 17);
+      for (let i = 0; i < seq.length; i++) { if (!loaded[i]) continue; const p = worldPoint(start + i + .5); if (p.x < -5 || p.x > canvas.clientWidth + 5) continue; const w = Math.max(1, step * .82); ctx.fillStyle = dnaColor(seq[i]); ctx.fillRect(p.x - w / 2, p.y - 5, w, 10); ctx.fillStyle = dnaColor(complements[seq[i]] || "N"); ctx.fillRect(p.x - w / 2, p.y + 13, w, 10); }
     }
     const strandStart = project(start), strandEnd = project(end), leftIsStart = strandStart.x <= strandEnd.x;
     ctx.font = "10px system-ui"; ctx.fillStyle = "#dce5e9"; ctx.textAlign = leftIsStart ? "left" : "right"; ctx.fillText(leftIsStart ? "5′" : "3′", leftIsStart ? strandStart.x + 2 : strandEnd.x - 2, baselineY - 30);
@@ -1482,8 +1538,8 @@ async function drawSequence(chr, lo, hi, range) {
           const x = p.x + normal.x * y, sy = p.y + normal.y * y;
           if (x < -12 || x > canvas.clientWidth + 12 || sy < -12 || sy > canvas.clientHeight + 12) continue;
           const codonPixels = 3 * step, color = aminoAcidColor(amino[aa]);
-          if (codonPixels >= ctx.measureText(amino[aa]).width + 3) { ctx.fillStyle = color; ctx.fillText(amino[aa], x, sy); }
-          else if (codonPixels >= 3) { ctx.fillStyle = color + "b8"; ctx.fillRect(x - codonPixels / 2, sy - 5, codonPixels, 10); }
+          if (codonPixels >= ctx.measureText(amino[aa]).width + 3) { drewAminoAcids = true; ctx.fillStyle = color; ctx.fillText(amino[aa], x, sy); }
+          else if (codonPixels >= 3) { drewAminoAcids = true; ctx.fillStyle = color; ctx.fillRect(x - codonPixels / 2, sy - 5, codonPixels, 10); }
         }
       }
     }
@@ -1518,10 +1574,10 @@ async function drawSequence(chr, lo, hi, range) {
           const width = ctx.measureText(amino).width;
           if (codonPixels < width + 3) continue;
           if (split) { ctx.strokeStyle = "#d6b568"; ctx.lineWidth = 1; ctx.strokeRect(x - Math.min(9, codonPixels / 2), y - 10, Math.min(18, codonPixels), 20); }
-          ctx.fillStyle = aminoAcidColor(amino); ctx.fillText(amino, x, y);
+          drewAminoAcids = true; ctx.fillStyle = aminoAcidColor(amino); ctx.fillText(amino, x, y);
         } else {
           const blockWidth = Math.max(3, Math.min(codonPixels, canvas.clientWidth / 2));
-          ctx.fillStyle = aminoAcidColor(amino); ctx.fillRect(x - blockWidth / 2, y - 6, blockWidth, 12);
+          drewAminoAcids = true; ctx.fillStyle = aminoAcidColor(amino); ctx.fillRect(x - blockWidth / 2, y - 6, blockWidth, 12);
           if (split) { ctx.strokeStyle = "#e6d28f"; ctx.lineWidth = 1; ctx.strokeRect(x - blockWidth / 2, y - 6, blockWidth, 12); }
         }
       }
@@ -1545,7 +1601,7 @@ async function drawSequence(chr, lo, hi, range) {
   } catch (error) { console.warn("Reference sequence rendering failed", error); stateEl.textContent = `Sequence rendering failed · ${error.message}`; }
 }
 function drawMini() {
-  const showNavigator = state.viewMode === "map" && Boolean(state.focus);
+  const showNavigator = state.viewMode === "map" && Boolean(state.focus) && minimapSetting.checked;
   viewpointEl.classList.toggle("above-mini", showNavigator);
   mini.parentElement.style.display = showNavigator ? "block" : "none";
   if (!showNavigator) return;
@@ -1588,6 +1644,7 @@ function draw() {
   }
   canvas.style.display = "block"; nucleusCanvas.style.display = "none"; nucleusLocusLabel.hidden = true; nucleusNote.hidden = true; nucleusHud.hidden = true; nucleusHover.hidden = true;
   const { width, height } = canvasSize(); ctx.fillStyle = themeName === "light" ? "#e9eef1" : "#090d12"; ctx.fillRect(0, 0, width, height);
+  legendArchitecture.clear(); drewAminoAcids = false;
   let overviewMs = 0, detailMs = 0;
   if (!state.focus || !state.view) {
     const phaseStart = performance.now(); drawOverview(); overviewMs = performance.now() - phaseStart; ctx.fillStyle = "#7f8c94"; ctx.font = "10px system-ui"; ctx.textAlign = "left";
@@ -1603,6 +1660,7 @@ function draw() {
     phaseStart = performance.now(); drawDetail(1); detailMs = performance.now() - phaseStart;
     if (t < .9) { ctx.save(); ctx.globalAlpha = 1 - t; ctx.fillStyle = "#aebac2"; ctx.font = "12px system-ui"; ctx.fillText(`chr${state.focus.name}`, 22, height - 28); ctx.restore(); }
   }
+  showLegend();
   const miniStart = performance.now(); drawMini();
   state.lastDrawPhases = { overviewMs, detailMs, minimapMs: performance.now() - miniStart };
   scheduleExperimentalTrackRefresh();
@@ -1622,9 +1680,9 @@ function setViewMode(mode) {
   const previousMode = state.viewMode;
   if (mode === "nucleus" && state.trackPanelOpen) setExperimentalPanel(false);
   state.viewMode = mode; document.body.classList.toggle("nucleus-mode", mode === "nucleus"); mapTab.classList.toggle("active", mode === "map"); nucleusTab.classList.toggle("active", mode === "nucleus");
-  const mapControls = [layerEl, viewpointEl, orientationEl, document.querySelector(".palette-menu"), document.querySelector("#rotate"), document.querySelector("#lock"), document.querySelector("#reset"), document.querySelector("#datasets-toggle")];
+  const mapControls = [layerEl, viewpointEl, orientationEl, document.querySelector(".palette-menu"), document.querySelector("#rotate"), document.querySelector("#lock"), document.querySelector("#datasets-toggle")];
   for (const control of mapControls) control.style.display = mode === "nucleus" ? "none" : "";
-  legendEl.style.display = mode === "nucleus" ? "none" : "";
+  showLegend();
   if (mode === "nucleus") { nucleusHud.hidden = false; document.querySelector("#dataset-panel").hidden = true; ensureDefaultNucleus(); syncSpatialSelections(); }
   if (mode === "map" && previousMode === "nucleus" && state.selected) { viewpointEl.value = "transcripts"; showLegend(); animateSearch(state.selected); return; }
   draw();
@@ -2311,7 +2369,7 @@ async function showEndpointMagnifier(endpoint, coordinate = null, moveEndpoint =
     if (token !== state.magnifierToken || state.focus?.name !== chr.name || state.sequenceSelection !== selection) return;
     const bases = panel.querySelector(".magnifier-bases"); bases.replaceChildren();
     for (let i = 0; i < sequence.length; i++) {
-      const pos = start + i, button = document.createElement("button"); button.type = "button"; button.className = `magnifier-base${pos === bp ? " active" : ""}`; button.textContent = sequence[i]; button.title = `chr${chr.name}:${(pos + 1).toLocaleString()}`; button.style.color = bioColors.dna[sequence[i]] || "#aeb8bf";
+      const pos = start + i, button = document.createElement("button"); button.type = "button"; button.className = `magnifier-base${pos === bp ? " active" : ""}`; button.textContent = sequence[i]; button.title = `chr${chr.name}:${(pos + 1).toLocaleString()}`; button.style.color = dnaColor(sequence[i]);
       button.onclick = () => showEndpointMagnifier(endpoint, pos); bases.append(button);
     }
     const features = visibleFeatures(state.featuresByChr.get(chr.name) || [], start, end).filter(f => ["e", "c", "s", "z"].includes(f[0]) && (!state.selectedTranscript || f[4] === state.selectedTranscript));
@@ -2658,9 +2716,29 @@ function featureAt(screen, touch = false) {
 }
 
 function showTooltip(item, x, y) {
+  const composition = renderedComposition;
+  if ((!item || item.region) && composition && state.view) {
+    const rect = canvas.getBoundingClientRect(), screen = { x: x - rect.left, y: y - rect.top };
+    const bp = genomicCoordinateAtScreen(screen), axis = worldPoint(bp);
+    if (Math.hypot(screen.x - axis.x, screen.y - axis.y) <= 9) {
+      const bins = composition.bins;
+      const bin = bins.length ? bins[Math.floor((bp - bins[0].start) / composition.step)] : null;
+      const message = !bin ? "Composition data unavailable"
+        : !bin.canonicalBases ? `${(bin.end - bin.start).toLocaleString()} bp bin · no canonical bases`
+        : `${(100 * bin.gcBases / bin.canonicalBases).toFixed(1)}% GC · ${(bin.end - bin.start).toLocaleString()} bp bin · ${bin.canonicalBases.toLocaleString()} canonical bases`;
+      item = { compositionMessage: message };
+    }
+  }
   if (item?.geneSpan) item = item.gene;
   if (!item) { const existing = document.querySelector("#tooltip"); if (existing) existing.hidden = true; return; }
   let el = document.querySelector("#tooltip"); if (!el) { el = document.createElement("div"); el.id = "tooltip"; el.className = "glass"; el.style.cssText = "position:fixed;z-index:6;pointer-events:none;padding:8px 10px;border:1px solid #34424b;border-radius:7px;background:#101820eF;box-shadow:0 8px 24px #0008;max-width:260px"; document.body.append(el); }
+  if (item.compositionMessage) {
+    el.hidden = false; el.dataset.key = "composition";
+    el.textContent = item.compositionMessage;
+    el.style.left = `${Math.max(4, Math.min(x + 12, innerWidth - 265))}px`;
+    el.style.top = `${Math.min(y + 12, innerHeight - 65)}px`;
+    return;
+  }
   const detail = isDetailFeature(item), key = item.featureChooser ? `chooser:${item.featureChooser.map(feature => `${feature[1]}-${feature[2]}`).join(",")}` : item.overview ? `overview:${item.chr.name}:${Math.floor(item.bp)}` : item.region ? `region:${item.chr.name}:${item.band?.[3] || Math.floor(item.bp / 100000)}` : detail ? `feature:${state.focus?.name}:${item[3]}:${item[4]}:${item[0]}:${item[1]}:${item[2]}` : `gene:${item[5]}`;
   const sameContent = el.dataset.key === key; el.hidden = false;
   if (sameContent) { el.style.left = `${Math.min(x + 12, innerWidth - 280)}px`; el.style.top = `${Math.min(y + 12, innerHeight - 65)}px`; return; }
@@ -2805,15 +2883,25 @@ installPinch(canvas, {
     scheduleDraw();
   },
 });
-document.querySelector("#mobile-controls").onclick = event => {
-  const open = document.body.classList.toggle("mobile-controls-open");
-  event.currentTarget.setAttribute("aria-expanded", String(open));
+const toolbar = document.querySelector("#atlas-toolbar");
+function syncToolbarClearance() {
+  document.documentElement.style.setProperty("--toolbar-bottom", `${toolbar.getBoundingClientRect().bottom}px`);
+}
+syncToolbarClearance();
+new ResizeObserver(syncToolbarClearance).observe(toolbar);
+const minimapSetting = document.querySelector("#setting-minimap");
+function syncNavigatorPreference() {
+  minimapSetting.checked = loadAtlasSetting("show-minimap", String(!compactLayout.matches)) === "true";
+  if (state.data) scheduleDraw();
+}
+syncNavigatorPreference();
+compactLayout.addEventListener("change", syncNavigatorPreference);
+minimapSetting.onchange = () => {
+  saveAtlasSetting("show-minimap", String(minimapSetting.checked));
+  syncNavigatorPreference();
 };
-document.querySelector("#mobile-nav").onclick = event => {
-  const open = document.body.classList.toggle("mobile-nav-open");
-  event.currentTarget.setAttribute("aria-expanded", String(open));
-};
-touchSelect.onclick = () => touchSelect.setAttribute("aria-pressed", String(touchSelect.getAttribute("aria-pressed") !== "true"));
+touchSelect.checked = loadAtlasSetting("touch-select", "false") === "true";
+touchSelect.onchange = () => saveAtlasSetting("touch-select", String(touchSelect.checked));
 canvas.addEventListener("wheel", handleWheel, { passive: false });
 canvas.addEventListener("pointerdown", e => {
   if (state.drag) return;
@@ -2833,7 +2921,7 @@ canvas.addEventListener("pointerdown", e => {
   }
   const selectRange = Boolean(state.focus && state.view && sequenceTrack && e.shiftKey && !forcePan);
   const directRange = Boolean(state.focus && state.view && sequenceTrack && !forcePan &&
-    (e.pointerType !== "touch" || touchSelect.getAttribute("aria-pressed") === "true"));
+    (e.pointerType !== "touch" || touchSelect.checked));
   const rawAnchor = (endpoint || selectRange || directRange) ? genomicCoordinateAtScreen(screen) : null;
   const previous = state.sequenceSelection?.chr === state.focus?.name ? state.sequenceSelection : null;
   const anchor = rawAnchor == null ? null : selectRange && previous ? (Math.abs(rawAnchor - previous.start) < Math.abs(rawAnchor - previous.end) ? previous.end : previous.start) : rawAnchor;
@@ -2931,7 +3019,7 @@ for (const event of ["pointercancel", "lostpointercapture"]) canvas.addEventList
 });
 canvas.addEventListener("contextmenu", event => event.preventDefault());
 canvas.addEventListener("dblclick", e => { cancelCameraAnimation(); const rect = canvas.getBoundingClientRect(), p = { x: e.clientX - rect.left, y: e.clientY - rect.top }; if (!state.focus) { const hit = overviewHit(p); if (hit) focusAt(hit.chr, hit.bp, p, 30); } else { const item = featureAt(p); if (item) { activateFeature(item); zoomFocusedAt(p, item[0] === "e" ? 2 : 8); syncViewpointFromCamera(); draw(); } } });
-document.querySelector("#reset").onclick = () => { cancelCameraAnimation(); closeGeneDrawer(); clearMolecularSelection(); state.focus = null; state.view = null; state.zoom = 1; state.overviewScale = 1; state.overviewX = 0; state.overviewY = 0; state.selected = null; state.selectedFeature = null; state.selectedTranscript = null; viewpointEl.value = "genome"; contextEl.classList.remove("show"); draw(); };
+document.querySelector("#reset").onclick = () => { if (state.viewMode === "nucleus") { document.querySelector("#nucleus-reset").click(); return; } cancelCameraAnimation(); closeGeneDrawer(); clearMolecularSelection(); state.focus = null; state.view = null; state.zoom = 1; state.overviewScale = 1; state.overviewX = 0; state.overviewY = 0; state.selected = null; state.selectedFeature = null; state.selectedTranscript = null; viewpointEl.value = "genome"; contextEl.classList.remove("show"); draw(); };
 mapTab.onclick = () => setViewMode("map"); nucleusTab.onclick = () => setViewMode("nucleus");
 viewpointEl.onchange = () => { showLegend(); destinationFor(state.selected, viewpointEl.value); };
 document.querySelector("#lock").onclick = e => { state.locked = !state.locked; if (state.view) state.view.setOrientationLock(state.locked ? state.view.angle : null); e.currentTarget.textContent = state.locked ? "◉" : "⌁"; e.currentTarget.title = state.locked ? "Unlock orientation" : "Lock orientation"; draw(); };
@@ -2952,14 +3040,14 @@ function applyTheme(name) {
   if (themeLabel) themeLabel.textContent = themeName === "light" ? "Dark" : "Light";
   overviewKey = "";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeName === "light" ? "#e9eef1" : "#090d12");
-  draw(); nucleusRenderer?.render();
+  showLegend(); draw(); nucleusRenderer?.render();
 }
 themeToggle?.addEventListener("change", () => applyTheme(themeToggle.checked ? "light" : "dark"));
 paletteEl.onchange = paletteEl.oninput = () => applyPalette(paletteEl.value);
 aminoPaletteEl.onchange = aminoPaletteEl.oninput = () => applyAminoPalette(aminoPaletteEl.value);
 settingsToggle?.addEventListener("click", () => { const open = settingsPanel.hidden; settingsPanel.hidden = !open; settingsToggle.setAttribute("aria-expanded", String(open)); });
 document.querySelector("#settings-close")?.addEventListener("click", () => { settingsPanel.hidden = true; settingsToggle?.setAttribute("aria-expanded", "false"); });
-document.addEventListener("pointerdown", event => { if (!settingsPanel?.hidden && !settingsPanel.contains(event.target) && event.target !== settingsToggle) { settingsPanel.hidden = true; settingsToggle?.setAttribute("aria-expanded", "false"); } });
+document.addEventListener("pointerdown", event => { if (!settingsPanel?.hidden && !settingsPanel.contains(event.target) && !settingsToggle.contains(event.target)) { settingsPanel.hidden = true; settingsToggle?.setAttribute("aria-expanded", "false"); } });
 spliceModeEl?.addEventListener("change", () => { state.spliceMode = spliceModeEl.value; saveAtlasSetting("splice-mode", state.spliceMode); scheduleDraw(); });
 spliceSpacingEl?.addEventListener("change", () => { state.spliceSpacing = Number(spliceSpacingEl.value); saveAtlasSetting("splice-spacing", state.spliceSpacing); scheduleDraw(); });
 spliceLabelsEl?.addEventListener("change", () => { state.spliceLabels = spliceLabelsEl.checked; saveAtlasSetting("splice-labels", state.spliceLabels); scheduleDraw(); });
