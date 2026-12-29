@@ -34,14 +34,22 @@
     overscroll-behavior: contain;
   }
   .nucleus-hud { width: min(310px, 85vw); max-height: 32dvh; }
-  .gene-drawer {
-    top: auto; bottom: 0; width: 100%; max-height: 65dvh;
-    transform: translateY(12px); padding: 16px var(--compact-right) var(--compact-bottom) var(--compact-left);
-    border-radius: 12px 12px 0 0;
+  :root {
+    --gene-drawer-top: calc(var(--compact-top) + 94px);
+    --gene-drawer-limit: min(65dvh, calc(100dvh - var(--gene-drawer-top) - 90px));
   }
-  .gene-drawer-resize { top: 0; bottom: auto; height: 16px; }
-  .gene-drawer-resize::after { top: 6px; }
-  .gene-drawer-open #atlas { top: 0; height: calc(100dvh - min(var(--gene-drawer-height), 65dvh)); }
+  .gene-drawer {
+    top: var(--gene-drawer-top); width: 100%; max-height: var(--gene-drawer-limit);
+    padding: 8px var(--compact-right) 16px var(--compact-left);
+    border-radius: 0 0 12px 12px;
+  }
+  .gene-drawer .drawer-close { width: 38px; height: 36px; flex-shrink: 0; }
+  .gene-drawer-resize { height: 16px; }
+  .gene-drawer-resize::after { top: 8px; }
+  body.gene-drawer-open #atlas {
+    --drawer-space: calc(var(--gene-drawer-top) + min(var(--gene-drawer-height), var(--gene-drawer-limit)));
+    top: var(--drawer-space); height: calc(100dvh - var(--drawer-space));
+  }
   .drawer-tabs { overflow-x: auto; flex-wrap: nowrap; }
   .drawer-tab { flex-shrink: 0; min-height: 36px; }
   .gene-drawer-scroll, .track-list { overscroll-behavior: contain; }

@@ -1985,10 +1985,8 @@ function setDrawerTab(tab) {
 function openGeneDrawer(gene) {
   if (!gene) return;
   state.drawerGene = gene; state.drawerOpen = true;
-  const top = matchMedia("(max-width:720px)").matches ? 104 : 60;
   const height = state.drawerHeight || Math.round(innerHeight * .3);
-  state.drawerHeight = Math.max(160, Math.min(height, innerHeight - top - 110));
-  document.documentElement.style.setProperty("--gene-drawer-top", `${top}px`);
+  state.drawerHeight = height;
   document.documentElement.style.setProperty("--gene-drawer-height", `${state.drawerHeight}px`);
   document.body.classList.add("gene-drawer-open"); geneDrawerEl.classList.add("open"); geneDrawerEl.setAttribute("aria-hidden", "false");
   if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight);
@@ -2013,8 +2011,21 @@ geneDrawerEl.querySelector("#gene-drawer-close").addEventListener("click", event
 geneDrawerEl.querySelectorAll("[data-drawer-tab]").forEach(button => button.addEventListener("click", event => { event.stopPropagation(); setDrawerTab(button.dataset.drawerTab); }));
 const drawerResize = geneDrawerEl.querySelector("#gene-drawer-resize"); let drawerResizeState = null;
 drawerResize.addEventListener("pointerdown", event => { if (!state.drawerOpen) return; event.preventDefault(); event.stopPropagation(); drawerResizeState = { y: event.clientY, height: geneDrawerEl.getBoundingClientRect().height }; drawerResize.setPointerCapture(event.pointerId); });
-drawerResize.addEventListener("pointermove", event => { if (!drawerResizeState) return; const top = geneDrawerEl.getBoundingClientRect().top, max = Math.max(160, compactLayout.matches ? innerHeight * .65 : innerHeight - top - 90); state.drawerHeight = Math.max(160, Math.min(max, drawerResizeState.height + (event.clientY - drawerResizeState.y) * (compactLayout.matches ? -1 : 1))); document.documentElement.style.setProperty("--gene-drawer-height", `${state.drawerHeight}px`); });
-drawerResize.addEventListener("pointerup", event => { if (!drawerResizeState) return; drawerResizeState = null; saveAtlasSetting("drawer-height", state.drawerHeight); drawerResize.releasePointerCapture(event.pointerId); });
+drawerResize.addEventListener("pointermove", event => {
+  if (!drawerResizeState) return;
+  const top = geneDrawerEl.getBoundingClientRect().top;
+  const max = Math.max(0, Math.min(innerHeight * (compactLayout.matches ? .65 : .7), innerHeight - top - 90));
+  state.drawerHeight = clamp(drawerResizeState.height + event.clientY - drawerResizeState.y, Math.min(100, max), max);
+  document.documentElement.style.setProperty("--gene-drawer-height", `${state.drawerHeight}px`);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  drawerResize.addEventListener(type, () => {
+    if (!drawerResizeState) return;
+    drawerResizeState = null;
+    saveAtlasSetting("drawer-height", state.drawerHeight);
+  });
+}
+
 function renderSpliceGraph(gene, container) {
   const features = state.featuresByChr.get(gene[0]) || [], transcripts = features.filter(feature => feature[0] === "t" && feature[3] === gene[5]);
   transcripts.sort((a, b) => Number(b[4] === state.selectedTranscript) - Number(a[4] === state.selectedTranscript) || Number(/^NM_/.test(b[4])) - Number(/^NM_/.test(a[4])) || a[4].localeCompare(b[4]));
