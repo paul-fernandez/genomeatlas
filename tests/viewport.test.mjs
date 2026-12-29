@@ -73,3 +73,25 @@ test("horizontal molecular navigation allows only bounded lane scrolling", () =>
   view.constrainToAxis(20_000_000, 240);
   near(view.centerY, 240);
 });
+
+test("terminal padding is 7.5% of the usable axis span", () => {
+  const length = 200_000_000;
+  for (const [width, height] of [[1440, 900], [390, 844], [844, 390], [390, 520]]) {
+    for (const angle of [0, Math.PI / 4, Math.PI / 2]) {
+      for (const scale of [0.000004, 0.0005, 0.05, 22]) {
+        const view = new GenomeViewport({ width, height, scale });
+        view.setOrientationLock(angle);
+        const half = Math.min(width / (2 * Math.abs(Math.cos(angle))), height / (2 * Math.abs(Math.sin(angle))));
+        const inset = Math.min(length / 2, .85 * half / scale);
+        for (const [bp, direction] of [[0, -1], [length, 1]]) {
+          view.centerOn({ x: bp, y: 0 }).constrainToAxis(length);
+          near(view.centerX, bp === 0 ? inset : length - inset, 1e-6);
+          const terminal = view.worldToScreen({ x: bp, y: 0 });
+          assert.ok(terminal.x >= 0 && terminal.x <= width && terminal.y >= 0 && terminal.y <= height);
+          const projected = (terminal.x - width / 2) * Math.cos(angle) + (terminal.y - height / 2) * Math.sin(angle);
+          near(projected, direction * inset * scale, 1e-6);
+        }
+      }
+    }
+  }
+});

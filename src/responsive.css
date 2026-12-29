@@ -52,15 +52,19 @@
   position: fixed;
   z-index: 10;
   inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto max(8px, env(safe-area-inset-left));
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "search views utilities";
+  --toolbar-control-height: 38px;
+  --toolbar-control-radius: 7px;
   align-items: center;
-  gap: 6px;
+  column-gap: 10px;
+  row-gap: 5px;
   pointer-events: none;
 }
 #atlas-toolbar:has(#results[style*="display: block"]) { z-index: 12; }
 #atlas-toolbar .searchbox {
+  grid-area: search;
   width: min(100%, 24rem);
   pointer-events: auto;
 }
@@ -68,21 +72,17 @@
 #atlas-toolbar .search-results {
   top: calc(100% + 4px);
   z-index: 1;
-  width: min(100%, 24rem);
+  width: min(100%, 34rem);
   max-height: min(55dvh, calc(100dvh - var(--toolbar-bottom, 104px) - 12px));
   pointer-events: auto;
 }
-.navigation-row {
-  margin-inline-start: auto;
-  max-width: 100%;
-  --toolbar-control-height: 38px;
-  --toolbar-control-radius: 7px;
+.navigation-row, .toolbar-utilities {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   align-items: center;
   gap: 5px;
 }
+.navigation-row { grid-area: views; justify-content: flex-end; }
+.toolbar-utilities { grid-area: utilities; justify-content: flex-end; }
 #atlas-toolbar .views {
   display: flex;
   gap: 4px;
@@ -93,21 +93,32 @@
   pointer-events: auto;
 }
 #atlas-toolbar .view-tab { height: calc(var(--toolbar-control-height) - 6px); }
-.navigation-row > .tool {
+.navigation-row > .tool, .toolbar-utilities > .tool {
   height: var(--toolbar-control-height);
   border-radius: var(--toolbar-control-radius);
   pointer-events: auto;
   white-space: nowrap;
 }
-.navigation-row > .icon { width: var(--toolbar-control-height); padding: 0; font-size: 19px; }
+.toolbar-utilities > .icon { width: var(--toolbar-control-height); padding: 0; font-size: 19px; }
 .legend, .settings-panel, .sets-panel, .dataset-panel, .nucleus-hud {
   top: calc(var(--toolbar-bottom, 104px) + 6px);
 }
 @media (max-width: 1050px) {
-  .navigation-row { --toolbar-control-height: 40px; }
+  #atlas-toolbar { --toolbar-control-height: 40px; }
   .settings-panel, .sets-panel, .dataset-panel {
     max-height: calc(100dvh - var(--toolbar-bottom, 104px) - 14px);
   }
+}
+
+@media (max-width: 850px) {
+  #atlas-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "search utilities" "views views";
+    column-gap: 5px;
+  }
+  #atlas-toolbar .searchbox { width: 100%; height: var(--toolbar-control-height); }
+  .navigation-row { justify-content: flex-start; flex-wrap: wrap; }
+  .toolbar-utilities { gap: 4px; }
 }
 
 #legend {

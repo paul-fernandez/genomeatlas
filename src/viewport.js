@@ -105,14 +105,15 @@ export class GenomeViewport {
     return this;
   }
 
-  /** Keep the genomic axis within a chromosome and the annotation lane bounded. */
-  constrainToAxis(length, lateralRange = 240, terminalPadding = 0) {
+  /** Bound the camera independently of valid genomic coordinates. */
+  constrainToAxis(length, lateralRange = 240) {
     if (!(length >= 0) || !Number.isFinite(length)) return this;
-    const angle = this.angle;
-    const axialHalfSpan = (Math.abs(Math.cos(angle) * this.width) + Math.abs(Math.sin(angle) * this.height)) / (2 * this.scale);
-    const half = Math.min(length / 2, axialHalfSpan);
-    const inset = half * (1 - terminalPadding);
-    this.centerX = clamp(this.centerX, inset, Math.max(inset, length - inset));
+    const angle = this.angle, c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+    // Use the portion of the genomic axis crossing the current viewport.
+    // At either pan limit, at most 7.5% of that span lies beyond the reference.
+    const halfSpan = Math.min(this.width / (2 * c), this.height / (2 * s)) / this.scale;
+    const inset = Math.min(length / 2, halfSpan * .85);
+    this.centerX = clamp(this.centerX, inset, length - inset);
     // At vertical and diagonal scales the chromosome is the fixed central axis.
     // Horizontal molecular views can scroll a bounded distance through track lanes.
     this.centerY = Math.abs(Math.cos(angle)) > 0.85 ? clamp(this.centerY, -lateralRange, lateralRange) : 0;
