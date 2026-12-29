@@ -1,3 +1,4 @@
+import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js";
 import { assembleTranscript, reverseComplement, translateDNA } from "./translation.js";
@@ -174,7 +175,7 @@ window.genomeAtlas = Object.freeze({
   getGeneSpanHits() { return Object.freeze((state.geneSpanHits || []).map(hit => Object.freeze({ a: { ...hit.a }, b: { ...hit.b }, gene: hit.gene[4], start: hit.gene[1], end: hit.gene[2], tolerance: hit.tolerance || 0 }))); },
   setGeneLabelHitboxDebug(enabled = true) { state.geneLabelHitboxDebug = Boolean(enabled); scheduleDraw(); },
   getGeneLabelHits() { return Object.freeze((state.geneLabelHits || []).map(hit => Object.freeze({ gene: hit.gene[4], id: hit.gene[5], side: hit.textSide, column: hit.column, left: hit.left, right: hit.right, top: hit.top, bottom: hit.bottom }))); },
-  hitTest(screen) { const hit = featureAt(screen); return isDetailFeature(hit) ? [...hit] : hit?.featureChooser ? { featureChooser: hit.featureChooser.map(feature => [...feature]) } : hit?.geneSpan ? { geneSpan: hit.gene[4] } : hit?.[4] ? { gene: hit[4] } : null; },
+  hitTest(screen) { const hit = featureAt(screen); return isDetailFeature(hit) ? [...hit] : hit?.featureChooser ? { featureChooser: hit.featureChooser.map(feature => [...feature]) } : hit?.geneSpan ? { geneSpan: hit.gene[4], ...(hit.locusLabel ? { locusLabel: true } : {}) } : hit?.[4] ? { gene: hit[4] } : null; },
   getNucleusState() { return Object.freeze({ metadata: nucleusRenderer?.metadata || null, selectedRegion: nucleusRenderer?.selectedRegion || null, mappedBeads: nucleusRenderer?.mappedBeads || 0, camera: nucleusRenderer?.cameraState || null, chromosomes: nucleusRenderer?.chromosomes || [], backend: nucleusRenderer?.backend || null, locusLabel: document.querySelector("#nucleus-locus-label")?.hidden === false }); },
   findSpatialNeighbors(chromosome, start, end, radiusFraction = 0.05, limit = 24) { return nucleusRenderer?.spatialNeighbors(chromosome, start, end, radiusFraction, limit) || []; },
 });
@@ -276,9 +277,11 @@ function zoomOverviewAt(screen, factor) {
 function syncViewpointFromCamera() {
   if (!state.focus || !state.view) { state.viewpoint = "genome"; return; }
   const span = state.view.visibleBounds().maxX - state.view.visibleBounds().minX;
-  const angle = state.view.angle;
+  const neighborhoodLimit = state.viewpoint === "chromosome" ? 8_000_000 : 10_000_000;
   const geneSpan = state.selected ? state.selected[2] - state.selected[1] : Infinity;
-  const next = span <= 2500 ? "sequence" : state.selected && span <= geneSpan * 1.7 ? "transcripts" : angle < .18 ? (state.selected || span <= 150_000 ? "transcripts" : "neighborhood") : state.selected && span <= neighborhoodSpan(state.selected) * 1.6 ? "neighborhood" : span < 10_000_000 ? "neighborhood" : "chromosome";
+  const next = span <= 2500 ? "sequence" : span >= neighborhoodLimit ? "chromosome" :
+    span <= 150_000 || (state.selected?.[0] === state.focus.name && span <= geneSpan * 1.7)
+      ? "transcripts" : "neighborhood";
   if (state.viewpoint !== next) { state.viewpoint = next; showLegend(); }
 }
 function densityFor(chr, codingOnly = false) {
@@ -547,6 +550,7 @@ function genomicCoordinateAtScreen(screen) {
   return view.centerX + (dx * Math.cos(view.angle) + dy * Math.sin(view.angle)) / view.scale;
 }
 function selectionEndpointAt(screen) {
+  if (state.sequenceSelection?.members) return null;
   if (!state.sequenceSelection || !state.view) return null;
   const start = worldPoint(state.sequenceSelection.start), end = worldPoint(state.sequenceSelection.end), dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy) || 1, ux = dx / length, uy = dy / length, nx = -uy, ny = ux;
   for (const [point, endpoint] of [[start, "start"], [end, "end"]]) { const x = screen.x - point.x, y = screen.y - point.y; if (Math.abs(x * ux + y * uy) <= 11 && Math.abs(x * nx + y * ny) <= 28) return endpoint; }
@@ -598,28 +602,29 @@ function drawGeneChevrons(gene, lo, hi, normal, axisX, axisY, lane, color) {
   const start = Math.max(gene[1], lo), end = Math.min(gene[2], hi);
   const scale = state.view.scale, spacing = 34;
   const span = (end - start) * scale;
-  if (span < 14) return;
+  if (span < 7) return;
+  const size = Math.min(1, span / 18);
   const side = geneSide(gene[3]), direction = gene[3] === "-" ? -1 : 1;
   const anchor = perpendicularPoint(worldPoint(start), normal, side, lane);
   const phase = ((start - gene[1]) * scale) % spacing;
   let offset = (spacing / 2 - phase + spacing) % spacing;
   while (offset < 6) offset += spacing;
-  if (offset > span - 6) offset = span / 2;
+  if (span < spacing || offset > span - 6) offset = span / 2;
   ctx.save(); ctx.setLineDash([]); ctx.strokeStyle = color; ctx.lineWidth = 1.15;
   ctx.lineJoin = "round"; ctx.beginPath();
-  for (; offset <= span - 6; offset += spacing) {
+  for (; offset <= span - 3; offset += spacing) {
     const x = anchor.x + axisX * offset, y = anchor.y + axisY * offset;
-    const tailX = x - axisX * direction * 3.5, tailY = y - axisY * direction * 3.5;
-    ctx.moveTo(tailX + normal.x * 4, tailY + normal.y * 4);
+    const tailX = x - axisX * direction * 3.5 * size, tailY = y - axisY * direction * 3.5 * size;
+    ctx.moveTo(tailX + normal.x * 4 * size, tailY + normal.y * 4 * size);
     ctx.lineTo(x + axisX * direction * 2, y + axisY * direction * 2);
-    ctx.lineTo(tailX - normal.x * 4, tailY - normal.y * 4);
+    ctx.lineTo(tailX - normal.x * 4 * size, tailY - normal.y * 4 * size);
   }
   ctx.stroke(); ctx.restore();
 }
 function drawDetail(alpha = 1) {
   if (!state.focus || !state.view) return;
-  state.spliceGraphStates = [];
-  state.geneLabelHits = []; state.geneSpanHits = [];
+  state.spliceGraphStates = []; state.unifiedFeatureHits = [];
+  state.geneLabelHits = []; state.geneSpanHits = []; state.locusLabelHits = [];
   const chr = state.focus, genes = state.genesByChr.get(chr.name) || [], bands = state.bandByChr.get(chr.name) || [];
   const view = state.view, bounds = view.visibleBounds(), lo = clamp(bounds.minX, 0, chr.length), hi = clamp(bounds.maxX, 0, chr.length);
   if (hi <= lo) return;
@@ -682,10 +687,14 @@ function drawDetail(alpha = 1) {
   const rawTick = range / Math.max(2, view.height / 72), magnitude = 10 ** Math.floor(Math.log10(Math.max(1, rawTick)));
   const tickStep = [1, 2, 5, 10].map(v => v * magnitude).find(v => v >= rawTick) || 10 * magnitude;
   ctx.font = "10px system-ui"; ctx.fillStyle = "#b7c4cb"; ctx.strokeStyle = "#d5e0e666"; ctx.lineWidth = .8;
+  const rulerTop = Math.max(0, toolbar.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top);
   for (let bp = Math.ceil(lo / tickStep) * tickStep; range > 2500 && bp <= hi && bp <= chr.length; bp += tickStep) {
     const tick = worldPoint(bp); ctx.beginPath(); ctx.moveTo(tick.x - nx * (half + 5), tick.y - ny * (half + 5)); ctx.lineTo(tick.x - nx * (half + 13), tick.y - ny * (half + 13)); ctx.stroke();
-    ctx.textAlign = nx < -.2 ? "right" : nx > .2 ? "left" : "center"; ctx.textBaseline = "middle";
-    ctx.fillText(formatGenomicTick(bp, tickStep), tick.x - nx * (half + 18), tick.y - ny * (half + 18));
+    ctx.textAlign = nx < -.2 ? "left" : nx > .2 ? "right" : "center"; ctx.textBaseline = "middle";
+    const label = formatGenomicTick(bp, tickStep), width = cachedTextWidth(label);
+    const x = tick.x - nx * (half + 18), y = tick.y - ny * (half + 18);
+    const left = x - (ctx.textAlign === "right" ? width : ctx.textAlign === "center" ? width / 2 : 0);
+    if (left >= 4 && left + width <= view.width - 4 && y >= rulerTop + 7 && y <= view.height - 7) ctx.fillText(label, x, y);
   }
   if (!molecularView && range > 2500 && range < 50_000_000) {
     ctx.font = "8px system-ui"; ctx.fillStyle = "#d4dce1"; ctx.textAlign = "center";
@@ -735,8 +744,8 @@ function drawDetail(alpha = 1) {
     ctx.restore();
   }
   const annotationLevel = molecularRenderLevel();
-  if (!hiddenDiagnosticLayers.has("selection") && range > 2500 && state.sequenceSelection?.chr === chr.name) {
-    const p = worldPoint(state.sequenceSelection.start), q = worldPoint(state.sequenceSelection.end);
+  if (!hiddenDiagnosticLayers.has("selection") && range > 2500 && state.sequenceSelection?.chr === chr.name) for (const interval of selectionIntervals(state.sequenceSelection)) {
+    const p = worldPoint(interval.start), q = worldPoint(interval.end);
     const r = 10;
     ctx.save(); ctx.fillStyle = themeName === "light" ? "#2563EB2b" : "#60A5FA2b"; ctx.strokeStyle = selectionColor(); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(p.x + nx * r, p.y + ny * r); ctx.lineTo(q.x + nx * r, q.y + ny * r); ctx.lineTo(q.x - nx * r, q.y - ny * r); ctx.lineTo(p.x - nx * r, p.y - ny * r); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -748,6 +757,11 @@ function drawDetail(alpha = 1) {
     ctx.restore();
   }
   const geneLane = clamp(half + 8, range <= 2500 ? 53 : 44, 60), visible = visibleGenes(genes, lo, hi), labelEnd = new Map();
+  const loci = annotationLevel && state.spliceMode === "all" && !hiddenDiagnosticLayers.has("architecture") ?
+    sharedLoci(chr, state.featuresByChr.get(chr.name)).filter(locus => locus.span[1] < hi && locus.span[2] > lo && geneArchitectureReadable(locus.span, annotationLevel)) : [];
+  const collapsed = new Map(loci.flatMap(locus => [...locus.ids].map(id => [id, locus])));
+  const slots = annotationLevel ? architectureLayout(genes) : null;
+  const biologicalLane = annotationLevel ? 53 : geneLane;
   state.lastVisibleFeatureCount = visible.length;
   const canvasRectForLabels = canvas.getBoundingClientRect(), labelBlockers = [mini.parentElement, contextEl, settingsPanel].flatMap(element => {
     if (!element || !element.isConnected || (element === contextEl && !contextEl.classList.contains("show")) || (element === settingsPanel && settingsPanel.hidden)) return [];
@@ -756,23 +770,28 @@ function drawDetail(alpha = 1) {
     return [{ left: box.left - canvasRectForLabels.left, right: box.right - canvasRectForLabels.left, top: box.top - canvasRectForLabels.top, bottom: box.bottom - canvasRectForLabels.top }];
   });
   for (let i = 0; i < visible.length; i++) {
-    const g = visible[i], mid = (g[1] + g[2]) / 2, p = worldPoint(mid), p0 = worldPoint(g[1]), p1 = worldPoint(g[2]);
+    const g = visible[i], locus = collapsed.get(g[5]), first = locus?.firstExons.get(g[5]);
+    const mid = first ? (first[1] + first[2]) / 2 : (g[1] + g[2]) / 2;
+    const p = worldPoint(mid), p0 = worldPoint(g[1]), p1 = worldPoint(g[2]);
     // Keep gene annotations on their actual transcriptional strand side.
-    const side = geneSide(g[3]), featureNormal = { x: nx, y: ny }, genePoint = bp => perpendicularPoint(worldPoint(bp), featureNormal, side, geneLane);
+    const slot = slots && architectureSlot(slots.get(g[5]), biologicalLane);
+    const spanLane = biologicalLane + (slot && slot.depth >= 0 && state.spliceMode !== "off" &&
+      (state.spliceMode === "all" || state.selected?.[5] === g[5]) && geneArchitectureReadable(g, annotationLevel) ? slot.offset : 0);
+    const side = geneSide(g[3]), featureNormal = { x: nx, y: ny }, genePoint = bp => perpendicularPoint(worldPoint(bp), featureNormal, side, spanLane);
     const gp0 = genePoint(g[1]), gp1 = genePoint(g[2]), gm = genePoint(mid);
     const highlighted = state.selected?.[5] === g[5], setColor = geneSetColor(g);
     const category = classifyGeneBiotype(g[6]);
     const setColors = geneSetColorsFor(g);
     ctx.strokeStyle = highlighted ? "#f2cf78" : setColor || geneColor(g); ctx.lineWidth = highlighted ? 3 : setColor ? 3 : range < 1_000_000 ? 2.6 : range < 10_000_000 ? 2 : 1.3;
-    if (!hiddenDiagnosticLayers.has("gene-positions")) {
+    if (!collapsed.has(g[5]) && !hiddenDiagnosticLayers.has("gene-positions")) {
       if (highlighted && annotationLevel) {
-        const a0 = perpendicularPoint(p0, featureNormal, side, geneLane - 7), a1 = perpendicularPoint(p1, featureNormal, side, geneLane - 7), b1 = perpendicularPoint(p1, featureNormal, side, geneLane + 7), b0 = perpendicularPoint(p0, featureNormal, side, geneLane + 7);
+        const a0 = perpendicularPoint(p0, featureNormal, side, spanLane - 7), a1 = perpendicularPoint(p1, featureNormal, side, spanLane - 7), b1 = perpendicularPoint(p1, featureNormal, side, spanLane + 7), b0 = perpendicularPoint(p0, featureNormal, side, spanLane + 7);
         ctx.fillStyle = "#f2cf7825"; ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y); ctx.lineTo(b0.x, b0.y); ctx.closePath(); ctx.fill();
       }
       ctx.setLineDash(category === "pseudogene" ? [3, 2] : []);
       if (annotationLevel || highlighted || setColor) {
         ctx.beginPath(); ctx.moveTo(gp0.x, gp0.y); ctx.lineTo(gp1.x, gp1.y); ctx.stroke();
-        drawGeneChevrons(g, lo, hi, featureNormal, vx / len, vy / len, geneLane, ctx.strokeStyle);
+        drawGeneChevrons(g, lo, hi, featureNormal, vx / len, vy / len, spanLane, ctx.strokeStyle);
         state.geneSpanHits.push({ a: gp0, b: gp1, gene: g, tolerance: 16 });
       } else {
         ctx.fillStyle = themeName === "light" ? "#53646e" : "#9aa8b3";
@@ -782,7 +801,7 @@ function drawDetail(alpha = 1) {
       ctx.setLineDash([]);
       if (!highlighted && setColors.length > 1) {
         const offsets = setColors.slice(0, 4).map((color, index) => ({ color, offset: (index - (Math.min(4, setColors.length) - 1) / 2) * 3 }));
-        for (const stripe of offsets) { const start = perpendicularPoint(p0, featureNormal, side, geneLane + stripe.offset), end = perpendicularPoint(p1, featureNormal, side, geneLane + stripe.offset); ctx.strokeStyle = stripe.color; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(end.x, end.y); ctx.stroke(); }
+        for (const stripe of offsets) { const start = perpendicularPoint(p0, featureNormal, side, spanLane + stripe.offset), end = perpendicularPoint(p1, featureNormal, side, spanLane + stripe.offset); ctx.strokeStyle = stripe.color; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(end.x, end.y); ctx.stroke(); }
       }
       if (range < 5_000_000 && category !== "protein-coding") {
         ctx.save(); ctx.translate(gm.x, gm.y); ctx.fillStyle = ctx.strokeStyle; ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.2;
@@ -856,18 +875,46 @@ function drawDetail(alpha = 1) {
   // Molecular feature lanes remain independent of sequence requests and letter LOD.
   // drawSequence is asynchronous; skipping this layer in Sequence caused exon/intron
   // marks to vanish while tiles loaded or whenever the sequence fetch failed.
-  drawDetailedFeatures(chr, lo, hi, nx, ny, geneLane, range);
-  const selected = state.selectedFeature;
-  if (!hiddenDiagnosticLayers.has("selection") && selected && ["e", "i", "s"].includes(selected[0])) {
-    const hit = state.unifiedFeatureHits.find(({ feature }) => feature[0] === selected[0] && feature[3] === selected[3] && feature[1] === selected[1] && feature[2] === selected[2]);
-    const segment = hit?.segment || hit?.path;
-    if (segment) {
-      const [p, q] = segment, offset = selected[0] === "e" ? 8.5 : 0;
-      ctx.save(); ctx.strokeStyle = selectionColor(); ctx.lineWidth = offset ? 2 : 3; ctx.lineCap = "butt";
-      ctx.beginPath(); ctx.moveTo(p.x - nx * offset, p.y - ny * offset); ctx.lineTo(q.x - nx * offset, q.y - ny * offset);
-      if (selected[0] === "s") for (const point of segment.slice(2)) ctx.lineTo(point.x, point.y);
-      if (offset) { ctx.lineTo(q.x + nx * offset, q.y + ny * offset); ctx.lineTo(p.x + nx * offset, p.y + ny * offset); ctx.closePath(); }
-      ctx.stroke(); ctx.restore();
+  for (const locus of loci) {
+    const gene = locus.span, normal = { x: nx, y: ny }, side = geneSide(gene[3]);
+    const start = perpendicularPoint(worldPoint(gene[1]), normal, side, biologicalLane);
+    const end = perpendicularPoint(worldPoint(gene[2]), normal, side, biologicalLane);
+    if (!hiddenDiagnosticLayers.has("gene-positions")) {
+      ctx.strokeStyle = "#e8bd67"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+      state.geneSpanHits.push({ a: start, b: end, gene, tolerance: 7 });
+    }
+  }
+  drawDetailedFeatures(chr, lo, hi, nx, ny, biologicalLane, range, collapsed);
+  for (const locus of loci) {
+    const depth = Math.max(0, Math.min(view.width, view.height) / 2 - biologicalLane - 40);
+    drawUnifiedGeneArchitecture(chr, locus.span, [], lo, hi, { x: nx, y: ny }, biologicalLane + 16,
+      0, 1, 0, depth, annotationLevel, locus);
+  }
+  const selected = state.selectedFeature, savedSelection = state.sequenceSelection;
+  const contributions = savedSelection?.chr === chr.name ? savedSelection.members ||
+    (selected ? [selectionMember(savedSelection, selected)] : []) : [];
+  if (!hiddenDiagnosticLayers.has("selection") && contributions.length) {
+    for (const hit of state.unifiedFeatureHits) {
+      const segment = hit.segment || hit.path, feature = hit.feature;
+      if (!segment || !["e", "i", "s"].includes(feature[0])) continue;
+      for (const member of contributions) {
+        if (member.featureType !== feature[0] || member.geneId !== feature[3]) continue;
+        const start = Math.max(lo, feature[1], member.start), end = Math.min(hi, feature[2], member.end);
+        if (start >= end || (feature[0] !== "e" && (feature[1] !== member.start || feature[2] !== member.end))) continue;
+        let points = segment;
+        if (feature[0] === "e") {
+          const anchor = worldPoint(Math.max(lo, feature[1]));
+          const dx = segment[0].x - anchor.x, dy = segment[0].y - anchor.y;
+          points = [start, end].map(bp => { const p = worldPoint(bp); return { x: p.x + dx, y: p.y + dy }; });
+        }
+        const [p, q] = points, offset = feature[0] === "e" ? 8.5 : 0;
+        ctx.save(); ctx.strokeStyle = selectionColor(); ctx.lineWidth = offset ? 2 : 3; ctx.lineCap = "butt";
+        ctx.beginPath(); ctx.moveTo(p.x - nx * offset, p.y - ny * offset); ctx.lineTo(q.x - nx * offset, q.y - ny * offset);
+        if (!offset) for (const point of points.slice(2)) ctx.lineTo(point.x, point.y);
+        else { ctx.lineTo(q.x + nx * offset, q.y + ny * offset); ctx.lineTo(p.x + nx * offset, p.y + ny * offset); ctx.closePath(); }
+        ctx.stroke(); ctx.restore();
+      }
     }
   }
   if (annotationLevel && range <= 2500 && !hiddenDiagnosticLayers.has("sequence")) drawSequence(chr, lo, hi, localSequence, mode);
@@ -879,54 +926,43 @@ function visibleGenes(genes, lo, hi) {
   while (a < b) { const m = (a + b) >> 1; if (prefix[m] < lo) a = m + 1; else b = m; }
   const out = []; for (let i = a; i < genes.length && genes[i][1] <= hi; i++) out.push(genes[i]); return out;
 }
-function visibleArchitectureLaneMap(genes, lo, hi) {
-  const lanes = new Map(), counts = { "+": 0, "-": 0 };
-  for (const side of ["+", "-"]) {
-    const active = [];
-    const ordered = genes.filter(gene => gene[3] === side && gene[2] > lo && gene[1] < hi)
-      .slice().sort((a, b) => a[1] - b[1] || a[2] - b[2] || String(a[5]).localeCompare(String(b[5])));
-    for (const gene of ordered) {
-      const start = Math.max(lo, gene[1]), end = Math.min(hi, gene[2]);
-      let lane = active.findIndex(lastEnd => lastEnd <= start);
-      if (lane < 0) lane = active.length;
-      active[lane] = end;
-      lanes.set(gene[5], lane);
+const architectureLayouts = new WeakMap();
+function architectureLayout(genes) {
+  if (architectureLayouts.has(genes)) return architectureLayouts.get(genes);
+  const layout = new Map();
+  for (const strand of ["+", "-"]) {
+    let occupied = [], component = [], end = -Infinity;
+    const finish = () => {
+      for (const [id, lane] of component) layout.set(id, { lane, count: occupied.length });
+      occupied = []; component = [];
+    };
+    for (const gene of genes) {
+      if (gene[3] !== strand) continue;
+      if (gene[1] >= end) { finish(); end = -Infinity; }
+      let lane = occupied.findIndex(stop => stop <= gene[1]);
+      if (lane < 0) lane = occupied.length;
+      occupied[lane] = gene[2];
+      end = Math.max(end, gene[2]);
+      component.push([gene[5], lane]);
     }
-    counts[side] = active.length;
+    finish();
   }
-  return { lanes, counts };
+  architectureLayouts.set(genes, layout);
+  return layout;
 }
-function spliceGraphDimensions(model, baseOffset) {
-  // Fit against the canvas, independent of the projected gene midpoint.
-  const available = Math.max(0, Math.min(canvas.clientWidth, canvas.clientHeight) / 2 - baseOffset - 42);
+function architectureSlot(entry, lane) {
+  const { lane: index, count } = entry || { lane: 0, count: 1 };
+  const budget = Math.max(0, Math.min(canvas.clientWidth, canvas.clientHeight) / 2 - lane - 28);
+  const pitch = count === 1 ? budget : Math.max(48, budget / count);
+  const offset = index * pitch;
+  return { index, count, offset, depth: Math.min(pitch, budget - offset) - 30 };
+}
+function spliceGraphDimensions(model, available) {
   const key = `${available}:${state.spliceSpacing}`;
   if (model.spliceDimensions?.key === key) return model.spliceDimensions;
   const lanes = Math.max(1, model.junctionLaneCount);
-  const spacing = clamp((available - 5) / (lanes + .5), .2, state.spliceSpacing);
+  const spacing = Math.min((available - 5) / (lanes + .5), state.spliceSpacing);
   return model.spliceDimensions = { key, available, spacing, extent: 5 + (lanes + .5) * spacing };
-}
-function visibleArchitectureStackOffsets(genes, laneMap, chr, features, baseOffset) {
-  const offsets = new Map();
-  for (const strand of ["+", "-"]) {
-    const depths = Array(laneMap.counts[strand]).fill(30);
-    for (const gene of genes) {
-      if (gene[3] !== strand) continue;
-      const lane = laneMap.lanes.get(gene[5]) || 0;
-      const model = geneExonModel(chr.name, gene[5], features);
-      const depth = model.junctionLaneCount ? spliceGraphDimensions(model, baseOffset).extent : 0;
-      depths[lane] = Math.max(depths[lane], depth + 22);
-    }
-    let offset = 0;
-    for (let lane = 0; lane < depths.length; lane++) {
-      const depth = depths[lane];
-      depths[lane] = offset;
-      offset += depth;
-    }
-    for (const gene of genes) {
-      if (gene[3] === strand) offsets.set(gene[5], depths[laneMap.lanes.get(gene[5]) || 0]);
-    }
-  }
-  return offsets;
 }
 function molecularRenderLevel() {
   const zoom = state.view?.zoomLevel || 1, current = state.annotationRenderLevel || 0;
@@ -934,15 +970,16 @@ function molecularRenderLevel() {
     state.annotationRenderLevel = 0;
     return 0;
   }
-  if (current === 0) state.annotationRenderLevel = zoom >= 100 ? 2 : zoom >= 44 ? 1 : 0;
-  else if (current === 1) state.annotationRenderLevel = zoom >= 100 ? 2 : zoom < 34 ? 0 : 1;
-  else state.annotationRenderLevel = zoom < 34 ? 0 : zoom < 82 ? 1 : 2;
+  const span = Math.min(state.focus.length, state.view.visibleBounds().maxX - state.view.visibleBounds().minX);
+  const molecular = state.viewpoint === "transcripts" || state.viewpoint === "sequence";
+  state.annotationRenderLevel = span > (current ? 10_000_000 : 8_000_000) ? 0 :
+    molecular && (zoom >= (current === 2 ? 82 : 100) || span <= 150_000) ? 2 : 1;
   return state.annotationRenderLevel;
 }
 function geneArchitectureReadable(gene, level) {
   const key = `${gene[0]}:${gene[5]}`, prior = state.architectureEligibility.get(key) || false;
   const projectedSpan = Math.abs(gene[2] - gene[1]) * (state.view?.scale || 0);
-  const threshold = level >= 2 ? (prior ? 7 : 12) : (prior ? 22 : 36);
+  const threshold = level >= 2 ? 0 : (prior ? 28 : 44);
   const visible = projectedSpan >= threshold;
   state.architectureEligibility.set(key, visible);
   return visible;
@@ -1033,7 +1070,7 @@ function pinnedGeneAnnotationReady(chr, gene) {
   return pinned?.chromosome === chr.name && pinned.geneId === gene[5] && [...pinned.tiles].every(key => state.featuresLoaded.has(key));
 }
 function geneAnnotationTilesReady(chr, gene) { return state.manifest?.features?.tiles ? geneTileKeys(chr, gene).every(key => state.featuresLoaded.has(key)) : false; }
-function geneExonModel(chromosome, geneId, features) {
+function geneExonModel(chromosome, geneId, features, locusLinks, ordinaryLinks) {
   const key = `${state.manifest?.annotation || state.data?.assembly || "default"}:${chromosome}:${geneId}`;
   const version = state.featureWindowVersion.get(String(chromosome)) || 0, cached = state.geneExonModels.get(key);
   if (cached?.complete || cached?.version === version) { state.geneExonModels.delete(key); state.geneExonModels.set(key, cached); return cached; }
@@ -1100,7 +1137,8 @@ function geneExonModel(chromosome, geneId, features) {
       const prior = orderedTx[i - 1], next = orderedTx[i], start = Math.min(prior[2], next[2]), end = Math.max(prior[1], next[1]);
       if (end <= start) continue;
       const skipped = [...exons.values()].filter(exon => exon.start >= start && exon.end <= end && exon.start < exon.end);
-      if (!skipped.length) continue;
+      const linkKey = `${start}:${end}`;
+      if (locusLinks ? !locusLinks.has(linkKey) && !ordinaryLinks.has(linkKey) : !skipped.length) continue;
       const junctionKey = `${start}:${end}`, record = junctionMap.get(junctionKey) || { start, end, transcripts: new Set(), skipped: new Map(), strand: txMetadata.get(transcript)?.[7] || "+", lane: 0 };
       record.transcripts.add(transcript); for (const exon of skipped) record.skipped.set(`${exon.start}:${exon.end}`, exon.id); junctionMap.set(junctionKey, record);
     }
@@ -1127,6 +1165,11 @@ function geneExonModel(chromosome, geneId, features) {
   const laneSpans = lanes.map(items => items.reduce((sum, junction) => sum + junction.end - junction.start, 0) / Math.max(1, items.length));
   const laneOrder = lanes.map((_, lane) => lane).sort((a, b) => laneSpans[a] - laneSpans[b] || a - b), laneRemap = new Map(laneOrder.map((lane, index) => [lane, index]));
   for (const junction of junctions) { junction.lane = laneRemap.get(junction.lane); junction.color = spliceJunctionColor; }
+  for (const junction of junctions) {
+    const key = `${junction.start}:${junction.end}`;
+    junction.sharedLink = locusLinks?.get(key);
+    if (!junction.sharedLink && ordinaryLinks) junction.skipped = ordinaryLinks.get(key)?.skipped || junction.skipped;
+  }
   model.junctions = junctions; model.junctionLaneCount = lanes.length;
   const gene = state.genesById.get(String(geneId).toLowerCase()), chr = state.data?.chromosomes.find(item => item.name === String(chromosome));
   model.complete = Boolean(gene && chr && geneAnnotationTilesReady(chr, gene));
@@ -1176,21 +1219,87 @@ function displayedGeneIntervals(model) {
       return { start, end, color: colors.size === 1 ? colors.values().next().value : "#9AA8B2" };
     });
     block.boundaries = [...new Set(block.members.flatMap(exon => [exon.start, exon.end]))].filter(bp => bp > block.start && bp < block.end);
+    block.boundaries.sort((a, b) => a - b);
+    block.spliceSites = block.boundaries.map(bp => ({
+      bp, starts: block.members.filter(exon => exon.start === bp), ends: block.members.filter(exon => exon.end === bp),
+    }));
     block.transcripts = [...new Set(block.members.flatMap(exon => [...exon.transcripts]))];
   }
   return model.displayIntervals = { blocks, gaps, retained: [...model.introns.values()].filter(intron => intron.retained) };
 }
-function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOffset, stackLane = 0, stackCount = 1, stackOffsetPx = 0) {
-  if (!geneAnnotationTilesReady(chr, gene)) return;
-  const graphStarted = performance.now(), modelStarted = performance.now(), model = geneExonModel(chr.name, gene[5], features), modelLookupMs = performance.now() - modelStarted, side = geneSide(gene[3]);
+const sharedLocusCache = new WeakMap();
+function sharedLoci(chr, features) {
+  if (!features) return [];
+  if (sharedLocusCache.has(features)) return sharedLocusCache.get(features);
+  const loci = discoverSharedLoci(features, state.genesById).filter(locus =>
+    locus.members.every(gene => geneAnnotationTilesReady(chr, gene)));
+  for (const locus of loci) {
+    const ids = new Set(locus.members.map(gene => gene[5]));
+    const start = Math.min(...locus.members.map(gene => gene[1])), end = Math.max(...locus.members.map(gene => gene[2]));
+    const first = locus.members[0], family = first[4].match(/^PCDH[AG]/)?.[0];
+    const name = family && locus.members.every(gene => gene[4].startsWith(family)) ? family + " shared locus" : first[4] + " shared locus";
+    const id = "shared:" + [...ids].sort().join(",");
+    locus.span = [chr.name, start, end, first[3], name, id, first[6]];
+    locus.span.sharedLocus = locus;
+    locus.ids = ids;
+    const aggregate = family && state.genesById.get((family + "@").toLowerCase());
+    if (aggregate?.[0] === chr.name && aggregate[1] < end && aggregate[2] > start) ids.add(aggregate[5]);
+    locus.firstExons = new Map(locus.paths.map(path => [path[0][3], path[0]]));
+    locus.links = new Map();
+    locus.owners = new Map();
+    for (const path of locus.paths) {
+      const [a, b] = path, key = `${Math.min(a[2], b[2])}:${Math.max(a[1], b[1])}`;
+      if (!locus.links.has(key)) locus.links.set(key, { genes: new Set(), upstream: a.slice(1, 3), downstream: b.slice(1, 3) });
+      locus.links.get(key).genes.add(state.genesById.get(String(a[3]).toLowerCase())[4]);
+    }
+    const combined = [];
+    for (const feature of features) if (ids.has(feature[3]) && feature[3] !== aggregate?.[5]) {
+      locus.owners.set(feature[4], feature[3]);
+      const row = [...feature]; row[3] = id; combined.push(row);
+    }
+    const ordinary = new Map();
+    for (const gene of locus.members) for (const junction of geneExonModel(chr.name, gene[5], features).junctions) {
+      ordinary.set(`${junction.start}:${junction.end}`, junction);
+    }
+    locus.model = geneExonModel(chr.name, id, combined, locus.links, ordinary);
+  }
+  sharedLocusCache.set(features, loci);
+  return loci;
+}
+function inspectSharedLocus(locus) {
+  state.sequencePropertiesRequest++;
+  contextEl.replaceChildren();
+  const title = document.createElement("strong"), list = document.createElement("div"), details = document.createElement("small");
+  title.textContent = locus.span[4];
+  list.className = "region-catalog";
+  for (const gene of locus.members) {
+    const button = document.createElement("button");
+    button.className = "result"; button.textContent = gene[4];
+    button.onclick = () => { openGeneArchitecture(gene); };
+    list.append(button);
+  }
+  details.textContent = `chr${locus.span[0]}:${(locus.span[1] + 1).toLocaleString()}–${locus.span[2].toLocaleString()} · ${locus.members.length} member genes · shared downstream exon chains`;
+  contextEl.append(title, details, list); contextEl.classList.add("show", "molecular-context");
+  draw();
+}
+function assignLocusFeature(feature, locus, transcripts) {
+  if (!locus) return;
+  const ids = [...new Set([...transcripts].map(id => locus.owners.get(id)).filter(Boolean))];
+  feature.selectionOwner = locus.span[5];
+  feature[3] = ids[0] || locus.members[0][5];
+  feature.locusGenes = locus.members.filter(gene => ids.includes(gene[5]));
+}
+function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOffset, stackLane = 0, stackCount = 1, stackOffsetPx = 0, graphDepth = 0, renderLevel = 2, locus = null) {
+  if (!locus && !geneAnnotationTilesReady(chr, gene)) return;
+  const graphStarted = performance.now(), modelStarted = performance.now(), model = locus?.model || geneExonModel(chr.name, gene[5], features), modelLookupMs = performance.now() - modelStarted, side = geneSide(gene[3]);
   const offset = side * (baseOffset + stackOffsetPx);
   const base = point => perpendicularPoint(point, normal, side, baseOffset + stackOffsetPx);
   const vector = { x: normal.x * side, y: normal.y * side }, junctions = model.junctions || [];
   const { blocks, gaps, retained } = displayedGeneIntervals(model);
-  const same = (kind, interval) => state.hoveredFeature?.[0] === kind && state.hoveredFeature[3] === gene[5] && state.hoveredFeature[1] === interval.start && state.hoveredFeature[2] === interval.end;
+  const same = (kind, interval) => state.hoveredFeature?.[0] === kind && (locus ? locus.ids.has(state.hoveredFeature[3]) : state.hoveredFeature[3] === gene[5]) && state.hoveredFeature[1] === interval.start && state.hoveredFeature[2] === interval.end;
   const hoveredBlock = blocks.find(block => same("e", block));
   const bypassedByHoveredExon = hoveredBlock ? new Set(junctions.filter(junction => junction.start <= hoveredBlock.start && junction.end >= hoveredBlock.end).map(junction => `${junction.start}:${junction.end}`)) : null;
-  const hoveredJunction = state.hoveredFeature?.[0] === "s" && state.hoveredFeature[3] === gene[5] ? state.hoveredFeature.spliceJunction : null;
+  const hoveredJunction = state.hoveredFeature?.[0] === "s" && (locus ? locus.ids.has(state.hoveredFeature[3]) : state.hoveredFeature[3] === gene[5]) ? state.hoveredFeature.spliceJunction : null;
   const projectInterval = interval => [base(worldPoint(Math.max(lo, interval.start))), base(worldPoint(Math.min(hi, interval.end)))];
   const stroke = ([a, b], color, width) => {
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "butt";
@@ -1202,24 +1311,55 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOf
     const feature = ["i", gap.start, gap.end, gene[5], "", gap.annotated ? "Annotated intron" : "Genomic gap between displayed exons", "intron", gene[3]];
     feature.transcriptIds = [...(gap.annotated?.transcripts || [])];
     feature.sharedIntron = gap.annotated;
+    assignLocusFeature(feature, locus, feature.transcriptIds);
     legendArchitecture.add(transcriptColors.intron);
     stroke(path, same("i", gap) ? "#50E5C7" : transcriptColors.intron, same("i", gap) ? 3 : 1.1);
     if (state.intronHitboxDebug) stroke(path, "#48D9FF22", 26);
     state.unifiedFeatureHits.push({ unified: true, kind: "intron", path, tolerance: 13, halfHeight: 13, feature });
   }
+  const viewportSpan = state.view.visibleBounds().maxX - state.view.visibleBounds().minX;
+  const geneCoverage = (gene[2] - gene[1]) / Math.max(1, viewportSpan);
+  const geneScale = state.viewpoint === "transcripts" || state.viewpoint === "sequence" || renderLevel >= 2;
   for (const block of blocks) {
     if (block.end <= lo || block.start >= hi) continue;
     const [a, b] = projectInterval(block), segment = [a, b];
     for (const part of block.segments) if (part.end > lo && part.start < hi) { legendArchitecture.add(part.color); stroke(projectInterval(part), part.color, 17); }
-    for (const bp of block.boundaries) if (bp >= lo && bp <= hi) {
-      const p = base(worldPoint(bp));
+    const fine = geneScale && (geneCoverage >= (block.fineSelection ? .68 : .78) ||
+      state.view.scale >= (block.fineSelection ? .017 : .022));
+    block.fineSelection = fine;
+    const separation = (block.splitSelection ? 8 : 10) / state.view.scale;
+    const eligible = fine ? block.spliceSites.filter((site, index, sites) =>
+      site.bp - (sites[index - 1]?.bp ?? block.start) >= separation &&
+      (sites[index + 1]?.bp ?? block.end) - site.bp >= separation) : [];
+    block.splitSelection = eligible.length > 0;
+    for (const site of eligible) {
+      if (site.bp < lo || site.bp > hi) continue;
+      const p = base(worldPoint(site.bp)), reversed = gene[3] === "-";
       stroke([{ x: p.x - 8.5 * normal.x, y: p.y - 8.5 * normal.y }, { x: p.x + 8.5 * normal.x, y: p.y + 8.5 * normal.y }], "#E8D0A1", 1);
+      if (state.featureLabels) {
+        const index = block.spliceSites.indexOf(site) + 1;
+        const text = [site.ends.length ? (reversed ? "A" : "D") + index : "",
+          site.starts.length ? (reversed ? "D" : "A") + index : ""].filter(Boolean).join("/");
+        ctx.font = "9px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#E8D0A1";
+        ctx.fillText(text, p.x - vector.x * 13, p.y - vector.y * 13);
+      }
     }
     if (same("e", block)) { ctx.save(); ctx.globalAlpha = .3; stroke(segment, "#50E5C7", 17); ctx.restore(); }
-    const feature = ["e", block.start, block.end, gene[5], "", "Combined exonic interval", "combined exon", gene[3]];
-    feature.combinedExons = block.members;
-    feature.transcriptIds = block.transcripts;
-    state.unifiedFeatureHits.push({ unified: true, segment, left: Math.min(a.x, b.x) - 10, right: Math.max(a.x, b.x) + 10, top: Math.min(a.y, b.y) - 10, bottom: Math.max(a.y, b.y) + 10, feature });
+    const bounds = [block.start, ...eligible.map(site => site.bp), block.end];
+    for (let i = 1; i < bounds.length; i++) {
+      const start = bounds[i - 1], end = bounds[i];
+      if (start >= hi || end <= lo) continue;
+      const members = block.members.filter(exon => exon.start < end && exon.end > start);
+      const transcripts = [...new Set(members.flatMap(exon => [...exon.transcripts]))];
+      const name = eligible.length ? "Splice-site-bounded exonic segment" : "Combined exonic interval";
+      const feature = ["e", start, end, gene[5], "", name, eligible.length ? "exon segment" : "combined exon", gene[3]];
+      feature.combinedExons = members;
+      feature.transcriptIds = transcripts;
+      if (eligible.length) feature.spliceSites = eligible.filter(site => site.bp === start || site.bp === end);
+      assignLocusFeature(feature, locus, transcripts);
+      if (locus) feature[5] = name + " · " + feature.locusGenes.map(g => g[4]).join(", ");
+      state.unifiedFeatureHits.push({ unified: true, segment: projectInterval({ start, end }), feature });
+    }
     if (state.featureLabels && Math.hypot(b.x - a.x, b.y - a.y) > 42) {
       ctx.font = "600 9px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = themeName === "light" ? "#17252d" : "#f2f5f6";
       ctx.fillText(block.members[0].id, (a.x + b.x) / 2 - normal.x * 12, (a.y + b.y) / 2 - normal.y * 12);
@@ -1231,44 +1371,70 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOf
     stroke(edge, "#E8D0A1", 1.5);
   }
   ctx.setLineDash([]);
-  const { available, spacing: laneSpacing, extent: graphExtentPx } = spliceGraphDimensions(model, baseOffset);
+  const { available, spacing: laneSpacing, extent: graphExtentPx } = spliceGraphDimensions(model, graphDepth);
   const lineWidth = 1.35;
   const graphState = { gene: gene[4], chromosome: chr.name, totalJunctions: junctions.length, requiredLanes: model.junctionLaneCount, visibleJunctions: junctions.filter(j => j.end > lo && j.start < hi).length, laneSpacingPx: +laneSpacing.toFixed(2), maxLaneSpacingPx: state.spliceSpacing, junctionColor: spliceJunctionColor, availableDepthPx: +available.toFixed(1), graphExtentPx: +graphExtentPx.toFixed(1), featureOffsetPx: +Math.abs(offset).toFixed(1), stackLane, stackCount, fitsAvailableDepth: graphExtentPx <= available + .1, modelLookupMs: +modelLookupMs.toFixed(3), drawMs: 0, bundledJunctions: 0, labelledJunctions: 0, junctionPaths: [] };
   state.spliceGraphStates.push(graphState);
   const placedJunctionLabels = [];
   for (const junction of junctions) {
-    if (junction.end <= lo || junction.start >= hi) continue;
+    if (junction.end <= lo || junction.start >= hi || laneSpacing < 1.5) continue;
+    const projectedSpan = (junction.end - junction.start) * state.view.scale;
+    junction.neighborhoodVisible = projectedSpan >= (junction.neighborhoodVisible ? 13 : 18);
+    if (renderLevel === 1 && !junction.neighborhoodVisible) continue;
     const a = base(worldPoint(junction.start)), b = base(worldPoint(junction.end)), dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy), laneIndex = junction.lane;
     const ux = length ? dx / length : 1, uy = length ? dy / length : 0, height = 5 + (laneIndex + 1) * laneSpacing, shoulderRun = Math.min(22, length * .3, Math.max(1.5, height / Math.tan(68 * Math.PI / 180)));
     const a1 = perpendicularPoint({ x: a.x + ux * shoulderRun, y: a.y + uy * shoulderRun }, normal, side, height);
     const b1 = perpendicularPoint({ x: b.x - ux * shoulderRun, y: b.y - uy * shoulderRun }, normal, side, height);
+    let labelArea = null;
     const hovered = (hoveredJunction === junction) || bypassedByHoveredExon?.has(`${junction.start}:${junction.end}`);
     ctx.strokeStyle = hovered ? "#54F1D2" : junction.color; ctx.lineWidth = hovered ? 2.1 : lineWidth; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     if (hovered) { ctx.strokeStyle = "#54F1D2"; ctx.lineWidth = 2.2; for (const boundary of [a, b]) { ctx.beginPath(); ctx.moveTo(boundary.x - normal.x * 7, boundary.y - normal.y * 7); ctx.lineTo(boundary.x + normal.x * 7, boundary.y + normal.y * 7); ctx.stroke(); } }
-    const skipped = junction.skipped, first = skipped[0]?.replace(/^E0*/, "E") || "?", last = skipped.at(-1)?.replace(/^E0*/, "E") || first, consecutive = skipped.length > 1 && Number(last.slice(1)) - Number(first.slice(1)) === skipped.length - 1, concise = skipped.length === 1 ? `Δ${first}` : consecutive ? `Δ${first}–${last}` : `Δ${skipped.map(id => id.replace(/^E0*/, "E")).join(",")}`;
+    const sharedLabel = junction.sharedLink && [...junction.sharedLink.genes].join(", ");
+    const skipped = junction.skipped, first = skipped[0]?.replace(/^E0*/, "E") || "?", last = skipped.at(-1)?.replace(/^E0*/, "E") || first, consecutive = skipped.length > 1 && Number(last.slice(1)) - Number(first.slice(1)) === skipped.length - 1, concise = !skipped.length ? "Junction" : (skipped.length === 1 ? `Δ${first}` : consecutive ? `Δ${first}–${last}` : `Δ${skipped.map(id => id.replace(/^E0*/, "E")).join(",")}`);
     const labelSize = clamp(laneSpacing - .9, 5.5, 9.5), supportLabel = `${concise} · ${junction.transcripts.size}`, compactLabel = skipped.length > 1 ? `Δ${first}+${skipped.length - 1}` : concise;
     ctx.font = `600 ${labelSize}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    const availableLabelWidth = Math.max(0, Math.abs(b1.x - a1.x) - 6), label = state.spliceLabels ? [supportLabel, concise, compactLabel].find(candidate => ctx.measureText(candidate).width <= Math.min(108, availableLabelWidth)) : null;
+    const sharedCaption = sharedLabel ? `${concise}  ${sharedLabel}` : "";
+    const availableLabelWidth = Math.max(0, Math.abs(b1.x - a1.x) - 6), label = state.spliceLabels ? (sharedLabel ? [sharedCaption] : [supportLabel, concise, compactLabel]).find(candidate => ctx.measureText(candidate).width <= Math.min(108, availableLabelWidth)) : null;
     if (label) {
       const textWidth = ctx.measureText(label).width, centerX = (a1.x + b1.x) / 2;
       const mid = { x: centerX + vector.x * laneSpacing * .5, y: (a1.y + b1.y) / 2 + vector.y * laneSpacing * .5 };
       const segmentLeft = Math.min(a1.x, b1.x), segmentRight = Math.max(a1.x, b1.x), minCenter = segmentLeft + textWidth / 2 + 3, maxCenter = segmentRight - textWidth / 2 - 3;
       const maxOffset = Math.max(0, (maxCenter - minCenter) / 2), step = Math.min(maxOffset, textWidth * .5 + 5), center = clamp(mid.x, minCenter, maxCenter);
-      const candidateOffsets = maxCenter >= minCenter ? [0, -step, step, -2 * step, 2 * step] : [];
+      const candidateOffsets = maxCenter >= minCenter ? (sharedLabel ? [0] : [0, -step, step, -2 * step, 2 * step]) : [];
       for (const offset of candidateOffsets) {
         const x = center + offset;
         if (x < minCenter || x > maxCenter) continue;
         const box = { left: x - textWidth / 2 - 3, right: x + textWidth / 2 + 3, top: mid.y - labelSize * .43, bottom: mid.y + labelSize * .43 };
-        if (box.left < 8 || box.right > canvas.clientWidth - 8 || placedJunctionLabels.some(other => box.right > other.left && box.left < other.right && box.bottom > other.top && box.top < other.bottom)) continue;
+        if (box.left < 8 || box.right > canvas.clientWidth - 8 || box.top < 0 || box.bottom > canvas.clientHeight || placedJunctionLabels.some(other => box.right > other.left && box.left < other.right && box.bottom > other.top && box.top < other.bottom)) continue;
         placedJunctionLabels.push(box);
         ctx.fillStyle = hovered ? "#50E5C7" : themeName === "light" ? "#775514" : junction.color;
-        ctx.fillText(label, x, mid.y); graphState.labelledJunctions++; break;
+        ctx.fillText(label, x, mid.y);
+        if (sharedLabel) {
+          const labelStart = x - textWidth / 2;
+          let prefix = concise + "  ";
+          labelArea = { ...box, right: labelStart + cachedTextWidth(prefix) };
+          for (const symbol of junction.sharedLink.genes) {
+            const member = locus.members.find(gene => gene[4] === symbol);
+            const left = labelStart + cachedTextWidth(prefix);
+            prefix += symbol;
+            if (member) state.locusLabelHits.push({ ...box, left, right: labelStart + cachedTextWidth(prefix), member });
+            prefix += ", ";
+          }
+        }
+        graphState.labelledJunctions++; break;
       }
     }
     ctx.textBaseline = "alphabetic";
-    const branchFeature = ["s", junction.start, junction.end, gene[5], junction.transcripts.values().next().value, `${concise} · ${junction.transcripts.size} transcript accessions`, "alternative splice junction", junction.strand, 0];
+    const branchFeature = ["s", junction.start, junction.end, gene[5], junction.transcripts.values().next().value, `${sharedCaption || concise} · ${junction.transcripts.size} transcript accessions`, "alternative splice junction", junction.strand, 0];
     const path = [a, a1, b1, b], tolerance = Math.max(1.35, Math.min(6, laneSpacing * .44));
-    branchFeature.spliceJunction = junction; state.unifiedFeatureHits.push({ unified: true, junction, path, tolerance, feature: branchFeature });
+    assignLocusFeature(branchFeature, locus, junction.transcripts);
+    if (sharedLabel) {
+      branchFeature[6] = "Shared downstream exon junction";
+      branchFeature[5] += ` · upstream exon ${junction.sharedLink.upstream[0] + 1}–${junction.sharedLink.upstream[1]} · downstream exon ${junction.sharedLink.downstream[0] + 1}–${junction.sharedLink.downstream[1]} · donor boundary ${junction.strand === "+" ? junction.start : junction.end} · acceptor boundary ${junction.strand === "+" ? junction.end : junction.start} (0-based boundaries)`;
+    }
+    branchFeature.spliceJunction = junction;
+    if (labelArea) state.unifiedFeatureHits.push({ ...labelArea, caption: true, feature: branchFeature });
+    state.unifiedFeatureHits.push({ unified: true, junction, path, tolerance, feature: branchFeature });
     legendArchitecture.add(spliceJunctionColor);
     graphState.junctionPaths.push({ start: junction.start, end: junction.end, lane: laneIndex, color: junction.color, shoulderPx: +shoulderRun.toFixed(2), heightPx: height, path });
   }
@@ -1287,13 +1453,14 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOf
   }
   graphState.drawMs = +(performance.now() - graphStarted).toFixed(3);
 }
-function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range) {
+function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range, collapsed) {
   const renderLevel = molecularRenderLevel();
   state.unifiedFeatureHits = [];
   // A tile miss must not leave architecture metadata or hit geometry from the
   // previous frame alive. Biological coordinates remain cached in the models;
   // screen-space geometry is rebuilt only for the current visible frame.
-  if (!state.featuresByChr.has(chr.name)) {
+  if (!renderLevel || !state.featuresByChr.has(chr.name)) {
+    state.renderedTranscriptOrder = [];
     state.lastArchitectureCandidates = []; state.lastArchitectureRendered = [];
     state.spliceGraphStates = []; state.architectureWantedTiles.clear();
     return;
@@ -1307,18 +1474,19 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range) {
   if (selectedGene && transcriptStackScroll !== (state.transcriptScrollByGene.get(expansionKey) || 0)) state.transcriptScrollByGene.set(expansionKey, transcriptStackScroll);
   if (geneZoom && state.spliceMode !== "off" && !hiddenDiagnosticLayers.has("architecture")) {
     const candidates = (state.spliceMode === "all" ? visibleGenes(state.genesByChr.get(chr.name) || [], lo, hi) : selectedGene ? [selectedGene] : [])
-      .filter(gene => geneArchitectureReadable(gene, renderLevel));
+      .filter(gene => !collapsed.has(gene[5]) && geneArchitectureReadable(gene, renderLevel));
     state.lastArchitectureCandidates = candidates.map(gene => gene[5]);
     state.architectureWantedTiles = new Set(candidates.flatMap(gene => geneTileKeys(chr, gene)));
     const ready = candidates.filter(gene => geneAnnotationTilesReady(chr, gene));
-    const laneMap = visibleArchitectureLaneMap(ready, lo, hi);
-    const baseOffset = Math.max(62, clamp(canvas.clientHeight * .075, 28, 44) * 1.85);
-    const stackOffsets = visibleArchitectureStackOffsets(ready, laneMap, chr, features, baseOffset);
-    state.lastArchitectureRendered = ready.map(gene => gene[5]);
+    const layout = architectureLayout(state.genesByChr.get(chr.name) || []);
+    state.lastArchitectureRendered = [];
     for (const gene of candidates) if (!geneAnnotationTilesReady(chr, gene)) loadFeatureTiles(chr, gene[1], gene[2]);
     for (const gene of ready) {
-      const side = gene[3] === "+" ? "+" : "-", stackLane = laneMap.lanes.get(gene[5]) || 0;
-      drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, baseOffset, stackLane, Math.max(1, laneMap.counts[side]), stackOffsets.get(gene[5]) || 0);
+      const slot = architectureSlot(layout.get(gene[5]), lane);
+      if (slot.depth < 0) continue;
+      state.lastArchitectureRendered.push(gene[5]);
+      drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, lane + 16,
+        slot.index, slot.count, slot.offset, slot.depth, renderLevel);
     }
   } else { state.lastArchitectureCandidates = []; state.lastArchitectureRendered = []; state.architectureWantedTiles.clear(); }
   const allTx = selectedGene ? [...(state.transcriptFeaturesByChr.get(chr.name) || new Map()).values()].map(related => related.find(feature => feature[0] === "t")).filter(tx => tx?.[3] === selectedGene[5]) : [];
@@ -1519,8 +1687,8 @@ function drawSequence(chr, lo, hi, localSequence, lod) {
     // deliberately independent of the transcript, ruler and protein lanes.
     // Coordinates are genomic boundaries, so both cursors sit between bases.
     const sequenceSelection = state.sequenceSelection?.chr === chr.name ? state.sequenceSelection : null;
-    if (sequenceSelection) {
-      const p = project(sequenceSelection.start), q = project(sequenceSelection.end), selectionTop = -11, selectionBottom = 30;
+    if (sequenceSelection) for (const interval of selectionIntervals(sequenceSelection)) {
+      const p = project(interval.start), q = project(interval.end), selectionTop = -11, selectionBottom = 30;
       const point = (base, offset) => ({ x: base.x + normal.x * offset, y: base.y + normal.y * offset });
       const pTop = point(p, selectionTop), qTop = point(q, selectionTop), qBottom = point(q, selectionBottom), pBottom = point(p, selectionBottom);
       ctx.fillStyle = themeName === "light" ? "#2563EB24" : "#60A5FA2b"; ctx.beginPath(); ctx.moveTo(pTop.x, pTop.y); ctx.lineTo(qTop.x, qTop.y); ctx.lineTo(qBottom.x, qBottom.y); ctx.lineTo(pBottom.x, pBottom.y); ctx.closePath(); ctx.fill();
@@ -1727,7 +1895,7 @@ function draw() {
     ctx.fillText("T2T-CHM13v2 reference catalog · Y sequence from HG002 · not a diploid cell karyotype", 16, height - 14);
   }
   else {
-    if (state.view.zoomLevel >= 40) {
+    if (molecularRenderLevel()) {
       const bounds = state.view.visibleBounds();
       loadFeatureTiles(state.focus, bounds.minX, bounds.maxX);
     }
@@ -2079,7 +2247,7 @@ function showGeneContext(gene) {
   geneDrawerHeading.innerHTML = `<strong>${gene[4]}</strong><span>chr${gene[0]}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()} · ${geneBiotypeLabel(gene)} · ${gene[3]} strand</span>`;
   const overview = `<span>${geneBiotypeLabel(gene)} · RefSeq ${gene[6]} · ${(gene[2] - gene[1]).toLocaleString()} bp</span>${features ? `<span class="tx-title">${transcripts.length} annotated transcript isoforms · ${exons} transcript exon records</span>${defaultId ? `<span class="tx-title">${defaultBadge}: ${defaultId} · annotation-based default, not a tissue-expression claim</span>` : ""}<details class="transcript-diversity"><summary>Diversity · ${diversity?.coding || 0} coding / ${diversity?.noncoding || 0} noncoding</summary><small>${diversity?.distinctExons || 0} distinct exon intervals · ${diversity?.junctions || 0} splice junctions · ${diversity?.cdsStructures || 0} distinct CDS structures · ${diversity?.events || 0} annotation-derived alternative configurations. Distinct protein sequences loaded: ${diversity?.proteinCount || 0}${diversity?.proteinComplete ? " (complete for annotated isoforms)" : " (partial; other isoforms not loaded)"}. Inclusion is annotation-derived, not abundance or PSI.</small></details>` : "<span>Loading RefSeq transcript models…</span>"}`;
   const isoformMarkup = features ? `<select class="isoforms" aria-label="Transcript isoform"></select><label class="transcript-expand"><input type="checkbox" data-expand-transcript${individualShown ? " checked" : ""}> Show individual transcripts</label><div class="set-actions"><button class="tool" data-show-all-transcripts>Show all isoforms</button><button class="tool" data-collapse-transcripts>Collapse isoforms</button></div><button class="tool" data-inclusion>Show exon inclusion matrix</button><div data-inclusion-matrix hidden></div>${transcripts.length > 1 ? '<details class="splice-compare"><summary>Compare annotated splice structures</summary><div data-splice-graph></div></details>' : ""}` : "<span>Transcript annotations are still loading.</span>";
-  const sequenceMarkup = state.sequenceSelection ? `<span class="tx-title">${detail ? `${featureName} · ${detail[5] || detail[6] || detail[4]} · transcript ${detail[4]}${subfeature}` : state.sequenceSelection.kind === "gene-span" ? "Complete genomic gene interval" : "Selected genomic interval"}</span><span> T2T-CHM13v2.0 · chr${gene[0]}:${(state.sequenceSelection.start + 1).toLocaleString()}–${state.sequenceSelection.end.toLocaleString()} · ${(state.sequenceSelection.end - state.sequenceSelection.start).toLocaleString()} bases</span><div class="set-actions"><button class="tool" data-copy-selection>Copy genomic DNA</button><button class="tool" data-copy-selection-reverse>Copy reverse complement</button><button class="tool" data-copy-selection-coords>Copy coordinates</button>${efetch ? `<a class="tool" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}</div>${detail ? `<span data-feature-gc class="tx-title">GC: calculating · ${detail[7] || gene[3]} strand</span>${junction ? `<span class="tx-title">Skips ${junction.skipped.join(", ")} · ${junction.transcripts.size} annotated accessions support this junction</span><button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>` : ""}${detail[0] === "e" ? '<button class="tool" data-gc-junction style="margin-top:6px">Exon–intron GC</button><div data-gc-profile></div>' : ""}<div class="set-actions"><button class="tool" data-copy-feature>Copy feature sequence</button><button class="tool" data-copy-feature-reverse>Copy feature reverse complement</button></div>` : ""}` : "<span>No sequence interval selected.</span>";
+  const sequenceMarkup = state.sequenceSelection ? `<span class="tx-title">${detail ? `${featureName} · ${detail[5] || detail[6] || detail[4]} · transcript ${detail[4]}${subfeature}` : state.sequenceSelection.kind === "gene-span" ? "Complete genomic gene interval" : "Selected genomic interval"}</span><span> T2T-CHM13v2.0 · chr${gene[0]}:${(state.sequenceSelection.start + 1).toLocaleString()}–${state.sequenceSelection.end.toLocaleString()} · ${(state.sequenceSelection.end - state.sequenceSelection.start).toLocaleString()} bases</span><div class="set-actions"><button class="tool" data-copy-selection>Copy genomic DNA</button><button class="tool" data-copy-selection-reverse>Copy reverse complement</button><button class="tool" data-copy-selection-coords>Copy coordinates</button>${efetch ? `<a class="tool" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}</div>${detail ? `<span data-feature-gc class="tx-title">GC: calculating · ${detail[7] || gene[3]} strand</span>${junction ? `<span class="tx-title">${junction.sharedLink ? "Shared downstream exon junction · " + [...junction.sharedLink.genes].join(", ") : "Skips " + junction.skipped.join(", ")} · ${junction.transcripts.size} annotated accessions support this junction</span><button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>` : ""}${detail[0] === "e" ? '<button class="tool" data-gc-junction style="margin-top:6px">Exon–intron GC</button><div data-gc-profile></div>' : ""}<div class="set-actions"><button class="tool" data-copy-feature>Copy feature sequence</button><button class="tool" data-copy-feature-reverse>Copy feature reverse complement</button></div>` : ""}` : "<span>No sequence interval selected.</span>";
   geneDrawerContent.innerHTML = `<section class="drawer-pane" data-gene-pane="overview">${overview}</section><section class="drawer-pane" data-gene-pane="isoforms" hidden>${isoformMarkup}</section><section class="drawer-pane" data-gene-pane="protein" hidden><div id="tx-detail">Select a transcript to load its annotated sequence and translation.</div></section><section class="drawer-pane" data-gene-pane="expression" hidden><p>Expression is unavailable until an expression dataset is enabled for this gene and assembly.</p></section><section class="drawer-pane" data-gene-pane="regulation" hidden><p>Regulatory annotations appear here when a compatible experimental dataset is enabled.</p></section><section class="drawer-pane" data-gene-pane="sequence" hidden>${sequenceMarkup}</section>`;
   setDrawerTab(state.drawerTab);
   if (detail && state.sequenceReader) loadFeatureGC(gene, detail);
@@ -2292,8 +2460,121 @@ async function fetchTranscriptRange(chr, start, end) {
   for (let pos = start; pos < end; pos += 100_000) chunks.push(await state.sequenceReader.fetchSequence(chr, pos, Math.min(end, pos + 100_000)));
   return chunks.join("");
 }
+function selectionIntervals(selection) {
+  return selection ? selection.intervals || [selection] : [];
+}
+function selectionMember(selection, feature) {
+  const key = feature ? JSON.stringify([feature[0], selection.start, selection.end,
+    feature.selectionOwner || feature[3], feature[0] === "s" && feature.spliceJunction ? "" : feature[4] || ""]) :
+    selection.kind === "gene-span" ? `gene:${selection.geneId}` : `range:${selection.start}:${selection.end}`;
+  return { start: selection.start, end: selection.end, strand: selection.strand, featureType: feature?.[0], geneId: feature?.[3],
+    key,
+    label: feature?.[5] || "Genomic range",
+    transcripts: selection.transcriptAccessions || [] };
+}
+function toggleSelectionMember(member) {
+  const previous = state.sequenceSelection, chr = state.focus.name;
+  const members = previous?.chr === chr ? [...(previous.members || [selectionMember(previous, previous.kind === "annotated-feature" ? state.selectedFeature : null)])] : [];
+  const index = members.findIndex(item => item.key === member.key);
+  if (index >= 0) members.splice(index, 1);
+  else members.push(member);
+  if (!members.length) { clearMolecularSelection(); contextEl.classList.remove("show"); draw(); return; }
+  const intervals = [];
+  for (const item of [...members].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    const last = intervals.at(-1);
+    if (last && item.start <= last.end) last.end = Math.max(last.end, item.end);
+    else intervals.push({ start: item.start, end: item.end });
+  }
+  const strands = new Set(members.map(item => item.strand).filter(Boolean));
+  state.sequenceSelection = { chr, assembly: state.data.assembly, start: intervals[0].start,
+    end: intervals.at(-1).end, strand: strands.size === 1 ? [...strands][0] : null,
+    kind: "multi-feature", members, intervals };
+  state.selectedFeature = null; state.activeEndpoint = null;
+  showSequenceActions(); draw();
+}
+async function extractSelectionIntervals(selection) {
+  const sequences = [];
+  for (const interval of selectionIntervals(selection)) {
+    const parts = [];
+    for (let start = interval.start; start < interval.end; start += 100_000) {
+      if (state.sequenceSelection !== selection) throw new Error("Selection changed");
+      parts.push(await state.sequenceReader.fetchSequence(selection.chr, start, Math.min(interval.end, start + 100_000)));
+    }
+    sequences.push(parts.join(""));
+  }
+  return sequences;
+}
+function showMultiSelection(selection) {
+  const { chr, members, intervals, assembly, strand } = selection;
+  const total = intervals.reduce((n, range) => n + range.end - range.start, 0);
+  const stats = document.createElement("span"), title = document.createElement("strong");
+  const coordinates = document.createElement("details"), summary = document.createElement("summary");
+  const transcriptDetails = document.createElement("details"), transcriptTitle = document.createElement("summary");
+  const transcripts = [...new Set(members.flatMap(member => member.transcripts))].sort();
+  title.textContent = "Genomic selection";
+  stats.dataset.selectionSummary = "";
+  const status = `${members.length} features · ${intervals.length} intervals · ${total.toLocaleString()} unique bp · ${assembly} · chr${chr}${strand ? " · " + strand + " strand" : ""}`;
+  stats.textContent = status;
+  const format = range => `chr${chr}:${range.start + 1}–${range.end}`;
+  summary.textContent = "Genomic intervals";
+  coordinates.append(summary);
+  for (const interval of intervals) {
+    const line = document.createElement("div"); line.textContent = format(interval); coordinates.append(line);
+  }
+  transcriptTitle.textContent = `${transcripts.length} supporting accessions`;
+  transcriptDetails.append(transcriptTitle, document.createTextNode(transcripts.join(", ")));
+  contextEl.replaceChildren(title, stats, coordinates, transcriptDetails);
+  contextEl.classList.add("show", "molecular-context");
+  const actions = document.createElement("div"); actions.className = "intron-copy-actions";
+  const copy = (label, formatter) => {
+    const button = document.createElement("button"); button.className = "tool"; button.textContent = label;
+    button.onclick = async () => {
+      try {
+        const sequences = await extractSelectionIntervals(selection);
+        if (state.sequenceSelection === selection) await navigator.clipboard.writeText(formatter(sequences));
+      } catch (error) { if (state.sequenceSelection === selection) stats.textContent = status + " · " + error.message; }
+    };
+    actions.append(button);
+  };
+  if (state.sequenceReader) {
+    copy(intervals.length === 1 ? "Copy genomic DNA" : "Copy intervals as FASTA", sequences => intervals.length === 1 ?
+      sequences[0] : sequences.map((sequence, i) => `>${format(intervals[i])} ${assembly}\n${sequence}`).join("\n"));
+    if (intervals.length > 1) copy("Copy concatenated genomic DNA", sequences => sequences.join(""));
+    copy(intervals.length > 1 ? "Copy concatenated reverse complement" : "Copy reverse complement",
+      sequences => reverseComplement(sequences.join("")));
+  }
+  contextEl.append(actions);
+  if (intervals.length > 1) {
+    const note = document.createElement("small");
+    note.textContent = "Concatenation follows genomic order. These intervals do not define an annotated spliced transcript.";
+    contextEl.append(note);
+  }
+  if (!state.sequenceReader || total > 1_000_000) {
+    let gc = 0, canonical = 0;
+    for (const bin of state.gc.get(chr) || []) for (const interval of intervals) {
+      const overlap = Math.min(interval.end, bin.end) - Math.max(interval.start, bin.start);
+      if (overlap <= 0) continue;
+      const fraction = overlap / (bin.end - bin.start);
+      gc += fraction * bin.gcBases; canonical += fraction * bin.canonicalBases;
+    }
+    stats.textContent += canonical ? ` · ~${(100 * gc / canonical).toFixed(1)}% GC (100 kb source bins)` : " · GC unavailable";
+    return;
+  }
+  stats.textContent += " · GC calculating…";
+  extractSelectionIntervals(selection).then(sequences => {
+    if (state.sequenceSelection !== selection) return;
+    let canonical = 0, gc = 0;
+    for (const sequence of sequences) for (const base of sequence) {
+      if ("ACGT".includes(base)) canonical++;
+      if (base === "G" || base === "C") gc++;
+    }
+    stats.textContent = status + (canonical ? ` · ${(100 * gc / canonical).toFixed(1)}% GC` : " · GC unavailable");
+  }).catch(() => { if (state.sequenceSelection === selection) stats.textContent = status + " · GC unavailable"; });
+}
 async function showSequenceActions() {
-  const selection = state.sequenceSelection; if (!selection) return; const s = { ...selection }, requestId = ++state.sequencePropertiesRequest;
+  const selection = state.sequenceSelection; if (!selection) return;
+  if (selection.members) { ++state.sequencePropertiesRequest; showMultiSelection(selection); return; }
+  const s = { ...selection }, requestId = ++state.sequencePropertiesRequest;
   let gcText = s.end - s.start <= 100_000 && state.sequenceReader ? "GC calculating…" : "GC unavailable";
   if (s.end - s.start > 100_000 || !state.sequenceReader) {
     const bins = state.gc.get(s.chr) || []; let gc = 0, canonical = 0;
@@ -2315,13 +2596,34 @@ async function showSequenceActions() {
     : "Intergenic in the loaded gene catalog";
   const large = s.end - s.start > 1_000_000;
   const detail = state.selectedFeature && state.selectedFeature[1] === s.start && state.selectedFeature[2] === s.end ? state.selectedFeature : null;
-  const featureLabel = detail ? ({ t: "Transcript", e: detail.combinedExons || detail.sharedExon && !detail[4] ? detail[5] : `Exon ${detail[8] || ""}`.trim(), i: detail[5] || "Intron", u: detail[5], c: "Coding sequence", s: detail.spliceJunction ? "Splice junction" : "Splice site", z: "Stop codon" }[detail[0]] || "Feature") : "";
+  const featureLabel = detail ? ({ t: "Transcript", e: detail.combinedExons || detail.sharedExon && !detail[4] ? detail[5] : `Exon ${detail[8] || ""}`.trim(), i: detail[5] || "Intron", u: detail[5], c: "Coding sequence", s: detail.spliceJunction ? (detail.spliceJunction.sharedLink ? detail[5] : "Splice junction") : "Splice site", z: "Stop codon" }[detail[0]] || "Feature") : "";
   const selectionType = detail?.spliceBoundary !== undefined ? `splice junction · ${detail.spliceType}` : detail ? (detail[4] ? `${featureLabel} · transcript ${detail[4]}` : detail[5]) : s.kind === "gene-span" ? "complete genomic gene interval" : s.kind === "annotated-feature" ? `${s.featureName} · transcript ${s.transcriptId}` : isGeneSelection ? "transcript-associated genomic interval" : "contiguous genomic interval";
   const refseq = detail && state.manifest?.chromosomes?.find(item => item.name === s.chr)?.refseq, efetch = refseq && detail ? `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=${encodeURIComponent(refseq)}&seq_start=${s.start + 1}&seq_stop=${s.end}&strand=${detail[7] === "-" ? 2 : 1}&rettype=fasta&retmode=text` : null;
   const codingAvailable = Boolean(cached?.coding && cached.protein);
   const junction = detail?.spliceJunction || (detail?.[0] === "s" ? geneExonModel(s.chr, detail[3], state.featuresByChr.get(s.chr) || []).junctions.find(candidate => candidate.start === detail[1] && candidate.end === detail[2]) : null), junctionSupport = junction ? [...junction.transcripts].slice(0, 8).join(", ") + (junction.transcripts.size > 8 ? ` +${junction.transcripts.size - 8} more` : "") : "";
   const selectionSummary = `${selectionType} · T2T-CHM13v2.0 · chr${s.chr}:${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()} · ${s.end - s.start} bases · ${gcText}`;
-  contextEl.innerHTML = `<strong>Sequence selection</strong><span data-selection-summary>${selectionSummary}</span>${detail ? `<span class="tx-title">${state.selected?.[4] || "Feature"} · ${featureLabel}${detail[4] ? " · transcript " + detail[4] : ""} · ${detail[7] || "?"} strand${["c", "s", "z"].includes(detail[0]) && detail[8] ? ` · phase ${detail[8]}` : ""}</span>${junction ? `<span class="tx-title">Skips ${junction.skipped.join(", ")} · ${junction.transcripts.size} annotated accessions support this junction · ${junctionSupport}</span><small style="display:block;color:#9ba8b2">The selected genomic span includes the intervening annotated sequence; use the flank action for split donor/acceptor windows.</small>` : ""}` : ""}<small style="display:block;color:#9ba8b2;margin-top:4px">${annotationSummary}${detail ? ` · ${detail[7] || state.selected?.[3] || "?"} strand${detail[4] ? " · " + detail[4] : ""}` : ""}</small>${detail?.[0] === "i" ? '<div class="intron-copy-actions"><button class="tool" data-copy="forward" data-copy-feature>Copy genomic DNA</button><button class="tool" data-copy="reverse" data-copy-feature-reverse>Copy reverse complement</button></div>' : ""}<details class="selection-actions"><summary>Sequence actions</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="tool" data-refine="start">Refine start</button><button class="tool" data-refine="end">Refine end</button>${large ? '<button class="tool" data-download-fasta>Download FASTA</button>' : `<button class="tool" data-copy="forward" ${detail ? 'data-copy-feature' : ""}>Copy genomic DNA</button><button class="tool" data-copy="reverse" ${detail ? 'data-copy-feature-reverse' : ""}>Copy reverse complement</button><button class="tool" data-copy-fasta>Copy FASTA</button>`}${detail && detail[0] !== "t" ? '<button class="tool" data-copy-oriented>Copy transcript-oriented</button>' : ""}${junction ? '<button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>' : ""}<button class="tool" data-copy-coordinates>Copy coordinates</button>${efetch ? `<a class="tool" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}${cached ? '<button class="tool" data-copy-spliced>Copy spliced transcript</button>' : ""}${codingAvailable ? '<button class="tool" data-copy-cds>Copy annotated CDS</button><button class="tool" data-copy-protein>Copy annotated protein</button>' : ""}</div></details>`;
+  contextEl.innerHTML = `<strong>Sequence selection</strong><span data-selection-summary>${selectionSummary}</span>${detail ? `<span class="tx-title">${state.selected?.[4] || "Feature"} · ${featureLabel}${detail[4] ? " · transcript " + detail[4] : ""} · ${detail[7] || "?"} strand${["c", "s", "z"].includes(detail[0]) && detail[8] ? ` · phase ${detail[8]}` : ""}</span>${junction ? `<span class="tx-title">${junction.sharedLink ? "Shared downstream exon junction · " + [...junction.sharedLink.genes].join(", ") : "Skips " + junction.skipped.join(", ")} · ${junction.transcripts.size} annotated accessions support this junction · ${junctionSupport}</span><small style="display:block;color:#9ba8b2">The selected genomic span includes the intervening annotated sequence; use the flank action for split donor/acceptor windows.</small>` : ""}` : ""}<small style="display:block;color:#9ba8b2;margin-top:4px">${annotationSummary}${detail ? ` · ${detail[7] || state.selected?.[3] || "?"} strand${detail[4] ? " · " + detail[4] : ""}` : ""}</small>${detail?.[0] === "i" ? '<div class="intron-copy-actions"><button class="tool" data-copy="forward" data-copy-feature>Copy genomic DNA</button><button class="tool" data-copy="reverse" data-copy-feature-reverse>Copy reverse complement</button></div>' : ""}<details class="selection-actions"><summary>Sequence actions</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="tool" data-refine="start">Refine start</button><button class="tool" data-refine="end">Refine end</button>${large ? '<button class="tool" data-download-fasta>Download FASTA</button>' : `<button class="tool" data-copy="forward" ${detail ? 'data-copy-feature' : ""}>Copy genomic DNA</button><button class="tool" data-copy="reverse" ${detail ? 'data-copy-feature-reverse' : ""}>Copy reverse complement</button><button class="tool" data-copy-fasta>Copy FASTA</button>`}${detail && detail[0] !== "t" ? '<button class="tool" data-copy-oriented>Copy transcript-oriented</button>' : ""}${junction ? '<button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>' : ""}<button class="tool" data-copy-coordinates>Copy coordinates</button>${efetch ? `<a class="tool" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}${cached ? '<button class="tool" data-copy-spliced>Copy spliced transcript</button>' : ""}${codingAvailable ? '<button class="tool" data-copy-cds>Copy annotated CDS</button><button class="tool" data-copy-protein>Copy annotated protein</button>' : ""}</div></details>`;
+  const accessions = [...new Set(s.transcriptAccessions || [])].sort();
+  if (accessions.length > 1 && !detail?.locusGenes?.length) {
+    const details = document.createElement("details"), heading = document.createElement("summary");
+    heading.textContent = `${accessions.length} supporting transcript accessions`;
+    details.append(heading, document.createTextNode(accessions.join(", ")));
+    contextEl.append(details);
+  }
+  if (detail?.locusGenes?.length) {
+    const members = document.createElement("div");
+    for (const gene of detail.locusGenes) {
+      const button = document.createElement("button");
+      button.className = "tool"; button.textContent = gene[4] + " information";
+      button.onclick = () => { openGeneDrawer(gene); draw(); };
+      members.append(button);
+    }
+    const accessions = document.createElement("details"), summary = document.createElement("summary");
+    const ids = [...(detail.transcriptIds || detail.spliceJunction?.transcripts || [])].sort();
+    summary.textContent = `${ids.length} supporting transcript accessions`;
+    accessions.append(summary, document.createTextNode(ids.join(", ")));
+    contextEl.append(members, accessions);
+  }
   const sheetControls = document.createElement("div");
   sheetControls.className = "mobile-sheet-controls";
   sheetControls.innerHTML = '<button class="tool" aria-expanded="false">Expand</button><button class="tool">Close</button>';
@@ -2399,7 +2701,13 @@ async function copyJunctionFlanks(junction) {
 }
 async function copySequence(reverse = false) {
   const selection = state.sequenceSelection; if (!selection || !state.sequenceReader) return;
-  const sequence = await state.sequenceReader.fetchSequence(selection.chr, selection.start, selection.end);
+  if (selection.members) {
+    const sequences = await extractSelectionIntervals(selection);
+    if (state.sequenceSelection === selection) await navigator.clipboard.writeText(sequences.map(sequence =>
+      reverse ? reverseComplement(sequence) : sequence).join("\n"));
+    return;
+  }
+  const sequence = (await extractSelectionIntervals(selection))[0];
   const text = reverse ? sequence.replace(/[ACGTN]/g, b => ({ A: "T", C: "G", G: "C", T: "A", N: "N" })[b]).split("").reverse().join("") : sequence;
   await navigator.clipboard.writeText(text);
 }
@@ -2695,6 +3003,12 @@ function featureAt(screen, touch = false) {
     if (distance <= bestInkDistance) { label = hit; bestInkDistance = distance; }
   }
   if (label) return { geneSpan: true, gene: label.gene };
+  const locusLabel = state.locusLabelHits?.find(hit => screen.x >= hit.left && screen.x <= hit.right &&
+    screen.y >= hit.top && screen.y <= hit.bottom);
+  if (locusLabel && state.annotationRenderLevel) return { geneSpan: true, gene: locusLabel.member, locusLabel: true };
+  const junctionCaption = state.unifiedFeatureHits.find(hit => hit.caption && screen.x >= hit.left &&
+    screen.x <= hit.right && screen.y >= hit.top && screen.y <= hit.bottom);
+  if (junctionCaption) return junctionCaption.feature;
   let owner = null, bestDistance = Infinity;
   for (const hit of state.unifiedFeatureHits) {
     const points = hit.path || hit.segment;
@@ -2721,7 +3035,7 @@ function featureAt(screen, touch = false) {
     const distance = Math.hypot(screen.x - a.x - t * dx, screen.y - a.y - t * dy);
     if (distance < nearestLabelLeaderDistance) { nearestLabelLeader = hit.gene; nearestLabelLeaderDistance = distance; }
   }
-  if (nearestLabelLeader) return nearestLabelLeader;
+
   let nearestGeneSpan = null, nearestGeneSpanDistance = Infinity;
   for (const hit of state.geneSpanHits || []) {
     const a = hit.a, b = hit.b, dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy, t = length2 ? clamp(((screen.x - a.x) * dx + (screen.y - a.y) * dy) / length2, 0, 1) : 0;
@@ -2729,6 +3043,7 @@ function featureAt(screen, touch = false) {
     if (distance <= (hit.tolerance || 16) && distance < nearestGeneSpanDistance) { nearestGeneSpan = hit.gene; nearestGeneSpanDistance = distance; }
   }
   if (nearestGeneSpan) return { geneSpan: true, gene: nearestGeneSpan };
+  if (nearestLabelLeader) return nearestLabelLeader;
   if (!state.focus) {
     const hit = overviewHit(screen);
     if (!hit) return null;
@@ -2852,16 +3167,27 @@ function showTooltip(item, x, y) {
   const intronMembers = detail && ["i", "e"].includes(item[0]) ? [...(shared?.transcripts || item.transcriptIds || [item[4]])].filter(Boolean).sort() : [];
   const extra = detail ? ` · ${gene?.[4] || "gene"}${item[4] ? " · " + item[4] : ""} · ${item[7] || gene?.[3] || ""} strand · ${(end - start).toLocaleString()} bp${detail && item[0] === "e" && item[8] ? ` · transcript exon ${item[8]}` : ""}${shared ? ` · ${shared.id} shared by ${shared.transcripts.size} transcripts${identityText ? ` · functional identities: ${identityText}` : ""}` : ""}${detail && item[0] === "i" && shared?.retained ? " · retained-intron overlap annotated" : ""}` : "";
   const junction = item?.spliceJunction || (item?.[0] === "s" ? geneExonModel(chr, item[3], state.featuresByChr.get(chr) || []).junctions.find(candidate => candidate.start === start && candidate.end === end) : null);
-  const junctionInfo = junction ? `<br><span style="color:#d8e4e7">Skips ${junction.skipped.join(", ")} · ${junction.transcripts.size} annotated accessions · ${junction.strand} strand</span><br><span style="color:#aab6bd">Junction span chr${chr}:${(junction.start + 1).toLocaleString()}–${junction.end.toLocaleString()} · ${(junction.end - junction.start).toLocaleString()} bp</span><br><span style="color:#aab6bd">${[...junction.transcripts].slice(0, 5).join(", ")}${junction.transcripts.size > 5 ? ` +${junction.transcripts.size - 5} more` : ""}</span>` : "";
+  const junctionInfo = junction ? `<br><span style="color:#d8e4e7">${junction.sharedLink ? "Shared downstream exon junction · " + [...junction.sharedLink.genes].join(", ") : "Skips " + junction.skipped.join(", ")} · ${junction.transcripts.size} annotated accessions · ${junction.strand} strand</span><br><span style="color:#aab6bd">Junction span chr${chr}:${(junction.start + 1).toLocaleString()}–${junction.end.toLocaleString()} · ${(junction.end - junction.start).toLocaleString()} bp</span><br><span style="color:#aab6bd">${[...junction.transcripts].slice(0, 5).join(", ")}${junction.transcripts.size > 5 ? ` +${junction.transcripts.size - 5} more` : ""}</span>` : "";
+  const siteInfo = (item.spliceSites || []).map(site => {
+    const donor = item[7] === "-" ? site.starts : site.ends, acceptor = item[7] === "-" ? site.ends : site.starts;
+    const describe = (role, exons) => {
+      const accessions = [...new Set(exons.flatMap(exon => [...exon.transcripts]))];
+      return accessions.length ? `${role} ${site.bp.toLocaleString()} (0-based boundary) · ${accessions.slice(0, 4).join(", ")}${accessions.length > 4 ? ` +${accessions.length - 4} more` : ""}` : "";
+    };
+    return [describe("Donor", donor), describe("Acceptor", acceptor)].filter(Boolean).join(" · ");
+  }).join("<br>");
   const intronMembership = intronMembers.length ? `<br><span style="color:#aab6bd">Transcript accessions (${intronMembers.length}): ${intronMembers.slice(0, 8).join(", ")}${intronMembers.length > 8 ? ` +${intronMembers.length - 8} more` : ""}</span>` : "";
-  el.innerHTML = `<strong>${name}</strong><br><span style="color:#aab6bd">${type} · chr${chr}:${(start + 1).toLocaleString()}–${end.toLocaleString()}${extra}</span>${intronMembership}${junctionInfo}`;
+  el.innerHTML = `<strong>${name}</strong><br><span style="color:#aab6bd">${type} · chr${chr}:${(start + 1).toLocaleString()}–${end.toLocaleString()}${extra}</span>${siteInfo ? "<br>" + siteInfo : ""}${intronMembership}${junctionInfo}`;
   el.dataset.key = key; el.style.left = `${Math.min(x + 12, innerWidth - 280)}px`; el.style.top = `${Math.min(y + 12, innerHeight - 65)}px`;
 }
 function activateFeature(item) {
   if (!item) return;
   if (item.featureChooser) { openFeatureChooser(item.featureChooser); return; }
   if (item.geneSpan && item.gene) {
-    openGeneArchitecture(item.gene); return;
+    if (item.locusLabel) openGeneArchitecture(item.gene);
+    else if (item.gene.sharedLocus) inspectSharedLocus(item.gene.sharedLocus);
+    else openGeneArchitecture(item.gene);
+    return;
   }
   if (item.spliceBoundary !== undefined) {
     const gene = state.data.genes.find(candidate => candidate[0] === state.focus?.name && candidate[5] === item[3]); if (!gene) return;
@@ -2873,7 +3199,7 @@ function activateFeature(item) {
   if (!isDetailFeature(item)) { if (Array.isArray(item) && item[4]) openGeneArchitecture(item); else navigateGene(item); return; }
   const gene = state.data.genes.find(candidate => candidate[0] === state.focus.name && candidate[5] === item[3]);
   if (!gene) return;
-  state.selectedFeature = item; state.selectedTranscript = item[4] || state.selectedTranscript; state.selected = gene;
+  state.selectedFeature = item; state.selectedTranscript = item[4] || (item.locusGenes ? null : state.selectedTranscript); state.selected = gene;
   state.sequenceSelection = { chr: state.focus.name, start: item[1], end: item[2], assembly: state.data.assembly, geneId: gene[5], strand: item[7] || gene[3], transcriptAccessions: [...(item.sharedExon?.transcripts || item.sharedIntron?.transcripts || item.transcriptIds || item.spliceJunction?.transcripts || [item[4]])].filter(Boolean), kind: "annotated-feature", featureType: item[0], featureName: item[5], transcriptId: item[4] || state.selectedTranscript };
   state.activeEndpoint = null;
   showGeneContext(gene);
@@ -3098,11 +3424,15 @@ canvas.addEventListener("pointerdown", e => {
   const coordinate = genomicCoordinateAtScreen(screen);
   const selectableAxis = state.focus && Number.isFinite(coordinate) && coordinate >= 0 && coordinate < state.focus.length;
   const axis = selectableAxis ? worldPoint(coordinate) : null;
-  const sequenceTrack = Boolean(selectableAxis && axis && Math.hypot(screen.x - axis.x, screen.y - axis.y) <= (sequenceView ? 28 : 16));
+  const chromosomeGesture = state.viewpoint === "chromosome" && Boolean(state.view);
+  const band = chromosomeGesture ? featureAt(screen, e.pointerType === "touch") : null;
+  const additive = e.shiftKey && !chromosomeGesture;
+  const additiveHit = additive ? featureAt(screen, e.pointerType === "touch") : null;
+  const sequenceTrack = Boolean(band?.region || (selectableAxis && axis && Math.hypot(screen.x - axis.x, screen.y - axis.y) <= (sequenceView ? 28 : 16)));
 
   const forcePan = state.spaceHeld || e.button === 1 || e.button === 2;
   let endpoint = null;
-  if (state.sequenceSelection?.chr === state.focus?.name && state.view) {
+  if (!chromosomeGesture && !additive && state.sequenceSelection?.chr === state.focus?.name && state.view) {
     endpoint = selectionEndpointAt(screen);
   }
   const selectRange = Boolean(state.focus && state.view && sequenceTrack && e.shiftKey && !forcePan);
@@ -3110,15 +3440,19 @@ canvas.addEventListener("pointerdown", e => {
     (e.pointerType !== "touch" || touchSelect.checked));
   const rawAnchor = (endpoint || selectRange || directRange) ? genomicCoordinateAtScreen(screen) : null;
   const previous = state.sequenceSelection?.chr === state.focus?.name ? state.sequenceSelection : null;
-  const anchor = rawAnchor == null ? null : selectRange && previous ? (Math.abs(rawAnchor - previous.start) < Math.abs(rawAnchor - previous.end) ? previous.end : previous.start) : rawAnchor;
+  const anchor = rawAnchor == null ? null : !chromosomeGesture && selectRange && previous ? (Math.abs(rawAnchor - previous.start) < Math.abs(rawAnchor - previous.end) ? previous.end : previous.start) : rawAnchor;
   if (endpoint && !forcePan) { state.activeEndpoint = endpoint; if (e.pointerType !== "touch") showEndpointMagnifier(endpoint); }
-  state.drag = { x: e.clientX, y: e.clientY, originX: e.clientX, originY: e.clientY, startedAt: performance.now(), pointerId: e.pointerId, moved: false, forcePan, kind: forcePan ? "pan" : endpoint ? `handle-${endpoint}` : selectRange || directRange ? "range" : "pan", anchor, sequenceView, sequenceTrack, shiftRange: selectRange };
+  state.drag = { x: e.clientX, y: e.clientY, originX: e.clientX, originY: e.clientY, startedAt: performance.now(), pointerId: e.pointerId, moved: false, forcePan, kind: forcePan ? "pan" : endpoint ? `handle-${endpoint}` : selectRange || directRange ? "range" : "pan", anchor, sequenceView, sequenceTrack, shiftRange: selectRange, chromosomeGesture, band, additive, additiveHit, angle: state.view?.angle };
   canvas.style.cursor = state.drag.kind === "pan" ? "grabbing" : state.drag.kind === "range" ? "text" : "crosshair";
 });
 canvas.addEventListener("pointermove", e => {
   if (state.drag) {
     if (e.pointerId !== state.drag.pointerId) return;
-    if (!state.drag.moved && Math.hypot(e.clientX - state.drag.originX, e.clientY - state.drag.originY) <= 4) return;
+    const gesture = state.drag, fromX = e.clientX - gesture.originX, fromY = e.clientY - gesture.originY;
+    const chromosomeRange = gesture.chromosomeGesture && gesture.kind === "range";
+    const distance = chromosomeRange ? Math.abs(fromX * Math.cos(gesture.angle) + fromY * Math.sin(gesture.angle)) :
+      Math.hypot(fromX, fromY);
+    if (!gesture.moved && distance <= (chromosomeRange ? 14 : 4)) return;
     state.drag.moved = true;
     const dx = e.clientX - state.drag.x, dy = e.clientY - state.drag.y;
     if (["range", "handle-start", "handle-end"].includes(state.drag.kind) && state.view) {
@@ -3144,7 +3478,7 @@ canvas.addEventListener("pointermove", e => {
   const rect = canvas.getBoundingClientRect(), screen = { x: e.clientX - rect.left, y: e.clientY - rect.top }, hit = featureAt(screen);
   state.hoveredAt = { x: e.clientX, y: e.clientY };
   const currentBounds = state.view?.visibleBounds(), sequenceAxis = state.view && state.viewpoint === "sequence" && currentBounds.maxX - currentBounds.minX <= 2500 ? worldPoint(state.view.centerX) : null;
-  const endpoint = selectionEndpointAt(screen);
+  const endpoint = state.viewpoint === "chromosome" ? null : selectionEndpointAt(screen);
   canvas.style.cursor = endpoint ? "crosshair" : hit ? "pointer" : sequenceAxis && Math.abs(screen.y - sequenceAxis.y) <= 28 ? "text" : "grab";
   const overviewChr = !state.focus ? overviewHit(screen)?.chr.name || null : null, previousChromosome = state.hoveredChromosome;
   state.hoveredChromosome = overviewChr;
@@ -3160,8 +3494,10 @@ canvas.addEventListener("pointerup", e => {
   const drag = state.drag;
   if (!drag || drag.pointerId !== e.pointerId) return;
   state.drag = null; state.snapPreview = null;
-  drag.moved ||= Math.hypot(e.clientX - drag.originX, e.clientY - drag.originY) > 4 ||
-    (e.pointerType === "touch" && performance.now() - drag.startedAt > 550);
+  if (!(drag.chromosomeGesture && drag.kind === "range")) {
+    drag.moved ||= Math.hypot(e.clientX - drag.originX, e.clientY - drag.originY) > 4 ||
+      (e.pointerType === "touch" && performance.now() - drag.startedAt > 550);
+  }
   if (["handle-start", "handle-end"].includes(drag?.kind)) { if (drag.moved) showSequenceActions(); if (e.pointerType !== "touch") showEndpointMagnifier(state.activeEndpoint); draw(); return; }
   if (!drag) return;
   const rect = canvas.getBoundingClientRect(), p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -3169,9 +3505,27 @@ canvas.addEventListener("pointerup", e => {
   const releaseAxis = releaseCoordinate != null && releaseCoordinate >= 0 && releaseCoordinate < state.focus.length
     ? worldPoint(releaseCoordinate) : null;
   if (drag.forcePan) return;
-  const clickedFeature = drag.moved ? null : featureAt(p, e.pointerType === "touch");
+  const clickedFeature = drag.moved ? null : (drag.additive ? drag.additiveHit : drag.band || featureAt(p, e.pointerType === "touch"));
   const opensDrawer = clickedFeature?.geneSpan || (Array.isArray(clickedFeature) && !isDetailFeature(clickedFeature));
   if (!drag.moved && state.drawerOpen && !opensDrawer) closeGeneDrawer();
+  if (!drag.moved && drag.chromosomeGesture) { activateFeature(clickedFeature); return; }
+  if (!drag.moved && drag.additive && state.focus) {
+    if (isDetailFeature(clickedFeature)) {
+      const feature = clickedFeature;
+      toggleSelectionMember(selectionMember({ start: feature[1], end: feature[2], strand: feature[7],
+        transcriptAccessions: [...(feature.transcriptIds || feature.spliceJunction?.transcripts || [feature[4]])].filter(Boolean) }, feature));
+      return;
+    }
+    const gene = clickedFeature?.geneSpan ? clickedFeature.gene : Array.isArray(clickedFeature) ? clickedFeature : null;
+    if (gene) {
+      const member = selectionMember({ start: gene[1], end: gene[2], strand: gene[3], kind: "gene-span", geneId: gene[5] });
+      member.label = gene[4]; toggleSelectionMember(member); return;
+    }
+    if (drag.sequenceTrack && releaseAxis) {
+      const start = Math.floor(genomicCoordinateAtScreen({ x: drag.originX - rect.left, y: drag.originY - rect.top }));
+      toggleSelectionMember(selectionMember({ start, end: start + 1 })); return;
+    }
+  }
   if (drag.kind === "range") {
     if (!drag.moved && !drag.shiftRange) {
       const feature = clickedFeature, coordinate = releaseCoordinate, axis = releaseAxis;
