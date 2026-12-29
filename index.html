@@ -50,7 +50,7 @@ html[data-theme="light"] .track-row{background:#fff8}
 <style>
 .gene-drawer{position:fixed;z-index:9;left:0;right:0;width:100%;display:flex;flex-direction:column;overflow:hidden;padding:8px 14px 10px;opacity:0;visibility:hidden;pointer-events:none;transition:transform .18s ease,opacity .18s ease,visibility .18s linear;border-radius:0 0 10px 10px}.gene-drawer.open{opacity:1;visibility:visible;pointer-events:auto}.gene-drawer-header{display:flex;align-items:center;gap:8px;min-height:34px}.gene-drawer-header>div{min-width:0;flex:1}.gene-drawer-header strong{display:inline;margin:0 8px 0 0;font-size:14px}.gene-drawer-header span{font-size:11px;color:var(--muted)}.drawer-close{width:28px;height:27px;padding:0}.drawer-tabs{display:flex;gap:4px;overflow:auto;border-bottom:1px solid var(--line);padding:3px 0 6px}.drawer-tab{height:27px;padding:0 9px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:11px system-ui;cursor:pointer;white-space:nowrap}.drawer-tab.active{border-color:var(--line);background:#26343e;color:var(--ink)}.gene-drawer-scroll{min-height:0;flex:1;overflow:auto;padding:8px 2px 12px}.gene-drawer-scroll .drawer-pane[hidden]{display:none}.drawer-pane>strong{display:none}.drawer-pane>span,.drawer-pane small{color:var(--muted)}.drawer-pane .tx-title{display:block;margin-top:5px}.drawer-pane .isoforms{display:block;margin:4px 0}.gene-drawer-resize{height:7px;position:absolute;left:0;right:0;bottom:0;cursor:ns-resize;touch-action:none}.gene-drawer-resize:after{content:"";position:absolute;left:calc(50% - 22px);top:3px;width:44px;height:2px;border-radius:2px;background:var(--muted);opacity:.65}.context.molecular-context{z-index:30;pointer-events:auto}.intron-copy-actions{display:flex;gap:6px;margin-top:7px}.intron-copy-actions .tool{height:29px;padding:0 8px;font-size:11px}.gene-span-actions{align-items:center;color:var(--muted);font-size:11px}.gene-drawer .transcript-diversity,.gene-drawer .splice-compare,.gene-drawer .tx-sequence-detail{margin-top:6px}
 </style>
-<link rel="stylesheet" href="src/responsive.css?v=settings-sidebar-20261228">
+<link rel="stylesheet" href="src/responsive.css?v=track-drawer-20261229">
 <style>
 :root {
   --gene-drawer-top: var(--toolbar-bottom, 104px);
@@ -177,7 +177,7 @@ html[data-theme="light"] .settings-search { background: #fff8; }
   </nav>
   <div class="toolbar-utilities" role="group" aria-label="Application utilities">
     <button class="tool icon" id="settings-toggle" aria-label="Settings" title="Settings" aria-expanded="false">⚙</button>
-    <button class="tool icon" id="datasets-toggle" aria-label="Data tracks" title="Data tracks" aria-expanded="false">▤</button>
+
     <button class="tool icon" id="reset" title="Reset view" aria-label="Reset view">↺</button>
   </div>
   <div class="search-results glass" id="results"></div>
@@ -247,13 +247,23 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </section>
 <section class="sets-panel glass" id="sets-panel" hidden aria-label="Gene sets"><header><strong>Gene sets</strong><button class="tool" id="sets-close" aria-label="Close gene sets">×</button></header><button class="tool" id="set-add" style="height:30px">＋ Add gene set</button><div id="gene-set-list"></div><div class="set-actions"><button class="tool" id="set-export">Export JSON</button><button class="tool" id="set-export-csv">Export CSV</button><button class="tool" id="set-import">Import</button><button class="tool" id="set-clear-all">Clear all</button><input id="set-file" type="file" accept=".json,.txt,.csv" hidden></div><small id="set-status">Paste gene names separated by spaces, commas, tabs, semicolons or newlines.</small></section>
 <div class="set-editor" id="set-editor" hidden role="dialog" aria-modal="true" aria-labelledby="set-editor-title"><div class="set-editor-card"><header><strong id="set-editor-title">Add gene set</strong><button type="button" class="tool" id="set-editor-close" aria-label="Close">×</button></header><label for="set-editor-name">Name (optional)</label><input id="set-editor-name" maxlength="80" placeholder="e.g. Kinesins"><label for="set-editor-genes">Paste gene symbols or identifiers</label><textarea id="set-editor-genes" spellcheck="false" placeholder="MBNL1&#10;MBNL2&#10;KIF1C&#10;KIF3A"></textarea><label for="set-editor-color">Highlight color (optional)</label><input class="set-color" id="set-editor-color" type="color" value="#f2cf78"><footer><button type="button" class="tool" id="set-editor-cancel">Cancel</button><button type="button" class="tool" id="set-editor-submit">Add Gene Set</button></footer></div></div>
-<section class="dataset-panel glass" id="dataset-panel" hidden aria-label="Biological dataset catalog"><header><strong>Dataset catalog</strong><button class="tool" id="datasets-close" aria-label="Close dataset catalog">×</button></header><input id="dataset-filter" placeholder="Filter providers or datasets" aria-label="Filter datasets"><button class="tool" id="tracks-open" style="height:30px;margin-top:7px">Experimental genomic tracks</button><div id="dataset-list"></div><small id="dataset-status">Remote availability depends on provider CORS, access policy and assembly compatibility.</small></section>
-
+<button class="tool" id="datasets-toggle" aria-controls="track-panel" aria-expanded="false">Data tracks</button>
 <section class="track-panel glass" id="track-panel" hidden aria-label="Experimental genomic tracks">
  <div class="track-resize" id="track-resize" title="Drag to resize experimental track panel"></div>
- <header><strong>Experimental genomic tracks</strong><small id="track-assembly">No focused genomic interval</small><button class="tool" id="track-add" style="height:28px">＋ Add track</button><button class="tool" id="track-collapse" style="height:28px">Collapse</button></header>
+ <header><strong>Data tracks</strong><small id="track-assembly">No focused genomic interval</small><button class="tool" id="track-add" style="height:28px">＋ Add track</button><button class="tool" id="track-collapse" style="height:28px" aria-label="Close data tracks">×</button></header>
+ <nav class="track-tabs"><button class="tool" id="track-browse" aria-pressed="true">Browse</button><button class="tool" id="track-active" aria-pressed="false">Active tracks</button></nav>
+ <div id="track-browser"><input type="search" id="track-search" placeholder="Search datasets" aria-label="Search datasets"><div class="track-catalog-layout"><nav id="track-categories" aria-label="Dataset categories"></nav><div id="track-catalog" aria-live="polite"></div></div></div>
+ <output id="track-feature" hidden></output>
  <div class="track-list" id="track-list"><div class="track-empty">No tracks enabled. Add an assembly-compatible UCSC indexed track; the panel stays collapsed until a track is added.</div></div>
  <div class="track-form" id="track-form" hidden>
+  <details><summary>Add a genomic RBP motif</summary>
+    <label>RBP or model name <input id="motif-name"></label>
+    <label>PWM JSON file <input id="motif-file" type="file" accept=".json"></label>
+    <label>Minimum score <input id="motif-score" type="number" step="any" value="0"></label>
+    <label>Genomic strand <select id="motif-strand"><option>+</option><option>-</option></select></label>
+    <button class="tool" id="motif-add">Enable motif</button>
+    <small>Use one [A,C,G,T] weight row per motif position. Scans contiguous genomic DNA on the chosen strand.</small>
+  </details>
   <input id="track-name" placeholder="Track label" aria-label="Track label">
   <select id="track-type" aria-label="Track rendering type"><option value="interval">Intervals</option><option value="signal">Continuous signal</option><option value="variant">Point variants</option><option value="heatmap">Heatmap</option><option value="interaction">Interactions</option></select>
   <select id="track-assembly-select" aria-label="Track genome assembly"><option value="hs1">T2T-CHM13v2.0 · UCSC hs1</option><option value="hg38">GRCh38</option><option value="hg19">GRCh37</option></select>
@@ -283,6 +293,6 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </section>
 <section class="nucleus-hud glass" id="nucleus-hud" hidden aria-label="Reconstructed genome model information"><header><strong>GM12878 · single-cell Dip-C model</strong><button class="tool" id="nucleus-reset" title="Reset nuclear overview">Reset</button></header><p class="nucleus-status" id="nucleus-status">Loading public reconstruction…</p><p>GSM3314363 · hg19 / GRCh37 · 20 kb nominal beads · hickit 3DG coordinates</p><p>Inferred single-cell chromatin coordinates; XYZ units and nuclear boundary are not calibrated. Sibling labels a/b are model homolog labels, not assigned parent-of-origin.</p><div class="nucleus-actions"><button class="tool" id="nucleus-isolate" disabled>Isolate selected chr</button><button class="tool" id="nucleus-show-all" disabled>Show all chr</button><span id="nucleus-selection" class="nucleus-status"></span></div><details class="spatial-neighborhood"><summary>Spatial neighborhood</summary><div class="spatial-neighborhood-controls"><label>Radius · fraction of model span <select id="spatial-radius" class="tool"><option value="0.025">0.025</option><option value="0.05" selected>0.05</option><option value="0.1">0.1</option></select></label><label>Chromosomes <select id="spatial-scope" class="tool"><option value="all">All</option><option value="same">Same only</option></select></label><button id="spatial-neighborhood-run" class="tool" disabled>Find nearby beads</button></div><div id="spatial-neighborhood-results"></div><small>Distances are relative model-coordinate units. The 20 kb bead interval is the model resolution, not a precise gene point. No Hi-C contact dataset is loaded; proximity is not evidence of interaction.</small></details><div id="nucleus-chromosomes" class="nucleus-chromosomes" aria-label="Chromosome color key and isolation"></div></section>
 <div class="nucleus-hover glass" id="nucleus-hover" hidden></div>
-<script type="module" src="./src/main.js?v=settings-sidebar-20261228"></script>
+<script type="module" src="./src/main.js?v=track-drawer-20261229"></script>
 </body>
 </html>

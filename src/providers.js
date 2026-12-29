@@ -2,14 +2,15 @@ const cache = new Map();
 const pending = new Map();
 const CACHE_LIMIT = 96;
 
-function cached(key, loader, ttl = 15 * 60_000) {
+function cached(key, loader, ttl = 15 * 60_000, signal) {
   const old = cache.get(key);
   if (old && old.expires > Date.now()) return Promise.resolve(old.value);
   try {
     const saved = JSON.parse(localStorage.getItem(`ga-provider:${key}`) || "null");
     if (saved && saved.expires > Date.now()) { cache.set(key, saved); return Promise.resolve(saved.value); }
   } catch {}
-  if (pending.has(key)) return pending.get(key);
+  const active = pending.get(key);
+  if (active && !active.signal?.aborted) return active.request;
   const request = loader().then(value => {
     const entry = { value, expires: Date.now() + ttl }; cache.set(key, entry);
     if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
@@ -18,8 +19,8 @@ function cached(key, loader, ttl = 15 * 60_000) {
       if (serialized.length < 90_000) { localStorage.setItem(`ga-provider:${key}`, serialized); const keys = JSON.parse(localStorage.getItem("ga-provider:keys") || "[]").filter(item => item !== key); keys.push(key); while (keys.length > 20) localStorage.removeItem(`ga-provider:${keys.shift()}`); localStorage.setItem("ga-provider:keys", JSON.stringify(keys)); }
     } catch {}
     return value;
-  }).finally(() => pending.delete(key));
-  pending.set(key, request);
+  }).finally(() => { if (pending.get(key)?.request === request) pending.delete(key); });
+  pending.set(key, { request, signal });
   return request;
 }
 
@@ -75,11 +76,11 @@ export function createProviderRegistry({ manifest, localGenes, localSequence }) 
       }, 30 * 60_000),
       sequence: (genome, chr, start, end, signal) => cached(`ucsc-seq:${genome}:${chr}:${start}:${end}`, async () => ({ source: "UCSC Genome Browser API", assembly: genome, coordinateSystem: "0-based half-open", chromosome: chr, start, end, ...(await json(`https://api.genome.ucsc.edu/getData/sequence?genome=${encodeURIComponent(genome)};chrom=${encodeURIComponent(chr)};start=${start};end=${end}`, { signal })) }), 5 * 60_000),
       interval: (genome, track, chr, start, end, signal, hubUrl = "") => cached(`ucsc:${genome}:${track}:${hubUrl}:${chr}:${start}:${end}`, async () => {
-        const params = [`genome=${encodeURIComponent(genome)}`, `track=${encodeURIComponent(track)}`, `chrom=${encodeURIComponent(chr)}`, `start=${start}`, `end=${end}`];
+        const params = [`genome=${encodeURIComponent(genome)}`, `track=${encodeURIComponent(track)}`, `chrom=${encodeURIComponent(chr)}`, `start=${start}`, `end=${end}`, "maxItemsOutput=10000"];
         if (hubUrl) params.unshift(`hubUrl=${encodeURIComponent(hubUrl)}`);
         const url = `https://api.genome.ucsc.edu/getData/track?${params.join(";")}`;
         return { source: "UCSC Genome Browser API", assembly: genome, coordinateSystem: "0-based half-open", chromosome: chr, start, end, ...(await json(url, { signal })) };
-      }, 5 * 60_000),
+      }, 5 * 60_000, signal),
     },
     ensembl: {
       capabilities: ["GRCh37 gene lookup", "GRCh37 regional gene lookup", "assembly validation", "cached retrieval", "provenance"],

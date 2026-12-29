@@ -1,8 +1,9 @@
+import { catalogTracks, trackCategories, clinicalColor } from "./track-catalog.js";
 import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js";
 import { assembleTranscript, reverseComplement, translateDNA } from "./translation.js";
 import { createNucleusCanvas } from "./nucleus.js?v=3d-visible-locus-20261224";
-import { createProviderRegistry, PROVIDER_CATALOG } from "./providers.js";
+import { createProviderRegistry } from "./providers.js";
 
 const canvas = document.querySelector("#atlas"), ctx = canvas.getContext("2d", { alpha: false }), overviewCanvas = document.createElement("canvas");
 let overviewKey = "";
@@ -233,7 +234,7 @@ function prepare(data) {
   for (const genes of state.genesByChr.values()) { genes.sort((a, b) => a[1] - b[1]); let maxEnd = 0; state.genePrefix.set(genes, genes.map(g => (maxEnd = Math.max(maxEnd, g[2])))); }
   stateEl.textContent = ""; overviewKey = "";
   state.providers = createProviderRegistry({ manifest: { assembly: data.assembly, assemblyName: "T2T-CHM13v2.0", annotation: data.annotation, source: "NCBI RefSeq", coordinateSystem: data.coordinateSystem }, localGenes: query => state.genesById.get(query.toLowerCase()) || null, localSequence: (chr, start, end) => state.sequenceReader.fetchSequence(chr, start, end) });
-  renderDatasetCatalog(); renderGeneSets();
+  renderGeneSets();
   showLegend();
   draw();
 }
@@ -1740,6 +1741,7 @@ function draw() {
   syncZoomNavigator();
   const miniStart = performance.now(); drawMini();
   state.lastDrawPhases = { overviewMs, detailMs, minimapMs: performance.now() - miniStart };
+  redrawTrackPlots();
   scheduleExperimentalTrackRefresh();
   state.lastMapDrawMs = performance.now() - drawStarted;
   updatePerfOverlay();
@@ -1757,10 +1759,10 @@ function setViewMode(mode) {
   const previousMode = state.viewMode;
   if (mode === "nucleus" && state.trackPanelOpen) setExperimentalPanel(false);
   state.viewMode = mode; document.body.classList.toggle("nucleus-mode", mode === "nucleus"); mapTab.classList.toggle("active", mode === "map"); nucleusTab.classList.toggle("active", mode === "nucleus");
-  const mapControls = [layerEl, zoomDock, orientationEl, document.querySelector(".palette-menu"), document.querySelector("#rotate"), document.querySelector("#lock")];
+  const mapControls = [layerEl, zoomDock, orientationEl, document.querySelector("#rotate"), document.querySelector("#lock")];
   for (const control of mapControls) control.style.display = mode === "nucleus" ? "none" : "";
   showLegend();
-  if (mode === "nucleus") { nucleusHud.hidden = false; document.querySelector("#dataset-panel").hidden = true; ensureDefaultNucleus(); syncSpatialSelections(); }
+  if (mode === "nucleus") { nucleusHud.hidden = false; ensureDefaultNucleus(); syncSpatialSelections(); }
   if (mode === "map" && previousMode === "nucleus" && state.selected) { state.viewpoint = "transcripts"; showLegend(); animateSearch(state.selected); return; }
   draw();
 }
@@ -2561,45 +2563,16 @@ function openGeneSetEditor(set = null) {
   document.querySelector("#set-editor-color").value = set?.color || geneSetColors[state.geneSets.length % geneSetColors.length];
   editor.hidden = false; document.querySelector("#set-editor-genes").focus();
 }
-function renderDatasetCatalog() {
-  const list = document.querySelector("#dataset-list"), filter = document.querySelector("#dataset-filter"); if (!list) return;
-  const render = () => {
-    const query = filter.value.trim().toLowerCase(); list.replaceChildren();
-    for (const dataset of PROVIDER_CATALOG.filter(item => `${item.name} ${item.category} ${item.capabilities.join(" ")}`.toLowerCase().includes(query))) {
-      const card = document.createElement("article"); card.className = "dataset-card";
-      const title = document.createElement("strong"); title.textContent = dataset.name; const details = document.createElement("p"); details.textContent = `${dataset.category} · ${dataset.capabilities.join(" · ")}`; const assembly = document.createElement("p"); assembly.textContent = `Assembly: ${dataset.assembly || "Provider-specific; inspect each dataset before mapping."}`;
-      const status = document.createElement("p"); status.className = "dataset-status"; status.textContent = dataset.status;
-      const source = document.createElement("a"); source.href = dataset.url; source.target = "_blank"; source.rel = "noreferrer"; source.textContent = "Original repository ↗";
-      card.append(title, details, assembly, status, source);
-      if (["ncbi-refseq", "ucsc", "hgnc", "ensembl", "encode", "4dn"].includes(dataset.id)) {
-        const action = document.createElement("button"); action.className = "tool"; action.style.height = "28px"; action.style.marginLeft = "8px"; action.textContent = dataset.id === "hgnc" ? "Resolve MBNL1" : dataset.id === "ensembl" ? "Map MBNL1 · GRCh37" : dataset.id === "4dn" ? "Check 4DNFIJ36KR6X" : "Check provider";
-        action.onclick = async () => {
-          if (!state.providers) { status.textContent = "Reference data are still loading."; return; }
-          action.disabled = true; status.textContent = "Retrieving metadata…";
-          try {
-            let value;
-            if (dataset.id === "hgnc") value = await state.providers.resolve("hgnc", "MBNL1");
-            else if (dataset.id === "ensembl") value = await state.providers.get("ensembl").lookupGRCh37Symbol("MBNL1");
-            else if (dataset.id === "4dn") value = await state.providers.get("4dn").fetch("4DNFIJ36KR6X");
-            else value = await state.providers.discover(dataset.id, dataset.id === "encode" ? { assembly: "GRCh38" } : undefined);
-            status.textContent = `${dataset.id} responded. ${JSON.stringify(value).slice(0, 220)}`;
-          } catch (error) { status.textContent = `${dataset.id} request unavailable: ${error.message}. No data were added to the visualization.`; }
-          finally { action.disabled = false; }
-        };
-        card.append(action);
-      }
-      list.append(card);
-    }
-  };
-  filter.oninput = render; render();
-}
 function persistExperimentalTracks() { localStorage.setItem("genome-atlas-experimental-tracks", JSON.stringify(state.experimentalTracks)); }
 function setExperimentalPanel(open) {
   const panel = document.querySelector("#track-panel"); state.trackPanelOpen = open; panel.hidden = !open;
-  const reserved = open ? state.trackPanelHeight : 0;
+  document.querySelector("#datasets-toggle").setAttribute("aria-expanded", String(open));
+  if (!open) { document.querySelector("#track-feature").hidden = true; clearTimeout(trackRefreshTimer); trackRequestController?.abort(); state.trackRequestKey = ""; }
+  const reserved = open ? Math.min(state.trackPanelHeight, innerHeight * .62) : 0;
   document.documentElement.style.setProperty("--track-reserved", `${reserved}px`);
   contextEl.style.bottom = `${reserved + 16}px`;
   if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight);
+  if (open) renderExperimentalTracks();
   if (open) panel.style.height = `${state.trackPanelHeight}px`;
   draw();
 }
@@ -2611,31 +2584,43 @@ function renderExperimentalTracks() {
   state.experimentalTracks.forEach((track, index) => {
     const row = document.createElement("article"); row.className = "track-row"; row.style.minHeight = `${track.height + 16}px`;
     const aside = document.createElement("aside"), enabled = document.createElement("input"), name = document.createElement("strong"), provenance = document.createElement("small");
-    enabled.type = "checkbox"; enabled.checked = track.enabled; enabled.setAttribute("aria-label", `Enable ${track.name}`); enabled.onchange = () => { track.enabled = enabled.checked; persistExperimentalTracks(); if (!state.experimentalTracks.some(item => item.enabled)) setExperimentalPanel(false); renderExperimentalTracks(); draw(); };
+    enabled.type = "checkbox"; enabled.checked = track.enabled; enabled.setAttribute("aria-label", `Enable ${track.name}`); enabled.onchange = () => { track.enabled = enabled.checked; persistExperimentalTracks();  renderExperimentalTracks(); draw(); };
     name.textContent = track.name; name.style.color = track.color; name.title = `${track.accession || "UCSC API"} · ${track.assembly} · ${track.method || "UCSC regional data"}${track.tissue ? ` · ${track.tissue}` : ""}`;
     const data = state.trackData.get(track.id); provenance.textContent = `${track.type} · ${track.assembly} · ${track.accession || "UCSC REST"}${track.tissue ? ` · ${track.tissue}` : ""}${track.method ? ` · ${track.method}` : ""}${data?.error ? ` · ${data.error}` : ""}`;
     const button = (label, title, action, disabled = false) => { const item = document.createElement("button"); item.className = "tool"; item.type = "button"; item.textContent = label; item.title = title; item.disabled = disabled; item.onclick = action; return item; };
-    aside.append(enabled, name, provenance, button("↑", "Move up", () => moveExperimentalTrack(index, -1), index === 0), button("↓", "Move down", () => moveExperimentalTrack(index, 1), index === state.experimentalTracks.length - 1), button("−", "Smaller", () => resizeExperimentalTrack(track, -16)), button("+", "Larger", () => resizeExperimentalTrack(track, 16)), button("×", "Remove", () => { state.experimentalTracks = state.experimentalTracks.filter(item => item !== track); state.trackData.delete(track.id); persistExperimentalTracks(); renderExperimentalTracks(); if (!state.experimentalTracks.some(item => item.enabled)) setExperimentalPanel(false); }));
-    const plot = document.createElement("canvas"); plot.style.height = `${track.height}px`; plot.setAttribute("aria-label", `${track.name} genomic track`); row.append(aside, plot); list.append(row); drawExperimentalTrack(plot, track, data);
+    aside.append(enabled, name, provenance, button("↑", "Move up", () => moveExperimentalTrack(index, -1), index === 0), button("↓", "Move down", () => moveExperimentalTrack(index, 1), index === state.experimentalTracks.length - 1), button("−", "Smaller", () => resizeExperimentalTrack(track, -16)), button("+", "Larger", () => resizeExperimentalTrack(track, 16)), button("×", "Remove", () => { state.experimentalTracks = state.experimentalTracks.filter(item => item !== track); state.trackData.delete(track.id); persistExperimentalTracks(); renderExperimentalTracks();  }));
+    const plot = document.createElement("canvas"); plot.dataset.trackId = track.id; plot.hidden = !track.enabled; plot.style.height = `${track.height}px`; plot.setAttribute("aria-label", `${track.name} genomic track`); const color = document.createElement("input"); color.type = "color"; color.value = track.color;
+    color.setAttribute("aria-label", `Color for ${track.name}`);
+    color.oninput = () => { track.color = color.value; name.style.color = track.color; persistExperimentalTracks(); redrawTrackPlots(); };
+    aside.append(color); row.append(aside, plot); list.append(row); drawExperimentalTrack(plot, track, data);
   });
 }
 function resizeExperimentalTrack(track, amount) { track.height = Math.max(42, Math.min(180, track.height + amount)); persistExperimentalTracks(); renderExperimentalTracks(); }
 function moveExperimentalTrack(index, amount) { const target = index + amount; if (target < 0 || target >= state.experimentalTracks.length) return; [state.experimentalTracks[index], state.experimentalTracks[target]] = [state.experimentalTracks[target], state.experimentalTracks[index]]; persistExperimentalTracks(); renderExperimentalTracks(); }
+function redrawTrackPlots() {
+  if (!state.trackPanelOpen || document.querySelector("#track-list").hidden) return;
+  for (const element of document.querySelectorAll("#track-list canvas:not([hidden])")) {
+    const track = state.experimentalTracks.find(item => item.id === element.dataset.trackId);
+    if (track) drawExperimentalTrack(element, track, state.trackData.get(track.id));
+  }
+}
 function drawExperimentalTrack(element, track, data) {
-  const width = element.clientWidth || 640, height = track.height, dpr = Math.min(devicePixelRatio || 1, 2); element.width = Math.round(width * dpr); element.height = Math.round(height * dpr);
+  if (!element.clientWidth || !track.enabled) return;
+  const width = element.clientWidth || 640, height = track.height, dpr = Math.min(devicePixelRatio || 1, 2); if (element.width !== Math.round(width * dpr)) element.width = Math.round(width * dpr); if (element.height !== Math.round(height * dpr)) element.height = Math.round(height * dpr);
   const p = element.getContext("2d"); p.setTransform(dpr, 0, 0, dpr, 0, 0); p.clearRect(0, 0, width, height); p.fillStyle = themeName === "light" ? "#f0f3f5" : "#0b1218"; p.fillRect(0, 0, width, height);
+  element.onclick = null;
   const bounds = state.focus && state.view ? state.view.visibleBounds() : null; if (!bounds || bounds.maxX <= bounds.minX) { p.fillStyle = "#9ba8b2"; p.font = "11px system-ui"; p.fillText("Focus a chromosome to inspect regional data", 8, height / 2 + 4); return; }
   p.strokeStyle = themeName === "light" ? "#adb9c0" : "#34424b"; p.beginPath(); p.moveTo(0, height - 1); p.lineTo(width, height - 1); p.stroke();
   if (data?.error) { p.fillStyle = "#c58278"; p.font = "10px system-ui"; p.fillText(data.error.slice(0, 180), 7, height / 2 + 4); return; }
-  if (!data?.records) { p.fillStyle = "#9ba8b2"; p.font = "11px system-ui"; p.fillText("Loading visible interval…", 7, height / 2 + 4); return; }
-  const xAt = bp => (bp - bounds.minX) / (bounds.maxX - bounds.minX) * width, records = data.records.filter(record => Number(record.chromEnd ?? record.end) > bounds.minX && Number(record.chromStart ?? record.start) < bounds.maxX); p.fillStyle = track.color; p.strokeStyle = track.color;
+  if (!data?.records || data.chromosome !== state.focus.name) { p.fillStyle = "#9ba8b2"; p.font = "11px system-ui"; p.fillText("Loading visible interval…", 7, height / 2 + 4); return; }
+  const xAt = bp => (bp - bounds.minX) / (bounds.maxX - bounds.minX) * width, records = data.records.filter(record => Math.max(Number(record.chromStart ?? record.start) + 1, Number(record.chromEnd ?? record.end)) > bounds.minX && Number(record.chromStart ?? record.start) < bounds.maxX); p.fillStyle = track.color; p.strokeStyle = track.color;
   if (track.type === "signal") {
     const lowByPixel = new Float32Array(Math.ceil(width)), highByPixel = new Float32Array(Math.ceil(width)); lowByPixel.fill(Infinity); highByPixel.fill(-Infinity); let low = Infinity, high = -Infinity;
     for (const record of records) { const start = Number(record.chromStart ?? record.start), end = Number(record.chromEnd ?? record.end), value = Number(record.value ?? record.score); if (!Number.isFinite(start + end + value)) continue; low = Math.min(low, value); high = Math.max(high, value); const left = Math.max(0, Math.floor(xAt(start))), right = Math.min(lowByPixel.length - 1, Math.max(left, Math.floor(xAt(end)))); for (let bin = left; bin <= right; bin++) { lowByPixel[bin] = Math.min(lowByPixel[bin], value); highByPixel[bin] = Math.max(highByPixel[bin], value); } }
     const span = Math.max(1e-9, high - Math.min(0, low)); p.beginPath(); for (let x = 0; x < lowByPixel.length; x++) if (Number.isFinite(lowByPixel[x])) { const top = height - 4 - (highByPixel[x] - Math.min(0, low)) / span * (height - 12), bottom = height - 4 - (lowByPixel[x] - Math.min(0, low)) / span * (height - 12); p.rect(x, top, 1, Math.max(1, bottom - top)); } p.fill();
     p.fillStyle = themeName === "light" ? "#34444d" : "#c0cbd0"; p.font = "9px system-ui"; p.fillText(Number.isFinite(low) ? `signal envelope per screen pixel · source range ${low.toPrecision(3)}–${high.toPrecision(3)}` : "No numeric signal values returned", 5, 10);
   } else if (track.type === "variant") {
-    for (const r of records) { const x = xAt(Number(r.chromStart ?? r.start)); if (!Number.isFinite(x)) continue; p.beginPath(); p.moveTo(x, 3); p.lineTo(x - 4, height - 5); p.lineTo(x + 4, height - 5); p.closePath(); p.fill(); }
+    for (const r of records) { p.fillStyle = clinicalColor(r, track.color); const x = xAt(Number(r.chromStart ?? r.start)); if (!Number.isFinite(x)) continue; p.beginPath(); p.moveTo(x, 3); p.lineTo(x - 4, height - 5); p.lineTo(x + 4, height - 5); p.closePath(); p.fill(); }
   } else if (track.type === "heatmap") {
     const bins = Math.max(1, Math.ceil(width / 5)), counts = new Uint32Array(bins); for (const r of records) { const a = Math.max(0, Math.floor(xAt(Number(r.chromStart ?? r.start)) / width * bins)), b = Math.min(bins - 1, Math.floor(xAt(Number(r.chromEnd ?? r.end)) / width * bins)); for (let i = a; i <= b; i++) counts[i]++; }
     const max = Math.max(1, ...counts); for (let i = 0; i < bins; i++) if (counts[i]) { p.globalAlpha = .12 + .8 * counts[i] / max; p.fillRect(i * width / bins, 2, Math.ceil(width / bins), height - 4); } p.globalAlpha = 1; p.fillStyle = themeName === "light" ? "#34444d" : "#c0cbd0"; p.font = "9px system-ui"; p.fillText("interval count per screen bin · annotation density", 5, 10);
@@ -2645,26 +2630,83 @@ function drawExperimentalTrack(element, track, data) {
   } else {
     const lanes = [], laneCount = 4, laneH = (height - 8) / laneCount; p.beginPath(); for (const r of records) { const start = Number(r.chromStart ?? r.start), end = Number(r.chromEnd ?? r.end); if (!Number.isFinite(start + end)) continue; const left = xAt(start), right = xAt(end); let lane = lanes.findIndex(edge => edge <= left); if (lane < 0) lane = 0; lanes[lane] = right; p.rect(left, 3 + lane * laneH, Math.max(2, right - left), laneH - 1); } p.fill();
   }
+  const selected = state.sequenceSelection;
+  if (selected?.chr === state.focus.name) {
+    p.fillStyle = "#4385ff55";
+    p.fillRect(xAt(selected.start), 0, Math.max(2, xAt(selected.end) - xAt(selected.start)), height);
+  }
+  element.onclick = event => {
+    const rect = element.getBoundingClientRect(), bp = bounds.minX + (event.clientX - rect.left) / width * (bounds.maxX - bounds.minX);
+    const tolerance = 4 / width * (bounds.maxX - bounds.minX);
+    const record = records.find(item => bp >= Number(item.chromStart ?? item.start) - tolerance &&
+      bp <= Number(item.chromEnd ?? item.end) + tolerance);
+    if (!record || data.chromosome !== state.focus?.name) return;
+    const start = Number(record.chromStart ?? record.start), end = Math.max(start + 1, Number(record.chromEnd ?? record.end));
+    if (start < 0 || end > state.focus.length) return;
+    state.selectedFeature = null;
+    state.sequenceSelection = { chr: state.focus.name, start, end, kind: "contiguous" };
+    const info = document.querySelector("#track-feature");
+    info.hidden = false;
+    info.textContent = `${track.name} · hs1 · ${Object.entries(record).map(([key, value]) => `${key}: ${value}`).join(" · ")}`;
+    showSequenceActions(); draw();
+  };
   p.fillStyle = themeName === "light" ? "#52616a" : "#aab7c0"; p.font = "9px system-ui"; p.textAlign = "right"; p.fillText(`${records.length.toLocaleString()} records · ${data.assembly} · 0-based half-open`, width - 5, height - 4); p.textAlign = "left";
+}
+async function scanGenomicMotif(motif, chromosome, start, end, signal) {
+  let sequence = "";
+  for (let position = start; position < end && !signal.aborted; position += 65536) {
+    sequence += await state.sequenceReader.fetchSequence(chromosome, position, Math.min(end, position + 65536));
+  }
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./motif-worker.js", import.meta.url));
+    const finish = (callback, value) => {
+      signal.removeEventListener("abort", abort);
+      worker.terminate();
+      callback(value);
+    };
+    const abort = () => finish(reject, signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    worker.onmessage = event => finish(resolve, event.data);
+    worker.onerror = () => finish(reject, new Error("Motif worker failed"));
+    worker.postMessage({ ...motif, sequence, start });
+  });
 }
 let trackRefreshTimer = 0, trackRequestController = null, lastUCSCRequestAt = 0;
 function scheduleExperimentalTrackRefresh() {
-  if (!state.trackPanelOpen || state.viewMode !== "map" || !state.experimentalTracks.some(track => track.enabled) || !state.focus || !state.view) return;
+  if (!state.trackPanelOpen || state.viewMode !== "map" || !state.experimentalTracks.some(track => track.enabled) || !state.focus || !state.view) {
+    if (state.trackRequestKey) { clearTimeout(trackRefreshTimer); trackRequestController?.abort(); state.trackRequestKey = ""; }
+    return;
+  }
   const bounds = state.view.visibleBounds(), span = Math.max(1, bounds.maxX - bounds.minX), tile = Math.max(100_000, Math.min(1_000_000, Math.ceil(span / 4 / 100_000) * 100_000)), start = Math.max(0, Math.floor(Math.max(0, bounds.minX) / tile) * tile), end = Math.min(state.focus.length, Math.max(start + 1, Math.ceil(Math.max(1, bounds.maxX) / tile) * tile)), key = `${state.focus.name}:${start}:${end}:${tile}:${state.experimentalTracks.filter(t => t.enabled).map(t => `${t.id}/${t.assembly}/${t.table}/${t.hubUrl}`).join("|")}`;
   if (key === state.trackRequestKey) return;
+  document.querySelector("#track-feature").hidden = true;
   state.trackRequestKey = key; clearTimeout(trackRefreshTimer); trackRequestController?.abort(); trackRequestController = new AbortController(); const signal = trackRequestController.signal;
-  for (const t of state.experimentalTracks.filter(item => item.enabled)) { const previous = state.trackData.get(t.id); state.trackData.set(t.id, { key, records: previous?.records || null, tiles: previous?.tiles || [], assembly: t.assembly }); }
-  renderExperimentalTracks();
+  for (const t of state.experimentalTracks.filter(item => item.enabled)) { const previous = state.trackData.get(t.id); state.trackData.set(t.id, { key, records: previous?.records || null, chromosome: previous?.chromosome, assembly: t.assembly }); }
   trackRefreshTimer = setTimeout(async () => {
+    if (signal.aborted || !state.focus || state.trackRequestKey !== key) return;
     const chromosome = `chr${state.focus.name}`;
     for (const track of state.experimentalTracks.filter(t => t.enabled)) {
       const resultKey = `${key}:${track.id}`; if (state.trackData.get(track.id)?.key === resultKey) continue;
       if (track.assembly !== "hs1") { state.trackData.set(track.id, { key: resultKey, records: [], assembly: track.assembly, error: `${track.assembly} is incompatible with the active T2T-CHM13v2.0 view; no validated mapping is configured.` }); continue; }
+      if (track.motif && (end - start > 300000 || !state.sequenceReader)) { state.trackData.set(track.id, { error: "Zoom closer to scan genomic sequence (up to 300 kb per window)." }); continue; }
       if (span > 5_000_000) { state.trackData.set(track.id, { key: resultKey, records: [], assembly: "hs1", error: "Zoom into a region of 5 Mb or less for bounded regional retrieval." }); continue; }
       if (signal.aborted || state.trackRequestKey !== key) return;
       const wait = Math.max(0, 1000 - (performance.now() - lastUCSCRequestAt)); if (wait) await new Promise(resolve => setTimeout(resolve, wait));
       if (signal.aborted || state.trackRequestKey !== key) return;
-      try { lastUCSCRequestAt = performance.now(); const payload = await state.providers.get("ucsc").interval("hs1", track.table, chromosome, start, end, signal, track.hubUrl || ""); if (signal.aborted || state.trackRequestKey !== key) return; const records = trackRecords(payload, track.table).filter(r => Number.isFinite(Number(r.chromStart ?? r.start)) && Number.isFinite(Number(r.chromEnd ?? r.end))); if (Number(payload.itemsReturned) >= 1_000_000) { state.trackData.set(track.id, { key: resultKey, records: [], assembly: "hs1", error: "UCSC reached its 1,000,000 item response ceiling; zoom in for a complete regional result." }); continue; } const prior = state.trackData.get(track.id)?.tiles || [], tileKey = `${chromosome}:${start}:${end}`, tiles = [...prior.filter(tile => tile.key !== tileKey), { key: tileKey, start, end, records }].slice(-4), deduped = new Map(); for (const tile of tiles) for (const record of tile.records) deduped.set(`${record.chrom || chromosome}:${record.chromStart ?? record.start}:${record.chromEnd ?? record.end}:${record.name || record.value || record.score || ""}`, record); state.trackData.set(track.id, { key: resultKey, records: [...deduped.values()], tiles, assembly: "hs1", provenance: payload._provenance, error: deduped.size ? "" : "No matching interval records were returned for this region." }); }
+      try {
+        lastUCSCRequestAt = performance.now();
+        const payload = track.motif ? { records: await scanGenomicMotif(track.motif, chromosome, start, end, signal) } :
+          await state.providers.get("ucsc").interval("hs1", track.table, chromosome, start, end, signal, track.hubUrl || "");
+        if (signal.aborted || state.trackRequestKey !== key) return;
+        const records = trackRecords(payload, track.table).filter(record =>
+          Number.isFinite(Number(record.chromStart ?? record.start)) && Number.isFinite(Number(record.chromEnd ?? record.end)));
+        const capped = Number(payload.itemsReturned ?? records.length) >= 10000;
+        state.trackData.set(track.id, { key: resultKey, chromosome: chromosome.slice(3), records: capped ? [] : records,
+          assembly: "hs1", provenance: payload._provenance,
+          error: capped ? "Track response reached its record limit. Zoom in for complete results." :
+            records.length ? "" : "No records returned for this interval." });
+      }
       catch (error) { if (!signal.aborted && state.trackRequestKey === key) state.trackData.set(track.id, { key: resultKey, records: [], assembly: "hs1", error: `Regional query failed: ${error.message}` }); }
     }
     if (!signal.aborted && state.trackRequestKey === key) renderExperimentalTracks();
@@ -3317,6 +3359,7 @@ document.querySelector("#settings-defaults").addEventListener("click", () => {
 });
 searchEl.addEventListener("input", () => updateResults(searchEl.value)); searchEl.addEventListener("keydown", e => { if (e.key === "Escape") { resultsEl.style.display = "none"; searchEl.blur(); } if (e.key === "Enter") { if (isGeneListInput(searchEl.value)) { e.preventDefault(); submitGeneList(searchEl.value); } else resultsEl.querySelector("button")?.click(); } });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && state.trackPanelOpen && e.target?.closest?.("#track-panel")) { document.querySelector("#track-collapse").click(); return; }
   if (e.key === "Escape" && !settingsPanel.hidden) { e.preventDefault(); settingsPanel.hidden = true; settingsToggle?.setAttribute("aria-expanded", "false"); return; }
   if (e.key === "Escape" && state.drawerOpen) { e.preventDefault(); closeGeneDrawer(); return; }
   const editing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.target?.isContentEditable;
@@ -3394,9 +3437,82 @@ document.querySelector("#set-editor-submit").onclick = async event => {
   finally { button.disabled = false; button.textContent = "Add Gene Set"; }
 };
 document.querySelector("#set-editor-genes").addEventListener("keydown", event => { if (event.key === "Escape") closeSetEditor(); });
-document.querySelector("#datasets-toggle").onclick = event => { const panel = document.querySelector("#dataset-panel"); panel.hidden = !panel.hidden; event.currentTarget.setAttribute("aria-expanded", String(!panel.hidden)); };
-document.querySelector("#datasets-close").onclick = () => { document.querySelector("#dataset-panel").hidden = true; document.querySelector("#datasets-toggle").setAttribute("aria-expanded", "false"); };
-document.querySelector("#tracks-open").onclick = () => { if (state.viewMode !== "map") setViewMode("map"); document.querySelector("#dataset-panel").hidden = true; document.querySelector("#datasets-toggle").setAttribute("aria-expanded", "false"); setExperimentalPanel(true); document.querySelector("#track-form").hidden = false; document.querySelector("#track-status").textContent = "UCSC API regional tables and public UCSC track hubs are supported. Direct arbitrary BigWig/BigBed URLs need a browser range reader and are not parsed here."; document.querySelector("#track-name").focus(); renderExperimentalTracks(); };
+let catalog = [], category = "", catalogStatus = "", catalogRequest;
+function renderTrackCatalog() {
+  const nav = document.querySelector("#track-categories"), list = document.querySelector("#track-catalog");
+  const terms = document.querySelector("#track-search").value.toLowerCase().trim().split(/\s+/);
+  nav.replaceChildren();
+  for (const name of ["All datasets", ...trackCategories.map(([title]) => title)]) {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.setAttribute("aria-pressed", String(category === name));
+    button.onclick = () => { category = name; renderTrackCatalog(); };
+    nav.append(button);
+  }
+  list.replaceChildren();
+  const matches = catalog.filter(item => (category === "All datasets" || category === item.category) &&
+    terms.every(term => item.keywords.toLowerCase().includes(term)));
+  if (!matches.length) list.textContent = catalogStatus || "No matching hs1 datasets in this catalog.";
+  for (const item of matches.slice(0, 100)) {
+    const row = document.createElement("article"), label = document.createElement("div");
+    const details = document.createElement("small"), enable = document.createElement("button");
+    label.textContent = item.name;
+    details.textContent = `${item.description} · ${item.table} · UCSC hs1 coordinates`;
+    label.append(details);
+    enable.className = "tool";
+    enable.disabled = state.experimentalTracks.some(track => track.table === item.table && !track.hubUrl && track.assembly === "hs1");
+    enable.textContent = enable.disabled ? "Added" : "Add";
+    enable.onclick = () => {
+      state.experimentalTracks.push({ ...item, id: crypto.randomUUID(), accession: item.table,
+        enabled: true, height: 64, color: "#70d8bd" });
+      persistExperimentalTracks(); renderExperimentalTracks(); renderTrackCatalog(); setTrackTab(false); draw();
+    };
+    row.append(label, enable); list.append(row);
+  }
+  if (matches.length > 100) list.append("Showing the first 100 matches. Refine your search to see other datasets.");
+}
+function setTrackTab(browse) {
+  document.querySelector("#track-browse").setAttribute("aria-pressed", String(browse));
+  document.querySelector("#track-active").setAttribute("aria-pressed", String(!browse));
+  document.querySelector("#track-browser").hidden = !browse;
+  document.querySelector("#track-list").hidden = browse;
+  if (!browse) redrawTrackPlots();
+}
+document.querySelector("#track-browse").onclick = () => setTrackTab(true);
+document.querySelector("#track-active").onclick = () => setTrackTab(false);
+document.querySelector("#track-search").oninput = renderTrackCatalog;
+document.querySelector("#datasets-toggle").onclick = () => {
+  setExperimentalPanel(true);
+  category ||= "All datasets";
+  if (!catalog.length && !catalogRequest && state.providers) {
+    catalogStatus = "Loading UCSC dataset metadata…";
+    catalogRequest = state.providers.get("ucsc").tracks("hs1").then(payload => {
+      catalog = catalogTracks(payload, "hs1"); catalogStatus = "";
+    }).catch(error => { catalogStatus = `UCSC discovery failed: ${error.message}. Reopen to retry, or add a known track.`; })
+      .finally(() => { catalogRequest = null; renderTrackCatalog(); });
+  }
+  renderTrackCatalog();
+};
+document.querySelector("#motif-add").onclick = async () => {
+  const file = document.querySelector("#motif-file").files[0], name = document.querySelector("#motif-name").value.trim();
+  const threshold = document.querySelector("#motif-score").valueAsNumber, strand = document.querySelector("#motif-strand").value;
+  const status = document.querySelector("#track-status");
+  try {
+    if (!file || file.size > 64000 || !name || !Number.isFinite(threshold)) throw new Error("Provide a name, a finite score and a PWM JSON file under 64 KB.");
+    const matrix = JSON.parse(await file.text());
+    if (!Array.isArray(matrix) || !matrix.length || matrix.length > 100 ||
+        !matrix.every(row => Array.isArray(row) && row.length === 4 && row.every(Number.isFinite))) {
+      throw new Error("PWM must contain 1–100 rows of four finite A,C,G,T weights.");
+    }
+    const id = crypto.randomUUID();
+    const hue = [...name.toLowerCase()].reduce((hash, letter) => (hash * 31 + letter.charCodeAt(0)) & 0xffffff, 0);
+    const color = "#" + ((hue & 0x7f7f7f) | 0x808080).toString(16);
+    state.experimentalTracks.push({ id, table: id, assembly: "hs1", type: "interval", name, color,
+      enabled: true, height: 64, accession: file.name, method: "Predicted genomic PWM match", motif: { matrix, threshold, strand } });
+    persistExperimentalTracks(); renderExperimentalTracks(); setTrackTab(false); draw();
+    status.textContent = "Motif enabled.";
+  } catch (error) { status.textContent = error.message; }
+};
 document.querySelector("#track-add").onclick = () => { document.querySelector("#track-form").hidden = !document.querySelector("#track-form").hidden; };
 document.querySelector("#track-discover").onclick = async event => {
   const button = event.currentTarget, select = document.querySelector("#track-discovered"), hubUrl = document.querySelector("#track-hub").value.trim(), genome = document.querySelector("#track-assembly-select").value;
@@ -3405,18 +3521,18 @@ document.querySelector("#track-discover").onclick = async event => {
   catch (error) { document.querySelector("#track-status").textContent = `Track discovery failed: ${error.message}. Check hub URL, assembly and CORS/provider availability.`; }
   finally { button.disabled = false; button.textContent = "Discover UCSC tracks"; }
 };
-document.querySelector("#track-collapse").onclick = () => setExperimentalPanel(false);
+document.querySelector("#track-collapse").onclick = () => { setExperimentalPanel(false); document.querySelector("#datasets-toggle").focus(); };
 document.querySelector("#track-submit").onclick = async () => {
   const name = document.querySelector("#track-name").value.trim(), table = document.querySelector("#track-table").value.trim(), assembly = document.querySelector("#track-assembly-select").value, hubUrl = document.querySelector("#track-hub").value.trim(), status = document.querySelector("#track-status");
   if (!name || !table) { status.textContent = "Enter a display name and UCSC table/track identifier."; return; }
   if (hubUrl) { try { const url = new URL(hubUrl); if (!/^https?:$/.test(url.protocol)) throw new Error(); } catch { status.textContent = "Track hub URL must be a valid HTTP or HTTPS hub.txt URL."; return; } }
   const track = { id: crypto.randomUUID(), name, table, type: document.querySelector("#track-type").value, assembly, hubUrl, accession: document.querySelector("#track-accession").value.trim(), tissue: document.querySelector("#track-tissue").value.trim(), method: document.querySelector("#track-method").value.trim(), color: document.querySelector("#track-color").value, enabled: true, height: 64 };
   state.experimentalTracks.push(track); persistExperimentalTracks(); document.querySelector("#track-form").hidden = true; for (const id of ["track-name", "track-table", "track-hub", "track-accession", "track-tissue", "track-method"]) document.querySelector(`#${id}`).value = "";
-  renderExperimentalTracks(); draw(); status.textContent = assembly === "hs1" ? "Enabled. Data will be queried only for the visible T2T interval." : "Enabled but withheld in this T2T view because no validated assembly mapping is configured.";
+  renderExperimentalTracks(); renderTrackCatalog(); setTrackTab(false); draw(); status.textContent = assembly === "hs1" ? "Enabled. Data will be queried only for the visible T2T interval." : "Enabled but withheld in this T2T view because no validated assembly mapping is configured.";
 };
 const trackPanel = document.querySelector("#track-panel"), trackResize = document.querySelector("#track-resize");
 trackResize.addEventListener("pointerdown", event => { event.preventDefault(); trackResize.setPointerCapture(event.pointerId); trackResize.dataset.startY = String(event.clientY); trackResize.dataset.startHeight = String(state.trackPanelHeight); });
-trackResize.addEventListener("pointermove", event => { if (!trackResize.hasPointerCapture(event.pointerId)) return; state.trackPanelHeight = Math.max(170, Math.min(innerHeight * .62, Number(trackResize.dataset.startHeight) + Number(trackResize.dataset.startY) - event.clientY)); trackPanel.style.height = `${state.trackPanelHeight}px`; const reserved = state.trackPanelHeight; document.documentElement.style.setProperty("--track-reserved", `${reserved}px`); contextEl.style.bottom = `${reserved + 16}px`; if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight); draw(); });
+trackResize.addEventListener("pointermove", event => { if (!trackResize.hasPointerCapture(event.pointerId)) return; state.trackPanelHeight = Math.min(innerHeight * .62, Math.max(170, Number(trackResize.dataset.startHeight) + Number(trackResize.dataset.startY) - event.clientY)); trackPanel.style.height = `${state.trackPanelHeight}px`; const reserved = state.trackPanelHeight; document.documentElement.style.setProperty("--track-reserved", `${reserved}px`); contextEl.style.bottom = `${reserved + 16}px`; if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight); draw(); });
 trackResize.addEventListener("pointerup", event => { if (trackResize.hasPointerCapture(event.pointerId)) trackResize.releasePointerCapture(event.pointerId); });
 document.querySelector("#set-export").onclick = () => {
   const blob = new Blob([JSON.stringify({ schema: "genome-atlas-gene-sets/v1", assembly: state.data?.assembly, sets: state.geneSets }, null, 2)], { type: "application/json" });
