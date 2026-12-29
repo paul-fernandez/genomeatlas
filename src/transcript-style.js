@@ -1,3 +1,5 @@
+export const noncodingFillAlpha = "59";
+
 export const transcriptFeaturesStyle = [
   ["coding", "CDS"], ["utr5", "5′ UTR"], ["utr3", "3′ UTR"], ["noncoding", "Noncoding exon"],
   ["retained", "Retained intron"], ["junction", "Splice junction"], ["intron", "Intron"],
@@ -29,7 +31,7 @@ export function transcriptGlyph(kind, colors, x = 1, width = 23) {
   if (kind === "intron") return `<path d="M${x} 8h${width}" stroke="${color}"/>`;
   const thin = kind === "utr5" || kind === "utr3";
   const outline = kind === "noncoding" || kind === "retained" || kind === "selection";
-  const body = `<rect x="${x}" y="${thin ? 5.5 : 3}" width="${width}" height="${thin ? 5 : 10}" fill="${kind === "retained" ? colors.hatchBackground : color}" fill-opacity="${kind === "noncoding" ? .35 : kind === "selection" ? .15 : 1}"${outline ? ` stroke="${color}"` : ""}/>`;
+  const body = `<rect x="${x}" y="${thin ? 5.5 : 3}" width="${width}" height="${thin ? 5 : 10}" fill="${kind === "retained" ? colors.hatchBackground : color}" fill-opacity="${kind === "noncoding" ? parseInt(noncodingFillAlpha, 16) / 255 : kind === "selection" ? .15 : 1}"${outline ? ` stroke="${color}"` : ""}/>`;
   if (kind !== "retained") return body;
   let hatch = "";
   for (let dx = 0; dx < width + 10; dx += 4) {
