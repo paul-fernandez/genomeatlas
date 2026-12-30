@@ -25,6 +25,8 @@ const orientationEl = document.querySelector("#orientation");
 const themeToggle = document.querySelector("#theme-toggle"), themeLabel = document.querySelector("#theme-label");
 let themeName = localStorage.getItem("genome-atlas-theme") === "light" ? "light" : "dark";
 const selectionColor = () => themeName === "light" ? "#2563EB" : "#60A5FA";
+const selectionBoundaryColor = () => themeName === "light" ? "#151c21" : "#ffffff";
+const selectionDimColor = () => themeName === "light" ? "#e9eef180" : "#090d1280";
 document.documentElement.dataset.theme = themeName;
 if (themeToggle) { themeToggle.checked = themeName === "light"; themeToggle.setAttribute("aria-checked", String(themeToggle.checked)); }
 if (themeLabel) themeLabel.textContent = themeName === "light" ? "Light" : "Dark";
@@ -611,7 +613,7 @@ function showLegend() {
       items.push(section("DNA", [["A", "Adenine"], ["T", "Thymine"], ["G", "Guanine"], ["C", "Cytosine"], ["N", "Unknown base"]]
         .map(([base, name]) => row(`${base} · ${name}`, dnaColor(base))).join("")));
     }
-    const diagram = (kind, label) => `<li><svg width="25" height="16" viewBox="0 0 25 16" aria-hidden="true">${transcriptGlyph(kind, { ...transcriptColors, selection: selectionColor() })}</svg>${label}</li>`;
+    const diagram = (kind, label) => `<li><svg width="25" height="16" viewBox="0 0 25 16" aria-hidden="true">${transcriptGlyph(kind, { ...transcriptColors, selection: selectionBoundaryColor() })}</svg>${label}</li>`;
     const shown = [...transcriptFeaturesStyle, ["unknown", "Unspecified exon"]];
     const shapes = shown.filter(([kind]) => legendArchitecture.has(kind)).map(([kind, name]) => diagram(kind, name)).join("");
     const hasMixed = legendArchitecture.has("mixed");
@@ -1049,17 +1051,9 @@ function drawDetail(alpha = 1) {
     ctx.restore();
   }
   const annotationLevel = molecularRenderLevel();
-  if (!hiddenDiagnosticLayers.has("selection") && !drawLocalSequence && state.sequenceSelection?.chr === chr.name) for (const interval of selectionIntervals(state.sequenceSelection)) {
-    const p = worldPoint(interval.start), q = worldPoint(interval.end);
-    const r = half;
-    ctx.save(); ctx.fillStyle = themeName === "light" ? "#2563EB2b" : "#60A5FA2b"; ctx.strokeStyle = selectionColor(); ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(p.x + nx * r, p.y + ny * r); ctx.lineTo(q.x + nx * r, q.y + ny * r); ctx.lineTo(q.x - nx * r, q.y - ny * r); ctx.lineTo(p.x - nx * r, p.y - ny * r); ctx.closePath(); ctx.fill(); ctx.stroke();
-    for (const [point, endpoint] of [[p, "start"], [q, "end"]]) {
-      const extent = 12, color = selectionColor();
-      ctx.strokeStyle = color; ctx.lineWidth = state.activeEndpoint === endpoint ? 1.8 : 1.2; ctx.beginPath(); ctx.moveTo(point.x - nx * extent, point.y - ny * extent); ctx.lineTo(point.x + nx * extent, point.y + ny * extent); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(point.x - nx * 4, point.y - ny * 4); ctx.lineTo(point.x + nx * 4, point.y + ny * 4); ctx.stroke();
-    }
-    ctx.restore();
+  const trackSelection = state.drag?.kind === "marquee" ? null : state.drag?.preview || state.sequenceSelection;
+  if (!hiddenDiagnosticLayers.has("selection") && !drawLocalSequence && trackSelection?.chr === chr.name) {
+    paintSequenceSelection(ctx, selectionPaintIntervals(trackSelection), lo, hi, { x: nx, y: ny }, -half, half);
   }
   const geneLane = clamp(half + 8, 44, 60), visible = visibleGenes(genes, lo, hi), labelEnd = new Map();
   const loci = annotationLevel && state.spliceMode === "all" && !hiddenDiagnosticLayers.has("architecture") ?
@@ -1280,7 +1274,7 @@ function drawDetail(alpha = 1) {
           points = [start, end].map(bp => { const p = worldPoint(bp); return { x: p.x + dx, y: p.y + dy }; });
         }
         const [p, q] = points, offset = feature[0] === "e" ? hit.visualHalfHeight ?? 8.5 : 0;
-        ctx.save(); ctx.strokeStyle = selectionColor(); ctx.lineWidth = offset ? 2 : 3; ctx.lineCap = "butt";
+        ctx.save(); ctx.strokeStyle = selectionBoundaryColor(); ctx.lineWidth = 2; ctx.lineCap = "butt";
         ctx.beginPath(); ctx.moveTo(p.x - nx * offset, p.y - ny * offset); ctx.lineTo(q.x - nx * offset, q.y - ny * offset);
         if (!offset) for (const point of points.slice(2)) ctx.lineTo(point.x, point.y);
         else { ctx.lineTo(q.x + nx * offset, q.y + ny * offset); ctx.lineTo(p.x + nx * offset, p.y + ny * offset); ctx.closePath(); }
@@ -2067,7 +2061,7 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range, collapsed) {
         }
         if (hovered || (state.selectedFeature?.[0] === "e" && state.selectedFeature[1] === exon[1] && state.selectedFeature[2] === exon[2])) {
           const p0 = trackPoint(exon[1]), p1 = trackPoint(exon[2]), x0 = Math.min(p0.x, p1.x), x1 = Math.max(p0.x, p1.x), trackY = (p0.y + p1.y) / 2;
-          ctx.strokeStyle = hovered ? "#50E5C7" : selectionColor(); ctx.lineWidth = 1.5; ctx.setLineDash([]); ctx.strokeRect(x0 - 1, trackY - 5, Math.max(2, x1 - x0 + 2), 10);
+          ctx.strokeStyle = hovered ? "#50E5C7" : selectionBoundaryColor(); ctx.lineWidth = hovered ? 1.5 : 2; ctx.setLineDash([]); ctx.strokeRect(x0 - 1, trackY - 5, Math.max(2, x1 - x0 + 2), 10);
         }
         if (state.featureLabels && selected && shared && state.sequenceAnnotationLabels && !state.sequenceAnnotationLabels.local) {
           const text = transcriptExonLabel(model, id, exon) || shared.id;
@@ -2078,7 +2072,7 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range, collapsed) {
         const p0 = trackPoint(Math.max(lo, intron.start)), p1 = trackPoint(Math.min(hi, intron.end));
         state.unifiedFeatureHits.push({ marqueeOnly: true, path: [p0, p1], feature:
           ["i", intron.start, intron.end, t[3], id, `Intron ${intron.id}`, "intron", t[7]] });
-        if (state.selectedFeature?.[0] === "i" && state.selectedFeature[1] === intron.start && state.selectedFeature[2] === intron.end) { ctx.strokeStyle = bioColors.transcript.alternative; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); }
+        if (state.selectedFeature?.[0] === "i" && state.selectedFeature[1] === intron.start && state.selectedFeature[2] === intron.end) { ctx.strokeStyle = selectionBoundaryColor(); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); }
         if (Math.hypot(p1.x - p0.x, p1.y - p0.y) > 72) { const mid = trackPoint((intron.start + intron.end) / 2); ctx.fillStyle = "#a9b5bd"; ctx.font = "8px system-ui"; ctx.textAlign = "center"; ctx.fillText(intron.id, mid.x, mid.y + 9); }
       }
     }
@@ -2358,7 +2352,7 @@ function paintProteinSelection(track, { left, right, top, bottom }) {
   const { normal, origin } = track;
   ctx.transform(normal.y, -normal.x, normal.x, normal.y, origin.x, origin.y);
   ctx.fillStyle = selectionColor() + "37";
-  ctx.strokeStyle = selectionColor(); ctx.lineWidth = 1;
+  ctx.strokeStyle = selectionBoundaryColor(); ctx.lineWidth = 2;
   ctx.fillRect(left, top, right - left, bottom - top);
   ctx.strokeRect(left, top, right - left, bottom - top);
   ctx.restore();
@@ -2420,6 +2414,39 @@ function selectionPaintIntervals(selection) {
     return sequencePaintCache.get(selection);
   }
   return selectionIntervals(selection);
+}
+
+// Paint only the sequence band. The selected intervals retain their original
+// colors, while the complement fades toward the current canvas background.
+function paintSequenceSelection(target, intervals, lo, hi, normal, top, bottom, brackets = true) {
+  const visible = mergeSequenceIntervals(intervals.map(({ start, end }) =>
+    ({ start: Math.max(lo, start), end: Math.min(hi, end) })).filter(interval => interval.start < interval.end));
+  if (!intervals.length) return;
+  const point = (bp, depth) => {
+    const p = worldPoint(bp);
+    return { x: p.x + normal.x * depth, y: p.y + normal.y * depth };
+  };
+  const band = (start, end) => {
+    if (start >= end) return;
+    const a = point(start, top), b = point(end, top), c = point(end, bottom), d = point(start, bottom);
+    target.beginPath(); target.moveTo(a.x, a.y); target.lineTo(b.x, b.y);
+    target.lineTo(c.x, c.y); target.lineTo(d.x, d.y); target.closePath(); target.fill();
+  };
+  target.save(); target.fillStyle = selectionDimColor();
+  let cursor = lo;
+  for (const interval of visible) { band(cursor, interval.start); cursor = interval.end; }
+  band(cursor, hi);
+  if (brackets) {
+    const ux = normal.y, uy = -normal.x;
+    target.strokeStyle = selectionBoundaryColor(); target.lineWidth = 2; target.setLineDash([]);
+    for (const interval of intervals) for (const [bp, direction] of [[interval.start, 1], [interval.end, -1]]) {
+      if (bp < lo || bp > hi) continue;
+      const a = point(bp, top - 1), b = point(bp, bottom + 1), cap = 4 * direction;
+      target.beginPath(); target.moveTo(a.x + ux * cap, a.y + uy * cap); target.lineTo(a.x, a.y);
+      target.lineTo(b.x, b.y); target.lineTo(b.x + ux * cap, b.y + uy * cap); target.stroke();
+    }
+  }
+  target.restore();
 }
 
 function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, frameMix, translation, protein) {
@@ -2553,7 +2580,7 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
         }
         state.unifiedFeatureHits.push({ marqueeOnly: true, visualHalfHeight: 4, visualParts, feature: exon,
           segment: [{ x: p0.x, y: trackY }, { x: p1.x, y: trackY }] });
-        if (state.selectedFeature?.[0] === "e" && state.selectedFeature[1] === exon[1] && state.selectedFeature[2] === exon[2]) { ctx.strokeStyle = selectionColor(); ctx.lineWidth = 1.8; ctx.strokeRect(Math.min(p0.x, p1.x), trackY - 5, Math.max(2, Math.abs(p1.x - p0.x)), 10); }
+        if (state.selectedFeature?.[0] === "e" && state.selectedFeature[1] === exon[1] && state.selectedFeature[2] === exon[2]) { ctx.strokeStyle = selectionBoundaryColor(); ctx.lineWidth = 2; ctx.strokeRect(Math.min(p0.x, p1.x), trackY - 5, Math.max(2, Math.abs(p1.x - p0.x)), 10); }
         const exonId = transcriptExonLabel(model, transcript[4], exon);
         if (state.featureLabels && exonId) state.sequenceAnnotationLabels.exons.push({
           a: { x: p0.x, y: trackY }, b: { x: p1.x, y: trackY }, side: sequenceSide[row.side], half: 4, text: exonId,
@@ -2581,7 +2608,7 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
       const selectedFeature = state.selectedFeature;
       if (selectedFeature && ["e", "i"].includes(selectedFeature[0]) && selectedFeature[4] === transcript[4] && selectedFeature[2] > start && selectedFeature[1] < end) {
         const p0 = project(Math.max(start, selectedFeature[1])), p1 = project(Math.min(end, selectedFeature[2]));
-        ctx.strokeStyle = selectionColor(); ctx.lineWidth = 1.8; ctx.setLineDash(selectedFeature[0] === "i" ? [3, 2] : []);
+        ctx.strokeStyle = selectionBoundaryColor(); ctx.lineWidth = 2; ctx.setLineDash([]);
         ctx.strokeRect(Math.min(p0.x, p1.x), trackY - 7, Math.max(3, Math.abs(p1.x - p0.x)), 14); ctx.setLineDash([]);
       }
     }
@@ -2590,23 +2617,9 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
     // Keep selection shading confined to the two displayed DNA rows. It is
     // deliberately independent of the transcript, ruler and protein lanes.
     // Coordinates are genomic boundaries, so both cursors sit between bases.
-    const liveSelection = state.drag?.preview || state.sequenceSelection;
+    const liveSelection = state.drag?.kind === "marquee" ? null : state.drag?.preview || state.sequenceSelection;
     const sequenceSelection = liveSelection?.chr === chr.name ? liveSelection : null;
-    if (sequenceSelection) for (const interval of selectionPaintIntervals(sequenceSelection)) {
-      if (interval.end <= start || interval.start >= end) continue;
-      const p = project(interval.start), q = project(interval.end);
-      const selectionTop = strandBandTop;
-      const selectionBottom = strandBandBottom;
-      const point = (base, offset) => ({ x: base.x + normal.x * offset, y: base.y + normal.y * offset });
-      const pTop = point(p, selectionTop), qTop = point(q, selectionTop), qBottom = point(q, selectionBottom), pBottom = point(p, selectionBottom);
-      ctx.fillStyle = themeName === "light" ? "#2563EB24" : "#60A5FA2b"; ctx.beginPath(); ctx.moveTo(pTop.x, pTop.y); ctx.lineTo(qTop.x, qTop.y); ctx.lineTo(qBottom.x, qBottom.y); ctx.lineTo(pBottom.x, pBottom.y); ctx.closePath(); ctx.fill();
-      for (const [base, endpoint] of [[p, "start"], [q, "end"]]) {
-        ctx.strokeStyle = selectionColor(); ctx.lineWidth = state.activeEndpoint === endpoint ? 1.7 : 1.1;
-        ctx.beginPath(); const top = point(base, selectionTop - 2), bottom = point(base, selectionBottom + 2); ctx.moveTo(top.x, top.y); ctx.lineTo(bottom.x, bottom.y); ctx.stroke();
-        const capA = point(base, selectionTop - 2), capB = point(base, selectionTop + 2); ctx.beginPath(); ctx.moveTo(capA.x - 3, capA.y - 3); ctx.lineTo(capB.x + 3, capB.y + 3); ctx.stroke();
-      }
-      state.lastSequenceSelectionBandHeight = Math.hypot(...[qBottom.x - qTop.x, qBottom.y - qTop.y]) || selectionBottom - selectionTop;
-    } else state.lastSequenceSelectionBandHeight = null;
+    state.lastSequenceSelectionBandHeight = sequenceSelection ? strandBandBottom - strandBandTop : null;
     const previewIntron = ["e", "i", "s"].includes(state.hoveredFeature?.[0]) && state.focus?.name === chr.name ? state.hoveredFeature : null;
     for (const part of previewIntron?.spliceJunction?.excludedExons || []) {
       if (part.end > start && part.start < end) fillSequenceBand(project(Math.max(start, part.start)),
@@ -2657,6 +2670,10 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
         }
       }
       ctx.restore();
+    }
+    if (!hiddenDiagnosticLayers.has("selection") && sequenceSelection) {
+      paintSequenceSelection(ctx, selectionPaintIntervals(sequenceSelection), start, end,
+        normal, strandBandTop, strandBandBottom);
     }
     ctx.save(); clipOutsideTranslation(translation);
     state.sequenceAnnotationLabels.occupied.push(...polarity);
@@ -4910,49 +4927,43 @@ function renderMarquee() {
   overlay.setTransform(dpr, 0, 0, dpr, 0, 0);
   overlay.clearRect(0, 0, rect.width, rect.height);
   if (drag.exonicPreview) {
-    overlay.strokeStyle = selectionColor() + "77"; overlay.lineWidth = 16;
-    overlay.lineCap = "butt"; overlay.beginPath();
+    const bounds = state.view.visibleBounds(), chr = state.focus;
+    const lo = Math.max(0, bounds.minX), hi = Math.min(chr.length, bounds.maxX);
+    const normal = state.translationLayout?.normal || { x: -Math.sin(state.view.angle), y: Math.cos(state.view.angle) };
+    const half = centralGenomeGeometry(state.view, chr, hi - lo).half;
+    paintSequenceSelection(overlay, drag.exonicPreview, lo, hi, normal, -half, half, false);
+    overlay.strokeStyle = selectionBoundaryColor(); overlay.lineWidth = 2; overlay.setLineDash([4, 3]);
+    overlay.beginPath();
     for (const member of drag.exonicPreview) {
       const a = worldPoint(member.start), b = worldPoint(member.end);
       overlay.moveTo(a.x, a.y); overlay.lineTo(b.x, b.y);
     }
-    overlay.stroke(); return;
+    overlay.stroke(); overlay.setLineDash([]); return;
   }
   const { box, matches } = marqueeMatches(drag);
-  overlay.fillStyle = selectionColor() + "18";
-  overlay.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
-  overlay.fillStyle = selectionColor() + "45";
-  for (const hit of matches) for (const polygon of hit.previewPolygons || hit.polygons) {
+  const dnaMatches = matches.filter(hit => hit.member?.sequenceType === "dna");
+  const selected = (dnaMatches.length ? dnaMatches : matches).flatMap(hit => {
+    const member = hit.member;
+    if (member) return member.intervals || [{ start: member.start, end: member.end }];
+    return hit.feature ? [{ start: hit.feature[1], end: hit.feature[2] }] : [];
+  });
+  const previous = drag.additive && state.sequenceSelection?.chr === state.focus?.name ?
+    selectionPaintIntervals(state.sequenceSelection) : [];
+  const intervals = mergeSequenceIntervals([...previous, ...selected]);
+  const bounds = state.view.visibleBounds(), chr = state.focus;
+  const lo = Math.max(0, bounds.minX), hi = Math.min(chr.length, bounds.maxX);
+  const normal = state.sequenceGrid?.normal || state.translationLayout?.normal ||
+    { x: -Math.sin(state.view.angle), y: Math.cos(state.view.angle) };
+  const half = centralGenomeGeometry(state.view, chr, hi - lo).half;
+  paintSequenceSelection(overlay, intervals, lo, hi, normal,
+    state.sequenceGrid ? strandBandTop : -half, state.sequenceGrid ? strandBandBottom : half, false);
+  for (const hit of matches) for (const polygon of hit.previewPolygons || []) {
+    overlay.strokeStyle = selectionBoundaryColor(); overlay.lineWidth = 2;
     overlay.beginPath(); overlay.moveTo(polygon[0].x, polygon[0].y);
     for (const point of polygon.slice(1)) overlay.lineTo(point.x, point.y);
-    overlay.closePath(); overlay.fill();
-    if (hit.previewPolygons) {
-      overlay.strokeStyle = selectionColor(); overlay.lineWidth = 1; overlay.stroke();
-    }
+    overlay.closePath(); overlay.stroke();
   }
-  // Preview the linked genomic bases on both strands as the window moves.
-  if (state.sequenceGrid) {
-    const dnaMatches = matches.filter(hit => hit.member?.sequenceType === "dna");
-    const intervals = mergeSequenceIntervals((dnaMatches.length ? dnaMatches : matches).flatMap(hit => {
-      const member = hit.member;
-      return member ? (member.intervals || [{ start: member.start, end: member.end }]) : [];
-    }));
-    const normal = state.sequenceGrid.normal;
-    overlay.fillStyle = selectionColor() + "2b";
-    for (const interval of intervals) {
-      const a = worldPoint(interval.start), b = worldPoint(interval.end);
-      const polygon = [
-        { x: a.x + normal.x * strandBandTop, y: a.y + normal.y * strandBandTop },
-        { x: b.x + normal.x * strandBandTop, y: b.y + normal.y * strandBandTop },
-        { x: b.x + normal.x * strandBandBottom, y: b.y + normal.y * strandBandBottom },
-        { x: a.x + normal.x * strandBandBottom, y: a.y + normal.y * strandBandBottom },
-      ];
-      overlay.beginPath(); overlay.moveTo(polygon[0].x, polygon[0].y);
-      for (const point of polygon.slice(1)) overlay.lineTo(point.x, point.y);
-      overlay.closePath(); overlay.fill();
-    }
-  }
-  overlay.strokeStyle = selectionColor(); overlay.lineWidth = 1; overlay.setLineDash([4, 3]);
+  overlay.strokeStyle = selectionBoundaryColor(); overlay.lineWidth = 2; overlay.setLineDash([4, 3]);
   overlay.strokeRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
   overlay.setLineDash([]);
 }
@@ -5094,6 +5105,7 @@ canvas.addEventListener("pointermove", e => {
     const distance = chromosomeRange ? Math.abs(fromX * Math.cos(gesture.angle) + fromY * Math.sin(gesture.angle)) :
       Math.hypot(fromX, fromY);
     if (!gesture.moved && distance <= (chromosomeRange ? 14 : 4)) return;
+    if (!gesture.moved && gesture.kind === "marquee") scheduleDraw();
     state.drag.moved = true;
     if (gesture.kind === "right-click") return;
     if (gesture.kind === "marquee") {
