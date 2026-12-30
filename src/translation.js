@@ -40,3 +40,22 @@ export async function assembleTranscript(chr, strand, exons, cds, fetchRange) {
   }
   return { transcript, coding, protein: translateDNA(coding) };
 }
+
+// Average residue masses in daltons for an unmodified peptide.
+const RESIDUE_MASSES = {
+  A: 71.0788, C: 103.1388, D: 115.0886, E: 129.1155, F: 147.1766,
+  G: 57.0519, H: 137.1411, I: 113.1594, K: 128.1741, L: 113.1594,
+  M: 131.1926, N: 114.1038, P: 97.1167, Q: 128.1307, R: 156.1875,
+  S: 87.0782, T: 101.1051, V: 99.1326, W: 186.2132, Y: 163.1760,
+};
+
+export function peptideMolecularWeight(sequence) {
+  if (!sequence) return null;
+  let mass = 18.0153; // Water at the peptide termini.
+  for (const residue of sequence) {
+    const weight = RESIDUE_MASSES[residue];
+    if (weight === undefined) return null;
+    mass += weight;
+  }
+  return mass;
+}
