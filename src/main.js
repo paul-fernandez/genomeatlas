@@ -126,6 +126,7 @@ try { customTranscriptColors = JSON.parse(localStorage.getItem("genome-atlas-tra
 const transcriptColors = transcriptStyle(transcriptPalette, themeName, customTranscriptColors);
 const transcriptHatches = new Map();
 const architectureExonHeight = 17;
+const architectureLabelClearance = 16;
 const aminoAcidGap = 5;
 const sixFrameSpacing = 20;
 const frameDnaClearance = 7;
@@ -568,6 +569,12 @@ legendPreference.onchange = () => {
   saveAtlasSetting("show-legend", String(legendPreference.checked));
   showLegend();
 };
+const gridPreference = document.querySelector("#setting-show-grid");
+gridPreference.checked = loadAtlasSetting("show-grid", "false") === "true";
+gridPreference.onchange = () => {
+  saveAtlasSetting("show-grid", String(gridPreference.checked));
+  scheduleDraw();
+};
 const framesControl = document.querySelector("#setting-six-frames");
 framesControl.checked = state.frameMode === "six";
 framesControl.onchange = () => {
@@ -919,6 +926,25 @@ function drawDetail(alpha = 1) {
   renderedComposition = null;
   let ideogram = null;
   ctx.save(); ctx.globalAlpha = alpha;
+  if (gridPreference.checked) {
+    const target = 80 / view.scale;
+    const magnitude = 10 ** Math.floor(Math.log10(target));
+    const step = [1, 2, 5, 10].map(value => value * magnitude).find(value => value >= target);
+    const extent = Math.hypot(view.width, view.height);
+    ctx.save(); ctx.globalAlpha *= themeName === "light" ? .18 : .15;
+    ctx.strokeStyle = themeName === "light" ? "#566e7a" : "#9cb4c2";
+    ctx.lineWidth = 1; ctx.beginPath();
+    for (let bp = Math.ceil(lo / step) * step; bp <= hi; bp += step) {
+      const point = worldPoint(bp);
+      ctx.moveTo(point.x - nx * extent, point.y - ny * extent);
+      ctx.lineTo(point.x + nx * extent, point.y + ny * extent);
+    }
+    for (let offset = -Math.ceil(extent / 80) * 80; offset <= extent; offset += 80) {
+      ctx.moveTo(a.x + nx * offset, a.y + ny * offset);
+      ctx.lineTo(b.x + nx * offset, b.y + ny * offset);
+    }
+    ctx.stroke(); ctx.restore();
+  }
   if (gcMix < 1) {
     ideogram = focusedIdeogramPath(chr, lo, hi, half, bands, gcMix);
     ctx.fillStyle = "#606d76"; ctx.fill(ideogram); ctx.save(); ctx.clip(ideogram);
@@ -961,13 +987,17 @@ function drawDetail(alpha = 1) {
   const tickStep = [1, 2, 5, 10].map(v => v * magnitude).find(v => v >= rawTick) || 10 * magnitude;
   ctx.font = "10px system-ui"; ctx.fillStyle = "#b7c4cb"; ctx.strokeStyle = "#d5e0e666"; ctx.lineWidth = .8;
   const rulerTop = Math.max(0, toolbar.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top);
+  const rulerLabels = [];
   for (let bp = Math.ceil(lo / tickStep) * tickStep; !drawLocalSequence && bp <= hi && bp <= chr.length; bp += tickStep) {
     const tick = worldPoint(bp); ctx.beginPath(); ctx.moveTo(tick.x - nx * (half + 5), tick.y - ny * (half + 5)); ctx.lineTo(tick.x - nx * (half + 13), tick.y - ny * (half + 13)); ctx.stroke();
     ctx.textAlign = nx < -.2 ? "left" : nx > .2 ? "right" : "center"; ctx.textBaseline = "middle";
     const label = formatGenomicTick(bp, tickStep), width = cachedTextWidth(label);
     const x = tick.x - nx * (half + 18), y = tick.y - ny * (half + 18);
     const left = x - (ctx.textAlign === "right" ? width : ctx.textAlign === "center" ? width / 2 : 0);
-    if (left >= 4 && left + width <= view.width - 4 && y >= rulerTop + 7 && y <= view.height - 7) ctx.fillText(label, x, y);
+    if (left >= 4 && left + width <= view.width - 4 && y >= rulerTop + 7 && y <= view.height - 7) {
+      ctx.fillText(label, x, y);
+      rulerLabels.push({ left, right: left + width, top: y - 6, bottom: y + 6 });
+    }
   }
   if (gcMix < 1 && range > 2500 && range < 50_000_000) {
     ctx.save(); ctx.globalAlpha *= 1 - gcMix;
@@ -1041,11 +1071,11 @@ function drawDetail(alpha = 1) {
   const frameClearance = framesEnabled ? geometry.frameClearance : 0;
   const biologicalLane = geneLane + (half + 32 - geneLane) * gcMix + frameClearance;
   const sequenceVisible = drawLocalSequence;
-  state.sequenceAnnotationLabels = annotationLevel || sequenceVisible ? { exons: [], occupied: [], local: sequenceVisible } : null;
+  state.sequenceAnnotationLabels = annotationLevel || sequenceVisible ? { exons: [], occupied: rulerLabels.slice(), local: sequenceVisible } : null;
   const protein = sequenceVisible && state.sequenceReader ? activeProteinTranslation(chr, lo, hi) : {};
   const activeGene = state.selected?.[0] === chr.name ? state.selected : null;
   const activeSlot = activeGene && slots ? architectureSlot(slots.get(activeGene[5]), biologicalLane) : null;
-  const cdsOffset = biologicalLane + 16 + (activeSlot?.depth >= 0 && !collapsed.has(activeGene[5]) &&
+  const cdsOffset = biologicalLane + 16 + architectureLabelClearance + (activeSlot?.depth >= 0 && !collapsed.has(activeGene[5]) &&
     state.spliceMode !== "off" && !hiddenDiagnosticLayers.has("architecture") ? activeSlot.offset : 0);
   const translation = translationCorridorLayout({ x: nx, y: ny }, worldPoint(view.centerX),
     frameMix > 0, protein.assembled?.protein ? protein : null, cdsOffset + architectureExonHeight / 2, view.scale);
@@ -1059,9 +1089,25 @@ function drawDetail(alpha = 1) {
     if (style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none" || !box.width || !box.height) return [];
     return [{ left: box.left - canvasRectForLabels.left, right: box.right - canvasRectForLabels.left, top: box.top - canvasRectForLabels.top, bottom: box.bottom - canvasRectForLabels.top }];
   });
+  const deferredGeneLabels = [];
+  labelBlockers.push(...rulerLabels);
   for (let i = 0; i < visible.length; i++) {
     const g = visible[i], locus = collapsed.get(g[5]), first = locus?.firstExons.get(g[5]);
-    const mid = first ? (first[1] + first[2]) / 2 : (g[1] + g[2]) / 2;
+    const geneMid = first ? (first[1] + first[2]) / 2 : (g[1] + g[2]) / 2;
+    let labelLo = lo, labelHi = hi;
+    if (annotationLevel) {
+      const center = worldPoint(view.centerX);
+      for (const [position, direction, limit] of [[center.x, vx / len, view.width], [center.y, vy / len, view.height]]) {
+        const factor = direction * view.scale;
+        if (Math.abs(factor) < 1e-8) continue;
+        const first = view.centerX + (32 - position) / factor;
+        const last = view.centerX + (limit - 32 - position) / factor;
+        labelLo = Math.max(labelLo, Math.min(first, last));
+        labelHi = Math.min(labelHi, Math.max(first, last));
+      }
+    }
+    const mid = annotationLevel && labelLo <= labelHi && (geneMid < labelLo || geneMid > labelHi) ?
+      clamp(view.centerX, g[1], g[2]) : geneMid;
     const p = worldPoint(mid), p0 = worldPoint(g[1]), p1 = worldPoint(g[2]);
     // Keep gene annotations on their actual transcriptional strand side.
     const slot = slots && architectureSlot(slots.get(g[5]), biologicalLane);
@@ -1118,7 +1164,7 @@ function drawDetail(alpha = 1) {
     if (column < 0 && highlighted) { column = labelColumns.length; labelColumns.push(-Infinity); }
     if (Math.abs(p.x - view.width / 2) < view.width * .62 && Math.abs(p.y - view.height / 2) < view.height * .62 && column >= 0) {
       labelColumns[column] = labelAxisStart + axisWidth; labelEnd.set(labelSide, labelColumns);
-      const columnOffset = geneLane + 16 + column * 94;
+      const columnOffset = geneLane + 16 + (annotationLevel ? 4 : 0) + column * 94;
       let textSide = labelSide, labelX = p.x + nx * textSide * columnOffset, labelY = p.y + ny * textSide * columnOffset;
       // Floating controls can overlap any label column. Check the text bounds,
       // not only the anchor, and move the label across its leader when an
@@ -1133,36 +1179,11 @@ function drawDetail(alpha = 1) {
         if (labelUncovered(alternateX, alternateY, alternateAlign)) { textSide = -textSide; labelX = alternateX; labelY = alternateY; candidateAlign = alternateAlign; }
       }
       const displayedAlign = candidateAlign;
-      const labelLeft = displayedAlign === "right" ? labelX - labelWidth : labelX;
-      if (translationIntersectsBox(translation, labelLeft, labelY - 9, labelLeft + labelWidth, labelY + 9)) continue;
-      if (!hiddenDiagnosticLayers.has("leaders")) {
-        ctx.strokeStyle = "#9aa8b377"; ctx.lineWidth = .7;
-        ctx.beginPath(); ctx.moveTo(gm.x, gm.y); ctx.lineTo(labelX, labelY); ctx.stroke();
-      }
-      ctx.fillStyle = isHighlighted ? "#ffe19a" : setColor || (themeName === "light" ? "#263740" : "#e1e9ed"); ctx.textAlign = displayedAlign; ctx.textBaseline = "middle";
-      ctx.fillText(g[4], labelX, labelY);
-      // Canvas drawing and pointer coordinates both use CSS pixels.
-      const key = [ctx.font, displayedAlign, g[4]].join("\0");
-      let metrics = geneLabelMetrics.get(key);
-      if (!metrics) {
-        if (geneLabelMetrics.size >= 8192) geneLabelMetrics.clear();
-        metrics = ctx.measureText(g[4]);
-        geneLabelMetrics.set(key, metrics);
-      }
-      const inkLeft = labelX - metrics.actualBoundingBoxLeft, inkRight = labelX + metrics.actualBoundingBoxRight;
-      const inkTop = labelY - metrics.actualBoundingBoxAscent, inkBottom = labelY + metrics.actualBoundingBoxDescent;
-      state.geneLabelHits.push({
-        gene: g, column, textSide, labelOffsetPx: Math.hypot(labelX - p.x, labelY - p.y), inkLeft, inkRight, inkTop, inkBottom,
-        left: inkLeft - 1, right: inkRight + 1, top: inkTop - 1, bottom: inkBottom + 1,
-        lineStart: gm, lineEnd: { x: labelX, y: labelY }
-      });
+      deferredGeneLabels.push({ gene: g, p, gm, column, textSide, labelX, labelY,
+        align: displayedAlign, font: ctx.font, highlighted,
+        color: isHighlighted ? "#ffe19a" : setColor || (themeName === "light" ? "#263740" : "#e1e9ed") });
     }
 
-  }
-  if (state.geneLabelHitboxDebug) {
-    ctx.save(); ctx.strokeStyle = "#FF69B4"; ctx.lineWidth = 1;
-    for (const hit of state.geneLabelHits) ctx.strokeRect(hit.left, hit.top, hit.right - hit.left, hit.bottom - hit.top);
-    ctx.restore();
   }
   // Molecular feature lanes remain independent of sequence requests and letter LOD.
   // drawSequence is asynchronous; skipping this layer in Sequence caused exon/intron
@@ -1181,9 +1202,60 @@ function drawDetail(alpha = 1) {
   drawDetailedFeatures(chr, lo, hi, nx, ny, biologicalLane, range, collapsed);
   for (const locus of loci) {
     const depth = Math.max(0, Math.min(view.width, view.height) / 2 - biologicalLane - 40);
-    drawUnifiedGeneArchitecture(chr, locus.span, [], lo, hi, { x: nx, y: ny }, biologicalLane + 16,
+    drawUnifiedGeneArchitecture(chr, locus.span, [], lo, hi, { x: nx, y: ny }, biologicalLane + 16 + architectureLabelClearance,
       0, 1, 0, depth, annotationLevel, locus);
   }
+  // Gene-label candidates are laid out above, but painted after architecture so
+  // their hitboxes can be checked against the actual junction paths.
+  ctx.save(); ctx.textBaseline = "middle";
+  const junctionPaths = state.unifiedFeatureHits.filter(hit => hit.junction && hit.path).map(hit => hit.path);
+  for (const label of deferredGeneLabels) {
+    ctx.font = label.font; ctx.textAlign = label.align;
+    const key = [ctx.font, label.align, label.gene[4]].join("\0");
+    let metrics = geneLabelMetrics.get(key);
+    if (!metrics) {
+      if (geneLabelMetrics.size >= 8192) geneLabelMetrics.clear();
+      metrics = ctx.measureText(label.gene[4]); geneLabelMetrics.set(key, metrics);
+    }
+    let placed = null;
+    const candidates = [[0, 0], [8, 0], [16, 0], [24, 0], [32, 0], [48, 0], [64, 0],
+      [80, 0], [96, 0], [112, 0], [128, 0], [160, 0], [192, 0], [224, 0],
+      [0, 16], [0, -16], [16, 16], [16, -16], [32, 32], [32, -32], [48, 48], [48, -48], [0, 80], [0, -80], [24, 80], [24, -80]];
+    if (annotationLevel && label.highlighted && label.column > 0) {
+      for (const along of [0, 16, -16, 32, -32, 64, -64]) candidates.push([-94 * label.column, along]);
+    }
+    for (const [shift, along] of candidates) {
+      const x = label.labelX + nx * label.textSide * shift + vx / len * along;
+      const y = label.labelY + ny * label.textSide * shift + vy / len * along;
+      const box = { left: x - metrics.actualBoundingBoxLeft - 2, right: x + metrics.actualBoundingBoxRight + 2,
+        top: y - metrics.actualBoundingBoxAscent - 2, bottom: y + metrics.actualBoundingBoxDescent + 2 };
+      if (box.left < 2 || box.right > canvas.clientWidth - 2 || box.top < 2 || box.bottom > canvas.clientHeight - 2 ||
+          translationIntersectsBox(translation, box.left, box.top, box.right, box.bottom) ||
+          labelBlockers.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top) ||
+          annotationLevel && state.geneLabelHits.some(other => box.left < other.right + 2 && box.right > other.left - 2 && box.top < other.bottom + 2 && box.bottom > other.top - 2) ||
+          junctionPaths.some(path => path.slice(1).some((point, index) =>
+            marqueeIntersects(marqueePolygon(path[index], point, 2), box)))) continue;
+      placed = { x, y, box }; break;
+    }
+    if (!placed) continue;
+    const { x, y, box } = placed;
+    if (!hiddenDiagnosticLayers.has("leaders")) {
+      ctx.strokeStyle = "#9aa8b377"; ctx.lineWidth = .7;
+      ctx.beginPath(); ctx.moveTo(label.gm.x, label.gm.y); ctx.lineTo(x, y); ctx.stroke();
+    }
+    ctx.fillStyle = label.color; ctx.fillText(label.gene[4], x, y);
+    state.geneLabelHits.push({ gene: label.gene, column: label.column, textSide: label.textSide,
+      labelOffsetPx: Math.hypot(x - label.p.x, y - label.p.y),
+      inkLeft: box.left + 2, inkRight: box.right - 2, inkTop: box.top + 2, inkBottom: box.bottom - 2,
+      left: box.left + 1, right: box.right - 1, top: box.top + 1, bottom: box.bottom - 1,
+      lineStart: label.gm, lineEnd: { x, y } });
+    state.sequenceAnnotationLabels?.occupied.push(box);
+  }
+  if (state.geneLabelHitboxDebug) {
+    ctx.strokeStyle = "#FF69B4"; ctx.lineWidth = 1;
+    for (const hit of state.geneLabelHits) ctx.strokeRect(hit.left, hit.top, hit.right - hit.left, hit.bottom - hit.top);
+  }
+  ctx.restore();
   if (sequenceVisible) {
     drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, frameMix, translation, protein);
   }
@@ -1945,7 +2017,7 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range, collapsed) {
       const slot = architectureSlot(layout.get(gene[5]), lane);
       if (slot.depth < 0) continue;
       state.lastArchitectureRendered.push(gene[5]);
-      drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, lane + 16,
+      drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, lane + 16 + architectureLabelClearance,
         slot.index, slot.count, slot.offset, slot.depth, renderLevel);
     }
   } else { state.lastArchitectureCandidates = []; state.lastArchitectureRendered = []; state.architectureWantedTiles.clear(); }
@@ -2207,15 +2279,17 @@ function drawSequenceAnnotationLabels(lo, hi, viewportTop, translation, drawRule
   ctx.font = "600 9px system-ui"; ctx.fillStyle = themeName === "light" ? "#17252d" : "#f2f5f6";
   for (const { a, b, side, half, text } of exons) {
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, ink = textBox(text, mid);
-    const [alongStart, alongEnd] = projectBox(ink, axis);
-    if (Math.hypot(b.x - a.x, b.y - a.y) < alongEnd - alongStart + 8) continue;
     const [near, far] = projectBox(ink, normal), at = scalar(mid, normal);
-    // Unified labels clear the gene-span line between the block and DNA.
-    const gap = half > 4 ? 16 : 5;
-    const point = perpendicularPoint(mid, normal, -side, half + (side > 0 ? far - at : at - near) + gap);
-    const box = textBox(text, point);
-    if (!fits(box, 4)) continue;
-    occupied.push(box); ctx.fillText(text, point.x, point.y);
+    // Center unified exon names between the exon block and gene-span line.
+    const anchor = half > 4 ? (16 + architectureLabelClearance + half) / 2 :
+      half + (side > 0 ? far - at : at - near) + 5;
+    for (const shift of [0, 5, -5, 10, -10]) {
+      const base = { x: mid.x + axis.x * shift, y: mid.y + axis.y * shift };
+      const point = perpendicularPoint(base, normal, -side, anchor);
+      const box = textBox(text, point);
+      if (!fits(box, half > 4 ? 0 : 2)) continue;
+      occupied.push(box); ctx.fillText(text, point.x, point.y); break;
+    }
   }
   if (!drawRuler) { ctx.restore(); return; }
   ctx.font = "10px ui-monospace,monospace";
@@ -5330,7 +5404,7 @@ function filterSettings(value) {
 settingsCategoryButtons.forEach(button => button.addEventListener("click", () => selectSettingsCategory(button.dataset.settingsCategory)));
 settingsSearch.addEventListener("input", () => filterSettings(settingsSearch.value));
 document.querySelector("#settings-defaults").addEventListener("click", () => {
-  const defaults = { "splice-mode": "all", "splice-spacing": "14", "splice-labels": "true", "feature-labels": "true", "individual-transcripts": "false", "six-frames": "false", "snap": "true", "show-legend": "true", "show-zoom-navigator": "true", "touch-select": "false", "show-minimap": String(!compactLayout.matches) };
+  const defaults = { "splice-mode": "all", "splice-spacing": "14", "splice-labels": "true", "feature-labels": "true", "individual-transcripts": "false", "six-frames": "false", "snap": "true", "show-legend": "true", "show-grid": "false", "show-zoom-navigator": "true", "touch-select": "false", "show-minimap": String(!compactLayout.matches) };
   Object.entries(defaults).forEach(([key, value]) => saveAtlasSetting(key, value));
   for (const [key, value] of Object.entries(defaults)) {
     const control = document.querySelector(`#setting-${key}`);
