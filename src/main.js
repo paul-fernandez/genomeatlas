@@ -143,7 +143,7 @@ function translationMetrics(font) {
     const ink = ctx.measureText(translationInkSample);
     const metrics = { ascent: ink.actualBoundingBoxAscent ?? ink.fontBoundingBoxAscent,
       descent: ink.actualBoundingBoxDescent ?? ink.fontBoundingBoxDescent, width: ctx.measureText("M").width };
-    if (font === frameFont) metrics.glyphs = [...translationInkSample].map(glyph => ctx.measureText(glyph));
+    if (font === frameFont || font === proteinFont) metrics.glyphs = [...translationInkSample].map(glyph => ctx.measureText(glyph));
     translationFontMetrics.set(font, metrics);
     ctx.restore();
   }
@@ -1042,7 +1042,7 @@ function drawDetail(alpha = 1) {
   const biologicalLane = geneLane + (half + 32 - geneLane) * gcMix + frameClearance;
   const sequenceVisible = drawLocalSequence;
   state.sequenceAnnotationLabels = annotationLevel || sequenceVisible ? { exons: [], occupied: [], local: sequenceVisible } : null;
-  const protein = sequenceVisible && state.sequenceReader ? activeProteinTranslation(chr) : {};
+  const protein = sequenceVisible && state.sequenceReader ? activeProteinTranslation(chr, lo, hi) : {};
   const activeGene = state.selected?.[0] === chr.name ? state.selected : null;
   const activeSlot = activeGene && slots ? architectureSlot(slots.get(activeGene[5]), biologicalLane) : null;
   const cdsOffset = biologicalLane + 16 + (activeSlot?.depth >= 0 && !collapsed.has(activeGene[5]) &&
@@ -2339,15 +2339,13 @@ const sequencePaintCache = new WeakMap();
 function selectionPaintIntervals(selection) {
   if (selection?.groups) {
     if (!sequencePaintCache.has(selection)) {
-      const intervals = ["+", "-"].flatMap(strand =>
-        mergeSequenceIntervals(selection.groups.filter(group => group.strand === strand).flatMap(group => group.intervals))
-          .map(interval => ({ ...interval, strand })));
-      sequencePaintCache.set(selection, intervals);
+      const dna = selection.groups.filter(group => group.type === "dna");
+      const groups = dna.length ? dna : selection.groups;
+      sequencePaintCache.set(selection, mergeSequenceIntervals(groups.flatMap(group => group.intervals)));
     }
     return sequencePaintCache.get(selection);
   }
-  return selectionIntervals(selection).map(interval => ({ ...interval,
-    strand: ["dna", "protein"].includes(selection?.kind) ? selection.strand : null }));
+  return selectionIntervals(selection);
 }
 
 function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, frameMix, translation, protein) {
@@ -2523,8 +2521,8 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
     if (sequenceSelection) for (const interval of selectionPaintIntervals(sequenceSelection)) {
       if (interval.end <= start || interval.start >= end) continue;
       const p = project(interval.start), q = project(interval.end);
-      const selectionTop = interval.strand === "-" ? strandBandMidpoint : strandBandTop;
-      const selectionBottom = interval.strand === "+" ? strandBandMidpoint : strandBandBottom;
+      const selectionTop = strandBandTop;
+      const selectionBottom = strandBandBottom;
       const point = (base, offset) => ({ x: base.x + normal.x * offset, y: base.y + normal.y * offset });
       const pTop = point(p, selectionTop), qTop = point(q, selectionTop), qBottom = point(q, selectionBottom), pBottom = point(p, selectionBottom);
       ctx.fillStyle = themeName === "light" ? "#2563EB24" : "#60A5FA2b"; ctx.beginPath(); ctx.moveTo(pTop.x, pTop.y); ctx.lineTo(qTop.x, qTop.y); ctx.lineTo(qBottom.x, qBottom.y); ctx.lineTo(pBottom.x, pBottom.y); ctx.closePath(); ctx.fill();
@@ -2632,7 +2630,10 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
           frameTrack.hits.push(cell);
           const highlighted = !hiddenDiagnosticLayers.has("selection") && hasSelectedResidue(selected, residue);
           if (letters) {
-            if (highlighted) paintProteinSelection(frameTrack, cell);
+            if (highlighted) {
+              const ink = translationInkExtents(translationMetrics(ctx.font), normal);
+              paintProteinSelection(frameTrack, { ...cell, top: baseline - ink.before - 2, bottom: baseline + ink.after + 2 });
+            }
             drewAminoAcids = true; ctx.fillStyle = color;
             ctx.fillText(amino[aa], p.x + normal.x * baseline, p.y + normal.y * baseline);
           } else {
@@ -2657,7 +2658,7 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
       ctx.font = proteinFont; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
       const aaMode = step >= 4.5 ? "letters" : step >= 1.1 ? "codon-blocks" : "coding-region";
       if (aaMode === "coding-region") {
-        const cds = features.filter(feature => ["c", "s", "z"].includes(feature[0]) && feature[4] === state.selectedTranscript);
+        const cds = features.filter(feature => ["c", "s", "z"].includes(feature[0]) && feature[4] === transcript[4]);
         clearSequenceStrip(seq.length);
         for (const feature of cds) if (feature[2] > start && feature[1] < end) {
           const left = Math.max(start, feature[1]), right = Math.min(end, feature[2]);
@@ -3381,11 +3382,25 @@ async function showExonGCProfile(gene, exon, button) {
     container.querySelector("[data-window]").onclick = event => showExonGCProfile(gene, exon, event.currentTarget);
   } catch (error) { container.textContent = `GC profile unavailable: ${error.message}`; }
 }
-function activeProteinTranslation(chr) {
+function activeProteinTranslation(chr, lo, hi) {
   const gene = state.selected;
   if (!gene || gene[0] !== chr.name) return {};
-  const id = state.selectedTranscript || defaultTranscriptId(gene);
+  let id = state.selectedTranscript || defaultTranscriptId(gene);
   if (id && !state.selectedTranscript) state.selectedTranscript = id;
+  // Use an annotated isoform covering the visible coding region when the
+  // reference isoform has no CDS there. Explicit transcript choices are stable.
+  if (!state.userSelectedTranscript && geneAnnotationTilesReady(chr, gene)) {
+    const coding = (state.featuresByChr.get(chr.name) || []).filter(feature =>
+      feature[0] === "c" && feature[3] === gene[5] && feature[1] < hi && feature[2] > lo);
+    const center = state.view.centerX;
+    const central = coding.filter(feature => feature[1] <= center && feature[2] > center);
+    const candidates = central.length ? central : coding;
+    if (candidates.length && !candidates.some(feature => feature[4] === id)) {
+      const alternatives = candidates.map(feature => feature[4]).sort((a, b) =>
+        transcriptTier(a) - transcriptTier(b) || a.localeCompare(b));
+      id = alternatives.find(candidate => state.transcriptRenderCache.has(`${chr.name}:${candidate}`)) || id;
+    }
+  }
   const entry = state.transcriptRenderCache.get(`${chr.name}:${id}`);
   const transcript = entry?.transcript;
   if (transcript && transcript[3] !== gene[5]) return {};
@@ -3427,7 +3442,7 @@ async function loadTranscriptData(gene, transcript) {
     if (status) status.textContent = `Transcript sequence unavailable: ${error.message}`;
   } finally {
     state.transcriptLoading.delete(id);
-    if (state.focus?.name === gene[0] && state.selectedTranscript === id) scheduleDraw();
+    if (state.focus?.name === gene[0] && state.selected?.[5] === gene[5]) scheduleDraw();
   }
 }
 async function fetchTranscriptRange(chr, start, end) {
@@ -3915,6 +3930,36 @@ async function copyJunctionFlanks(junction) {
   const orient = sequence => junction.strand === "+" ? sequence : sequence.replace(/[ACGTN]/g, base => ({ A: "T", C: "G", G: "C", T: "A", N: "N" })[base]).split("").reverse().join("");
   await navigator.clipboard.writeText(`>${state.selected?.[4] || "gene"} donor ${donor} ${junction.strand}\n${orient(windows[0])}\n>${state.selected?.[4] || "gene"} acceptor ${acceptor} ${junction.strand}\n${orient(windows[1])}`);
 }
+async function copySelectionShortcut(selection, reverse = false) {
+  const groups = selection.groups || [];
+  const dna = groups.filter(group => group.type === "dna");
+  const proteins = groups.filter(group => group.type !== "dna");
+  if (proteins.length > 1) {
+    const options = contextEl.querySelector(".selection-actions");
+    if (options) options.open = true;
+    reportSequenceCopy(contextEl, "Choose a sequence to copy");
+    return;
+  }
+  const intervals = groups.length ? mergeSequenceIntervals(dna.flatMap(group => group.intervals)) :
+    selection.kind === "protein" ? [] : selectionIntervals(selection);
+  const protein = selection.kind === "protein" ? proteinSelectionContent(selection).protein : proteins[0]?.sequence;
+  try {
+    const sequence = (async () => {
+      const parts = intervals.length ? await extractSelectionIntervals(selection, intervals) : [];
+      if (state.sequenceSelection !== selection) throw new Error("Selection changed");
+      const top = parts.join("");
+      const nucleotide = reverse ? reverseComplement(top) : top;
+      return [nucleotide, protein].filter(Boolean).join("\n\n");
+    })();
+    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": sequence.then(text => new Blob([text], { type: "text/plain" })) })]);
+    } else await navigator.clipboard.writeText(await sequence);
+    reportSequenceCopy(contextEl, `Copied ${(await sequence).replaceAll("\n", "").length.toLocaleString()} characters`);
+  } catch {
+    if (state.sequenceSelection === selection) reportSequenceCopy(contextEl, "Clipboard unavailable");
+  }
+}
+
 async function copySelectedDnaShortcut(selection, intervals = selectionIntervals(selection), strand = selection.strand) {
   if (!state.sequenceReader) return;
   try {
@@ -3925,9 +3970,7 @@ async function copySelectedDnaShortcut(selection, intervals = selectionIntervals
     });
     if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": sequence.then(text => new Blob([text], { type: "text/plain" })) })]);
-    } else {
-      await navigator.clipboard.writeText(await sequence);
-    }
+    } else await navigator.clipboard.writeText(await sequence);
     reportSequenceCopy(contextEl, `Copied ${(await sequence).length.toLocaleString()} nt`);
   } catch {
     if (state.sequenceSelection === selection) reportSequenceCopy(contextEl, "Clipboard unavailable");
@@ -4749,7 +4792,9 @@ function sequenceMarqueeGeometry(grid, exonic) {
       if (!residues.has(cell.aa)) {
         const selection = makeProteinSelection(track, cell.aa, cell.aa);
         if (!selection) continue;
-        residues.set(cell.aa, { polygons: [], member: proteinMember(selection) });
+        const visibleHits = track.hits.filter(hit => hit.aa === cell.aa);
+        residues.set(cell.aa, { polygons: [], previewPolygons: visibleHits.map(hit => polygon(track, hit)),
+          member: proteinMember(selection) });
       }
       residues.get(cell.aa).polygons.push(polygon(track, cell));
     }
@@ -4803,10 +4848,35 @@ function renderMarquee() {
   overlay.fillStyle = selectionColor() + "18";
   overlay.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
   overlay.fillStyle = selectionColor() + "45";
-  for (const hit of matches) for (const polygon of hit.polygons) {
+  for (const hit of matches) for (const polygon of hit.previewPolygons || hit.polygons) {
     overlay.beginPath(); overlay.moveTo(polygon[0].x, polygon[0].y);
     for (const point of polygon.slice(1)) overlay.lineTo(point.x, point.y);
     overlay.closePath(); overlay.fill();
+    if (hit.previewPolygons) {
+      overlay.strokeStyle = selectionColor(); overlay.lineWidth = 1; overlay.stroke();
+    }
+  }
+  // Preview the linked genomic bases on both strands as the window moves.
+  if (state.sequenceGrid) {
+    const dnaMatches = matches.filter(hit => hit.member?.sequenceType === "dna");
+    const intervals = mergeSequenceIntervals((dnaMatches.length ? dnaMatches : matches).flatMap(hit => {
+      const member = hit.member;
+      return member ? (member.intervals || [{ start: member.start, end: member.end }]) : [];
+    }));
+    const normal = state.sequenceGrid.normal;
+    overlay.fillStyle = selectionColor() + "2b";
+    for (const interval of intervals) {
+      const a = worldPoint(interval.start), b = worldPoint(interval.end);
+      const polygon = [
+        { x: a.x + normal.x * strandBandTop, y: a.y + normal.y * strandBandTop },
+        { x: b.x + normal.x * strandBandTop, y: b.y + normal.y * strandBandTop },
+        { x: b.x + normal.x * strandBandBottom, y: b.y + normal.y * strandBandBottom },
+        { x: a.x + normal.x * strandBandBottom, y: a.y + normal.y * strandBandBottom },
+      ];
+      overlay.beginPath(); overlay.moveTo(polygon[0].x, polygon[0].y);
+      for (const point of polygon.slice(1)) overlay.lineTo(point.x, point.y);
+      overlay.closePath(); overlay.fill();
+    }
   }
   overlay.strokeStyle = selectionColor(); overlay.lineWidth = 1; overlay.setLineDash([4, 3]);
   overlay.strokeRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
@@ -4876,15 +4946,20 @@ canvas.addEventListener("pointerdown", e => {
   if (e.button === 0 && !forcePan) {
     const track = state.proteinTrack, hit = proteinHitAt(screen, track, false, e.pointerType === "touch");
     if (hit) {
-      state.drag = { kind: "protein", pointerId: e.pointerId, track, hit, anchor: hit.aa, residue: hit.aa,
+      const previous = state.sequenceSelection;
+      const extend = e.shiftKey && previous?.kind === "protein" && previous.transcriptId === track.transcript[4];
+      state.drag = { kind: "protein", pointerId: e.pointerId, track, hit,
+        anchor: extend ? previous.residueAnchor : hit.aa, residue: hit.aa, extend,
         originX: e.clientX, originY: e.clientY, moved: false, additive: e.shiftKey };
       showTooltip(null);
       canvas.style.cursor = "text";
       return;
     }
     if (dnaHit && !e.ctrlKey) {
-      state.drag = { kind: "dna", pointerId: e.pointerId, anchor: dnaHit.bp, strand: dnaHit.strand,
-        originX: e.clientX, originY: e.clientY, moved: false, additive: e.shiftKey };
+      const previous = state.sequenceSelection;
+      const extend = e.shiftKey && previous?.kind === "dna" && previous.chr === state.focus.name;
+      state.drag = { kind: "dna", pointerId: e.pointerId, anchor: extend ? previous.start : dnaHit.bp,
+        strand: dnaHit.strand, extend, originX: e.clientX, originY: e.clientY, moved: false, additive: e.shiftKey };
       showTooltip(null);
       canvas.style.cursor = "text";
       return;
@@ -5006,10 +5081,10 @@ canvas.addEventListener("pointerup", e => {
   if (drag.kind === "protein" || drag.kind === "dna") {
     drag.moved ||= Math.hypot(e.clientX - drag.originX, e.clientY - drag.originY) > 4;
     const rect = canvas.getBoundingClientRect(), point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    const selection = drag.kind === "dna" ? genomicDragSelection(drag, drag.moved ? point : null) :
-      drag.moved ? makeProteinSelection(drag.track, drag.anchor, proteinResidueAt(point, drag.track, true)) :
+    const selection = drag.kind === "dna" ? genomicDragSelection(drag, drag.moved || drag.extend ? point : null) :
+      drag.moved || drag.extend ? makeProteinSelection(drag.track, drag.anchor, proteinResidueAt(point, drag.track, true)) :
       proteinClickSelection(drag.track, drag.hit);
-    if (!drag.moved && drag.additive && selection) {
+    if (!drag.moved && drag.additive && !drag.extend && selection) {
       toggleSelectionMember(selection.kind === "protein" ? proteinMember(selection) : dnaMember(selection.start, selection.end, selection.strand));
       return;
     }
@@ -5054,6 +5129,11 @@ canvas.addEventListener("pointerup", e => {
   }
   const clickedFeature = drag.moved ? null : (drag.additive ? drag.additiveHit : drag.band || featureAt(p, e.pointerType === "touch"));
   if (!drag.moved && !clickedFeature && contextEl.querySelector(".region-filter")) contextEl.classList.remove("show");
+  if (!drag.moved && !clickedFeature && !drag.sequenceTrack && !drag.chromosomeGesture) {
+    clearMolecularSelection();
+    contextEl.classList.remove("show");
+    scheduleDraw();
+  }
   const opensDrawer = clickedFeature?.geneSpan || (Array.isArray(clickedFeature) && !isDetailFeature(clickedFeature));
   if (!drag.moved && state.drawerOpen && !opensDrawer) closeGeneDrawer();
   if (!drag.moved && drag.chromosomeGesture) { activateFeature(clickedFeature); return; }
@@ -5293,19 +5373,10 @@ document.addEventListener("keydown", e => {
     const current = state.activeEndpoint === "start" ? state.sequenceSelection.start : state.sequenceSelection.end - 1;
     showEndpointMagnifier(state.activeEndpoint, clamp(current + sign * step, 0, state.focus.length - 1)); showSequenceActions(); scheduleDraw(); return;
   }
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c" && state.sequenceSelection) {
+  if (!e.altKey && ((e.ctrlKey || e.metaKey) || e.shiftKey) && e.key.toLowerCase() === "c" && state.sequenceSelection) {
     if (e.target?.closest?.("button, a, [role=dialog]") || !window.getSelection()?.isCollapsed) return;
     e.preventDefault();
-    const selection = state.sequenceSelection;
-    if (selection.kind === "protein") void copyProteinSelection(selection);
-    else if (selection.kind === "sequence-set") {
-      if (selection.groups.length === 1) void copySequenceGroup(selection, selection.groups[0]);
-      else {
-        const options = contextEl.querySelector(".selection-actions");
-        if (options) options.open = true;
-        reportSequenceCopy(contextEl, "Choose a sequence to copy");
-      }
-    } else void copySelectedDnaShortcut(selection);
+    void copySelectionShortcut(state.sequenceSelection, e.shiftKey && (e.ctrlKey || e.metaKey));
     return;
   }
   if (e.key === "Escape") {
