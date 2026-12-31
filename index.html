@@ -10,7 +10,6 @@
 .context:has(.region-catalog){max-height:min(72vh,680px);max-width:min(440px,84vw);overflow:hidden}.context.molecular-context{top:126px;bottom:auto;left:auto;right:16px;max-height:min(250px,30vh);overflow:auto}.region-filter{width:100%;margin:8px 0 4px;padding:7px 9px;border:1px solid #34424b;border-radius:6px;background:#0b1117;color:#e7edf2;font:inherit}.region-catalog{max-height:min(48vh,440px);overflow:auto;overscroll-behavior:contain}.region-catalog .result{padding:6px 7px}.region-catalog small{font-size:10px}
 .isoform-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-bottom:7px; }
 .isoform-toolbar .tool { height:28px; min-height:0; padding:0 10px; font-size:11px; }
-.isoform-toolbar .isoforms { flex:0 1 290px; min-width:170px; height:28px; max-height:none; margin:0; padding:0 8px; border:1px solid var(--line); border-radius:7px; background:var(--panel); color:var(--ink); font:11px system-ui; }
 .matrix-key { display:flex; flex-wrap:wrap; gap:4px 12px; margin-left:auto; color:var(--muted); font-size:11px; }
 .matrix-key span { display:inline-flex; align-items:center; gap:5px; }
 .matrix-key i { width:14px; height:10px; display:inline-block; border-radius:2px; }
@@ -18,10 +17,11 @@
 .matrix-key i.skipped { height:0; border-top:1px dashed var(--muted); border-radius:0; }
 .matrix-key i.retained { background:repeating-linear-gradient(135deg, transparent 0 2px, var(--ink) 2px 3px); opacity:.6; }
 [data-inclusion-matrix] { max-height:clamp(90px, calc(var(--drawer-height) - 150px), 360px); overflow:auto; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
-.inclusion-table { position:relative; min-width:100%; font:11px system-ui; --label:336px; }
+.inclusion-table { position:relative; min-width:100%; font:11px system-ui; --label:400px; }
 .inclusion-header { display:flex; position:sticky; top:0; height:28px; min-width:100%; z-index:3; background:var(--panel); border-bottom:1px solid var(--line); color:var(--muted); font-size:10px; }
-.inclusion-corner,.inclusion-label { box-sizing:border-box; display:grid; grid-template-columns:1fr 112px 52px; align-items:center; position:sticky; left:0; flex:0 0 var(--label); width:var(--label); padding:0 10px 0 12px; background:var(--panel); z-index:2; }
-.inclusion-corner { z-index:4; } .inclusion-corner span:last-child { text-align:right; }
+.inclusion-corner,.inclusion-label { box-sizing:border-box; display:grid; grid-template-columns:1fr 112px 64px 27px 21px; align-items:center; position:sticky; left:0; flex:0 0 var(--label); width:var(--label); padding:0 10px 0 12px; background:var(--panel); z-index:2; }
+.inclusion-corner { z-index:4; } .inclusion-corner span:nth-child(3) { text-align:right; }
+.inclusion-table .protein-icon { justify-self:end; opacity:.75; } .inclusion-row:hover .protein-icon,.inclusion-corner .protein-icon { opacity:1; } .inclusion-table .protein-icon:disabled { opacity:.35; }
 .inclusion-column { flex:0 0 var(--column); width:var(--column); text-align:center; line-height:28px; overflow:hidden; }
 .inclusion-body { position:relative; min-width:100%; }
 .inclusion-row { display:flex; position:absolute; left:0; height:32px; width:100%; align-items:stretch; }
@@ -34,8 +34,7 @@
 .inclusion-accession strong { margin:0; overflow:hidden; text-overflow:ellipsis; color:var(--ink); font-size:12px; font-weight:600; padding-right:6px; }
 .inclusion-accession strong small { color:var(--muted); font-weight:400; font-size:10px; }
 .inclusion-row.selected strong { color:var(--mint); }
-.inclusion-protein { padding:0; border:0; background:none; color:var(--muted); font:11px system-ui; text-align:right; white-space:nowrap; }
-button.inclusion-protein { color:var(--ink); cursor:pointer; } button.inclusion-protein:hover { text-decoration:underline; }
+.inclusion-length { color:var(--ink); text-align:right; white-space:nowrap; }
 .inclusion-spacer { flex:none; }
 .inclusion-cell { position:relative; flex:0 0 var(--column); width:var(--column); height:32px; padding:0; border:0; background:none; cursor:pointer; }
 .inclusion-cell.used::before,.inclusion-cell.skipped::before { content:""; position:absolute; left:0; right:0; top:50%; border-top:1px solid var(--muted); opacity:.7; }
@@ -45,6 +44,41 @@ button.inclusion-protein { color:var(--ink); cursor:pointer; } button.inclusion-
 .inclusion-part.utr5,.inclusion-part.utr3 { top:12px; bottom:12px; }
 .inclusion-cell:hover .inclusion-part { filter:brightness(1.2); }
 .inclusion-cell.retained::after { position:absolute; inset:8px 1px; content:""; background:repeating-linear-gradient(135deg, transparent 0 4px, var(--ink) 4px 5px, transparent 5px 8px); opacity:.5; pointer-events:none; }
+body.isoform-track-above.isoform-track-above #context.context.show.show:not(.isoform-track) { top:auto; bottom:12px; }
+.isoform-track { position:fixed; z-index:4; display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:#0c1319; }
+html[data-theme="light"] .isoform-track { background:#f3f6f8; } .isoform-track[hidden] { display:none; }
+.isoform-track header { flex:0 0 24px; display:flex; align-items:center; justify-content:space-between; padding:0 4px 0 12px; color:var(--muted); font-size:11px; }
+.isoform-track header span { margin-right:auto; } .isoform-track header { gap:2px; }
+.isoform-track header button { min-width:22px; height:20px; padding:0 5px; border:0; border-radius:5px; background:none; color:var(--ink); font:11px system-ui; cursor:pointer; } .isoform-track header button:hover { background:color-mix(in srgb, var(--ink) 14%, transparent); }
+.isoform-track header button[hidden] { display:none; } .isoform-track header button:disabled { opacity:.3; cursor:default; } .isoform-track header button:last-child { font-size:15px; line-height:1; } .isoform-track .isoform-track-group { margin-right:8px; padding:0 8px; background:color-mix(in srgb, var(--ink) 8%, transparent); }
+.isoform-track-rows { flex:1; min-height:0; overflow:hidden; outline-offset:-2px; touch-action:pan-y; } .isoform-track-rows.scrolls { overflow-y:auto; }
+#legend.legend-bar { position:fixed; z-index:4; width:auto; max-width:none; min-width:0; max-height:none; padding:3px 10px; display:flex; flex-wrap:wrap; gap:2px 10px; align-items:center; justify-content:center; overflow:hidden; box-shadow:none; }
+#legend.legend-bar[hidden], body:has(#results[style*="display: block"]) #legend.legend-bar { display:none; }
+#legend.legend-bar section, #legend.legend-bar ul { display:flex; flex-wrap:wrap; gap:2px 10px; align-items:center; margin:0; padding:0; border:0; }
+#legend.legend-bar h3, #legend.legend-bar small { display:none; } #legend.legend-bar section:has(.legend-ramp) h3 { display:block; margin:0; } #legend.legend-bar .legend-ramp { width:90px; } #legend.legend-bar .legend-scale { margin:0; } #legend.legend-bar .legend-scale span:nth-child(2) { display:none; } #legend.legend-bar .legend-ramp { width:60px; }
+.isoform-track-note { position:fixed; z-index:4; padding:2px 8px; border-radius:6px; background:var(--panel); color:var(--muted); font-size:11px; line-height:16px; white-space:nowrap; }
+.isoform-track header span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.isoform-track-rows canvas { position:sticky; top:0; display:block; }
+.overview { display:grid; gap:14px; max-width:1320px; }
+.overview-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; }
+.overview h2 { margin:0; font-size:17px; font-weight:600; } .overview p { margin:0; }
+.overview-aliases { color:var(--muted); font-size:12px; }
+.overview-stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
+.overview-stat { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:0 8px; padding:8px 12px; border:1px solid var(--line); border-radius:9px; background:color-mix(in srgb, var(--ink) 3%, transparent); color:var(--ink); font:inherit; text-align:left; }
+.overview-stat[hidden] { display:none; } button.overview-stat { cursor:pointer; } button.overview-stat:hover { border-color:var(--mint); }
+.overview-stat strong { font-size:18px; font-weight:600; white-space:nowrap; } .overview-stat span { font-size:12px; } .drawer-pane .overview-stat small { grid-column:1/-1; min-height:15px; color:var(--muted); font-size:11px; }
+.overview-body { display:grid; grid-template-columns:minmax(0, 1.25fr) minmax(0, 1fr); gap:16px 36px; }
+.overview-text { max-width:75ch; font-size:13px; line-height:1.55; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; overflow:hidden; } .overview-text.open { display:block; } .overview-text.loading { color:var(--muted); }
+.gene-drawer.maximized .overview-text { -webkit-line-clamp:16; }
+.overview-text p + p { margin-top:8px; }
+.overview-credit { display:block; margin-top:4px; font-size:11px; }
+.overview-facts { display:grid; align-content:start; gap:8px; margin:0; font-size:12.5px; } .overview-facts > div { display:grid; grid-template-columns:112px minmax(0, 1fr); gap:10px; }
+.overview-facts dt { color:var(--muted); } .overview-facts dd { margin:0; line-height:1.5; }
+.overview-item:not(:last-child)::after { content:", "; white-space:pre-wrap; } .overview-item[hidden] { display:none; }
+.overview-link { padding:0; border:0; background:none; color:var(--ink); font:inherit; text-align:left; text-decoration:underline; text-decoration-color:color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset:3px; cursor:pointer; } .overview-link:hover { color:var(--mint); text-decoration-color:currentColor; }
+.overview-proteins > .overview-link { font-size:12px; color:var(--muted); } .overview-proteins:empty,.overview-links:empty { display:none; }
+.overview-links { display:flex; flex-wrap:wrap; gap:4px 18px; padding-top:10px; border-top:1px solid var(--line); font-size:12px; }
+@media(max-width:820px) { .overview-body { grid-template-columns:minmax(0, 1fr); } .overview-stats { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 .drawer-pane .splice-compare { margin-top:22px; padding-top:12px; border-top:1px solid var(--line); }
 .splice-compare summary { display:flex; align-items:center; gap:12px; font-size:14px; font-weight:600; cursor:pointer; list-style:none; }
 .splice-compare summary::-webkit-details-marker { display:none; }
@@ -171,7 +205,7 @@ text.protein-link:hover { fill:var(--mint); }
 </style>
 <style>.spatial-neighborhood{margin-top:7px;border-top:1px solid #34424b;padding-top:6px}.spatial-neighborhood>summary{cursor:pointer;color:#d4e0e5}.spatial-neighborhood-controls{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:6px 0}.spatial-neighborhood-controls label{display:flex;align-items:center;gap:5px;color:#aab7c0;font-size:10px}.spatial-neighborhood-controls .tool{height:28px}.spatial-neighborhood small{display:block;color:#8999a2;font-size:10px;margin-top:6px}.spatial-neighborhood-results{max-height:180px;overflow:auto;display:grid;gap:3px}.spatial-neighbor{height:auto;min-height:26px;text-align:left;padding:4px 7px;font-size:10px}.context.molecular-context{top:auto;bottom:154px;left:16px;right:auto;max-width:min(360px,42vw);max-height:min(220px,24vh)}@media(max-width:680px){.context.molecular-context{left:8px;right:auto;bottom:112px;max-width:62vw}}</style>
 <style>
-.view-tab{height:32px;padding:0 10px;border:0;border-radius:6px;color:#aab7c0;background:transparent;font:inherit;cursor:pointer}.view-tab.active{color:#e7f1f4;background:#263740}.nucleus{display:none}.isoforms{max-height:118px;overflow:auto;margin-top:5px}.transcript-expand{display:flex;align-items:center;gap:6px;margin-top:7px;color:var(--muted);font-size:11px}.transcript-expand input{accent-color:var(--mint)}.tx-title{display:block;margin-top:8px}.seq-preview{max-height:72px;overflow:auto;margin:4px 0;padding:6px;border:1px solid #34424b;border-radius:5px;background:#0b1218;color:#d2e4e9;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.4 ui-monospace,monospace}.nucleus-note{position:fixed;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:min(430px,88vw);padding:18px;color:#d2dde3}.nucleus-note strong{display:block;font-size:16px;margin-bottom:6px}.nucleus-note p{margin:5px 0 12px;color:#aab7c0}.model-form{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px}.model-form input,.model-form select{min-width:0;width:100%;height:34px;padding:0 8px;border:1px solid #34424b;border-radius:6px;background:#0b1218;color:#e7edf2;font:inherit}.model-form .wide{grid-column:1/-1}.model-error{grid-column:1/-1;min-height:16px;color:#eaa39e;font-size:11px}
+.view-tab{height:32px;padding:0 10px;border:0;border-radius:6px;color:#aab7c0;background:transparent;font:inherit;cursor:pointer}.view-tab.active{color:#e7f1f4;background:#263740}.nucleus{display:none}.transcript-expand{display:flex;align-items:center;gap:6px;margin-top:7px;color:var(--muted);font-size:11px}.transcript-expand input{accent-color:var(--mint)}.tx-title{display:block;margin-top:8px}.seq-preview{max-height:72px;overflow:auto;margin:4px 0;padding:6px;border:1px solid #34424b;border-radius:5px;background:#0b1218;color:#d2e4e9;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.4 ui-monospace,monospace}.nucleus-note{position:fixed;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:min(430px,88vw);padding:18px;color:#d2dde3}.nucleus-note strong{display:block;font-size:16px;margin-bottom:6px}.nucleus-note p{margin:5px 0 12px;color:#aab7c0}.model-form{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px}.model-form input,.model-form select{min-width:0;width:100%;height:34px;padding:0 8px;border:1px solid #34424b;border-radius:6px;background:#0b1218;color:#e7edf2;font:inherit}.model-form .wide{grid-column:1/-1}.model-error{grid-column:1/-1;min-height:16px;color:#eaa39e;font-size:11px}
 .endpoint-magnifier{position:fixed;z-index:7;left:50%;top:102px;transform:translateX(-50%);width:min(680px,calc(100vw - 24px));padding:10px 12px}.endpoint-magnifier[hidden]{display:none}.endpoint-magnifier header,.magnifier-actions{display:flex;align-items:center;gap:8px}.endpoint-magnifier header span{color:#aab7c0;flex:1}.endpoint-magnifier .tool{height:30px}.magnifier-actions{margin:7px 0}.magnifier-bases{display:flex;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;align-items:center;padding:8px;border:1px solid #34424b;border-radius:6px;background:#080e13;font:18px/1.5 "Courier New",ui-monospace,monospace}.magnifier-base{flex:0 0 16px;width:16px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}.magnifier-base.active{background:#f5d77f;color:#101820!important;outline:1px solid #fff}.magnifier-annotations{margin:7px 0;color:#b8c4ca;font-size:11px}.endpoint-magnifier>small{color:#96a4ad}
 @media(max-width:680px){.nucleus-note{bottom:10px}}
 </style>
@@ -208,7 +242,7 @@ html[data-theme="light"] .view-tab.active{background:#d7e2e7;color:#17252d}
 html[data-theme="light"] .track-row{background:#fff8}
 </style>
 <style>
-.gene-drawer{position:fixed;z-index:9;left:0;right:0;width:100%;display:flex;flex-direction:column;overflow:hidden;padding:8px 14px 10px;opacity:0;visibility:hidden;pointer-events:none;transition:transform .18s ease,opacity .18s ease,visibility .18s linear;border-radius:0 0 10px 10px}.gene-drawer.open{opacity:1;visibility:visible;pointer-events:auto}.gene-drawer-header{display:flex;align-items:center;gap:8px;min-height:34px}.gene-drawer-header>div{min-width:0;flex:1}.gene-drawer-header strong{display:inline;margin:0 8px 0 0;font-size:14px}.gene-drawer-header span{font-size:11px;color:var(--muted)}.drawer-close{width:28px;height:27px;padding:0}.drawer-tabs{display:flex;gap:4px;overflow:auto;border-bottom:1px solid var(--line);padding:3px 0 6px}.drawer-tab{height:27px;padding:0 9px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:11px system-ui;cursor:pointer;white-space:nowrap}.drawer-tab.active{border-color:var(--line);background:#26343e;color:var(--ink)}.gene-drawer-scroll{min-height:0;flex:1;overflow:auto;padding:8px 2px 12px}.gene-drawer-scroll .drawer-pane[hidden]{display:none}.drawer-pane>strong{display:none}.drawer-pane>span,.drawer-pane small{color:var(--muted)}.drawer-pane .tx-title{display:block;margin-top:5px}.drawer-pane .isoforms{display:block;margin:4px 0}.gene-drawer-resize{height:7px;position:absolute;left:0;right:0;bottom:0;cursor:ns-resize;touch-action:none}.gene-drawer-resize:after{content:"";position:absolute;left:calc(50% - 22px);top:3px;width:44px;height:2px;border-radius:2px;background:var(--muted);opacity:.65}.context.molecular-context{z-index:30;pointer-events:auto}.intron-copy-actions{display:flex;gap:6px;margin-top:7px}.intron-copy-actions .tool{height:29px;padding:0 8px;font-size:11px}.gene-span-actions{align-items:center;color:var(--muted);font-size:11px}.gene-drawer .transcript-diversity,.gene-drawer .splice-compare,.gene-drawer .tx-sequence-detail{margin-top:6px}
+.gene-drawer{position:fixed;z-index:9;left:0;right:0;width:100%;display:flex;flex-direction:column;overflow:hidden;padding:8px 14px 10px;opacity:0;visibility:hidden;pointer-events:none;transition:transform .18s ease,opacity .18s ease,visibility .18s linear;border-radius:0 0 10px 10px}.gene-drawer.open{opacity:1;visibility:visible;pointer-events:auto}.gene-drawer-header{display:flex;align-items:center;gap:8px;min-height:34px}.gene-drawer-header>div{min-width:0;flex:1}.gene-drawer-header strong{display:inline;margin:0 8px 0 0;font-size:14px}.gene-drawer-header span{font-size:11px;color:var(--muted)}.drawer-close{width:28px;height:27px;padding:0}.drawer-tabs{display:flex;gap:4px;overflow:auto;border-bottom:1px solid var(--line);padding:3px 0 6px}.drawer-tab{height:27px;padding:0 9px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:11px system-ui;cursor:pointer;white-space:nowrap}.drawer-tab.active{border-color:var(--line);background:#26343e;color:var(--ink)}.gene-drawer-scroll{min-height:0;flex:1;overflow:auto;padding:8px 2px 12px}.gene-drawer-scroll .drawer-pane[hidden]{display:none}.drawer-pane>strong{display:none}.drawer-pane>span,.drawer-pane small{color:var(--muted)}.drawer-pane .tx-title{display:block;margin-top:5px}.gene-drawer-resize{height:7px;position:absolute;left:0;right:0;bottom:0;cursor:ns-resize;touch-action:none}.gene-drawer-resize:after{content:"";position:absolute;left:calc(50% - 22px);top:3px;width:44px;height:2px;border-radius:2px;background:var(--muted);opacity:.65}.context.molecular-context{z-index:30;pointer-events:auto}.intron-copy-actions{display:flex;gap:6px;margin-top:7px}.intron-copy-actions .tool{height:29px;padding:0 8px;font-size:11px}.gene-span-actions{align-items:center;color:var(--muted);font-size:11px}.gene-drawer .transcript-diversity,.gene-drawer .splice-compare,.gene-drawer .tx-sequence-detail{margin-top:6px}
 </style>
 <link rel="stylesheet" href="src/responsive.css?v=transcript-styles-20261229">
 <style>
@@ -249,59 +283,59 @@ body.gene-drawer-open #atlas { --drawer-space: calc(var(--gene-drawer-top) + var
   z-index: 11;
   top: calc(var(--toolbar-bottom, 104px) + 6px);
   right: max(8px, env(safe-area-inset-right));
-  width: min(640px, calc(100vw - 16px));
-  height: min(640px, calc(100dvh - var(--toolbar-bottom, 104px) - 14px));
+  width: min(720px, calc(100vw - 16px));
+  height: min(680px, calc(100dvh - var(--toolbar-bottom, 104px) - 14px));
   max-height: none;
-  padding: 10px 12px 8px;
+  padding: 12px 14px 10px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-.settings-panel[hidden] { display: none; }
-.settings-header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+#settings-panel { z-index: 70; } .settings-panel[hidden] { display: none; }
+.settings-header { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; padding-bottom: 10px; }
 .settings-header strong { font-size: 15px; }
-.settings-header .tool { width: 29px; height: 28px; padding: 0; }
-.settings-search {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 31px;
-  flex: 0 0 31px;
-  margin: 5px 0 8px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--muted);
-}
+.settings-header .tool { width: 30px; height: 30px; min-height: 0; flex: 0 0 30px; padding: 0; }
+.settings-search { display: flex; align-items: center; gap: 7px; flex: 1; height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); }
+.settings-search:focus-within { border-color: var(--mint); }
 .settings-search span { font-size: 16px; line-height: 1; }
 .settings-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
 .settings-search input::placeholder { color: var(--muted); }
-.settings-layout { display: grid; grid-template-columns: 146px minmax(0, 1fr); flex: 1; min-height: 0; }
-.settings-sidebar { display: flex; flex-direction: column; gap: 2px; padding: 2px 8px 2px 0; border-right: 1px solid var(--line); }
+.settings-layout { display: grid; grid-template-columns: 168px minmax(0, 1fr); flex: 1; border-top: 1px solid var(--line); min-height: 0; }
+.settings-sidebar { display: flex; flex-direction: column; gap: 2px; padding: 10px 10px 10px 0; border-right: 1px solid var(--line); }
 .settings-category { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
 .settings-category svg { width: 15px; height: 15px; flex: 0 0 15px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
 .settings-category.active { border-color: color-mix(in srgb, var(--line), transparent 30%); background: color-mix(in srgb, var(--mint), transparent 91%); color: var(--ink); }
 .settings-category:focus-visible { outline: 2px solid #4385ff; outline-offset: -2px; }
-.settings-content { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 1px 2px 5px 13px; }
-.settings-page[hidden] { display: none; }
-.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 39px; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 72%); }
-.setting-row:last-child { border-bottom: 0; }
-.setting-row > label:first-child, .setting-row > span:first-child { min-width: 0; color: var(--ink); font-size: 12px; }
-.setting-row > input[type="checkbox"] { width: 16px; height: 16px; margin: 0 5px 0 0; accent-color: var(--mint); cursor: pointer; }
-.setting-row select { width: min(190px, 48vw); height: 30px; padding: 0 8px; }
-.setting-control-group { display: flex; align-items: center; gap: 5px; }
-.setting-control-group select { width: 116px; }
-.setting-icon { width: 30px; height: 30px; flex: 0 0 30px; padding: 0; }
-.settings-panel .theme-toggle { height: 30px; padding: 0 7px; }
-.settings-panel .theme-toggle input { width: 28px; height: 16px; }
-.settings-panel .theme-toggle input::after { width: 10px; height: 10px; }
-.settings-panel .theme-toggle input:checked::after { transform: translateX(12px); }
-.settings-panel .theme-toggle span { font-size: 10px; }
-.settings-general-note { margin: 4px 0; color: var(--muted); font-size: 11px; }
+.settings-content { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 6px 12px 18px; }
+.settings-page[hidden], .settings-group[hidden], .setting-row[hidden] { display: none; }
+.settings-group { margin-top: 14px; }
+.settings-group h3 { margin: 0 0 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 40px; padding: 5px 12px; border: 1px solid color-mix(in srgb, var(--line), transparent 35%); border-bottom-width: 0; background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.settings-group h3 + .setting-row { border-radius: 9px 9px 0 0; }
+.setting-row:last-child { border-bottom-width: 1px; border-radius: 0 0 9px 9px; }
+.settings-group h3 + .setting-row:last-child { border-radius: 9px; }
+.setting-row > label:first-child, .setting-row > span:first-child { min-width: 0; color: var(--ink); font-size: 12.5px; }
+.setting-row > label:first-child { cursor: pointer; }
+.setting-row > :first-child > small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; line-height: 1.3; }
+.setting-row input[role="switch"] { appearance: none; flex: 0 0 34px; width: 34px; height: 20px; margin: 0; border: 0; border-radius: 99px; background: color-mix(in srgb, var(--muted) 45%, transparent); position: relative; cursor: pointer; transition: background .15s; }
+.setting-row input[role="switch"]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.setting-row input[role="switch"]:checked { background: #2f9c80; } .setting-row input[role="switch"]:checked::after { transform: translateX(14px); }
+.setting-row :is(input[role="switch"], select, .tool):focus-visible { outline: 2px solid #4385ff; outline-offset: 2px; }
+.setting-row select { width: 190px; max-width: 44vw; height: 30px; min-height: 0; padding: 0 8px; }
+.setting-control-group { display: flex; align-items: center; gap: 7px; }
+.setting-control-group .tool { height: 30px; min-height: 0; min-width: 91px; padding: 0 12px; font-size: 12px; }
+.setting-control-group small { color: var(--muted); font-size: 11px; }
+.shortcut-row { min-height: 34px; padding-block: 4px; }
+.shortcut-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; }
+.shortcut-keys i { color: var(--muted); font-style: normal; font-size: 11px; }
+.shortcut-keys kbd { padding: 2px 7px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); font: 11px system-ui; white-space: nowrap; }
+.settings-category[data-settings-category="help"] { margin-top: auto; }
+html[data-motion="off"] *, html[data-motion="off"] *::after { transition: none !important; animation: none !important; }
 .settings-search-heading { margin: 8px 0 2px; color: var(--muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .045em; }
 .settings-no-results { margin: 10px 0; color: var(--muted); font-size: 12px; }
-.settings-footer { display: flex; justify-content: flex-end; flex: 0 0 auto; padding: 7px 0 0; }
-.settings-footer .tool { height: 29px; padding: 0 9px; color: var(--muted); font-size: 11px; }
+.settings-footer { display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.settings-footer small { color: var(--muted); font-size: 11px; }
+.settings-footer .tool { height: 30px; min-height: 0; padding: 0 12px; font-size: 12px; }
 html[data-theme="light"] .settings-category.active { background: #dbe8ed; border-color: #c5d3d9; }
 html[data-theme="light"] .settings-search { background: #fff8; }
 @media (max-width: 430px) {
@@ -310,11 +344,9 @@ html[data-theme="light"] .settings-search { background: #fff8; }
   .settings-sidebar { padding-right: 5px; }
   .settings-category { gap: 5px; min-height: 32px; padding: 0 5px; font-size: 11px; }
   .settings-content { padding-left: 8px; }
-  .setting-row { gap: 6px; min-height: 37px; }
+  .setting-row { gap: 8px; min-height: 37px; padding-inline: 8px; }
   .setting-row > label:first-child, .setting-row > span:first-child { font-size: 11px; }
   .setting-row select { width: min(150px, 43vw); }
-  .setting-control-group { gap: 3px; }
-  .setting-control-group select { width: 95px; }
 }
 @media (max-width: 350px) {
   .settings-layout { display: flex; flex-direction: column; }
@@ -370,52 +402,85 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </div>
 <div class="context glass" id="context"></div><aside id="gene-drawer" class="gene-drawer glass" aria-hidden="true" aria-label="Gene information drawer"><header class="gene-drawer-header"><div id="gene-drawer-heading"></div><div class="drawer-search"><input id="drawer-search" type="search" placeholder="Search gene" aria-label="Search gene in drawer" autocomplete="off" spellcheck="false"><div id="drawer-search-results" class="glass" hidden></div></div><button type="button" class="tool drawer-close" id="gene-drawer-maximize" aria-label="Maximize gene information" title="Maximize gene information">□</button><button type="button" class="tool drawer-close" id="gene-drawer-close" aria-label="Close gene information">×</button></header><nav class="drawer-tabs" role="tablist" aria-label="Gene information"><button class="drawer-tab active" role="tab" data-drawer-tab="overview">Overview</button><button class="drawer-tab" role="tab" data-drawer-tab="isoforms">Isoforms</button><button class="drawer-tab" role="tab" data-drawer-tab="protein">Protein</button><button class="drawer-tab" role="tab" data-drawer-tab="expression">Expression</button><button class="drawer-tab" role="tab" data-drawer-tab="regulation">Regulation</button><button class="drawer-tab" role="tab" data-drawer-tab="sequence">Sequence</button></nav><div class="gene-drawer-scroll"><div id="gene-drawer-content"></div></div><div id="gene-drawer-resize" class="gene-drawer-resize" role="separator" aria-orientation="horizontal" aria-label="Resize gene information drawer"></div></aside><div class="state" id="state">Loading T2T reference…</div><div class="glass" id="perf-overlay" hidden></div>
 <section class="settings-panel glass" id="settings-panel" hidden aria-label="Genome Atlas settings">
-  <header class="settings-header"><strong>Settings</strong><button type="button" class="tool" id="settings-close" aria-label="Close settings">×</button></header>
-  <label class="settings-search"><span aria-hidden="true">⌕</span><input type="search" id="settings-search" autocomplete="off" placeholder="Search settings…" aria-label="Search settings"></label>
+  <header class="settings-header"><strong>Settings</strong><label class="settings-search"><span aria-hidden="true">⌕</span><input type="search" id="settings-search" autocomplete="off" placeholder="Search settings and shortcuts" aria-label="Search settings and shortcuts"></label><button type="button" class="tool" id="settings-close" aria-label="Close settings">×</button></header>
   <div class="settings-layout">
     <nav class="settings-sidebar" aria-label="Settings categories">
-      <button type="button" class="settings-category active" data-settings-category="general" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 7v4M8 4.5h.01"/></svg><span>General</span></button>
-      <button type="button" class="settings-category" data-settings-category="visualization" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><path d="M9 11.5h5"/></svg><span>Visualization</span></button>
-      <button type="button" class="settings-category" data-settings-category="navigation" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12M8 2v12M8 2l-2 2M8 2l2 2M14 8l-2-2M14 8l-2 2"/></svg><span>Navigation</span></button>
-      <button type="button" class="settings-category" data-settings-category="appearance" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11z"/></svg><span>Appearance</span></button>
+<button type="button" class="settings-category active" data-settings-category="general" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/></svg><span>General</span></button>
+<button type="button" class="settings-category" data-settings-category="visualization" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><path d="M9 11.5h5"/></svg><span>Visualization</span></button>
+<button type="button" class="settings-category" data-settings-category="navigation" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12M8 2v12M8 2l-2 2M8 2l2 2M14 8l-2-2M14 8l-2 2"/></svg><span>Navigation</span></button>
+<button type="button" class="settings-category" data-settings-category="appearance" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11z"/></svg><span>Appearance</span></button>
+<button type="button" class="settings-category" data-settings-category="help" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M6.4 6.4a1.6 1.6 0 1 1 2.3 1.5c-.5.3-.7.6-.7 1.1M8 11.2h.01"/></svg><span>Help</span></button>
     </nav>
     <main class="settings-content" id="settings-content">
-      <section class="settings-page" data-settings-page="general">
-        <p class="settings-general-note">Preferences apply immediately and are saved in this browser.</p>
-      </section>
-      <section class="settings-page" data-settings-page="visualization" hidden>
-        <div class="setting-row" data-setting-row data-search="splice diagrams genes visible selected disabled architecture"><label for="setting-splice-mode">Splice diagrams</label><select class="tool" id="setting-splice-mode"><option value="all">All visible genes</option><option value="selected">Selected gene only</option><option value="off">Disabled</option></select></div>
-        <div class="setting-row" data-setting-row data-search="splice junction labels branches"><label for="setting-splice-labels">Splice junction labels</label><input type="checkbox" id="setting-splice-labels"></div>
-        <div class="setting-row" data-setting-row data-search="exon intron feature labels"><label for="setting-feature-labels">Exon and intron labels</label><input type="checkbox" id="setting-feature-labels"></div>
-        <div class="setting-row" data-setting-row data-search="splice lane spacing junction density"><label for="setting-splice-spacing">Splice lane spacing</label><select class="tool" id="setting-splice-spacing"><option value="8">Compact · 8 px</option><option value="14">Standard · 14 px</option><option value="18">Spacious · 18 px</option></select></div>
-        <div class="setting-row" data-setting-row data-search="six reading frames sequence translation protein">
-          <h3 style="grid-column:1/-1;margin:6px 0 0;font-size:12px">Sequence and translation</h3>
-          <label for="setting-six-frames">Six reading frames</label><input type="checkbox" id="setting-six-frames">
-        </div>
-      </section>
-      <section class="settings-page" data-settings-page="navigation" hidden>
-        <div class="setting-row" data-setting-row data-search="orientation chromosome rotation adaptive orthogonal"><label for="orientation">Chromosome orientation</label><div class="setting-control-group"><select class="tool select" id="orientation" aria-label="Neighborhood orientation"><option value="adaptive">Adaptive</option><option value="orthogonal">Orthogonal</option></select><button type="button" class="tool icon setting-icon" id="rotate" title="Rotate focused genome view" aria-label="Rotate focused genome view">↻</button><button type="button" class="tool icon setting-icon" id="lock" title="Lock orientation" aria-label="Lock orientation">⌁</button></div></div>
-        <div class="setting-row" data-setting-row data-search="genome navigator minimap"><label for="setting-minimap">Show genome navigator</label><input type="checkbox" id="setting-minimap"></div>
-        <div class="setting-row" data-setting-row data-search="zoom navigator controls rail"><label for="setting-zoom-navigator">Show zoom navigator</label><input type="checkbox" id="setting-zoom-navigator"></div>
-        <div class="setting-row" data-setting-row data-search="snap selection biological boundaries"><label for="setting-snap">Snap selections to biological boundaries</label><input type="checkbox" id="setting-snap"></div>
-        <div class="setting-row" data-setting-row data-search="touch touchscreen sequence dna selection drag"><label for="setting-touch-select">Select DNA when dragging the sequence with touch</label><input type="checkbox" id="setting-touch-select"></div>
-      </section>
-      <section class="settings-page" data-settings-page="appearance" hidden>
-        <div class="setting-row" data-setting-row data-search="theme light dark color mode"><span>Theme</span><label class="theme-toggle tool" title="Switch light or dark appearance"><input type="checkbox" id="theme-toggle" role="switch" aria-label="Use light theme"><span id="theme-label">Light</span></label></div>
-        <div class="setting-row" data-setting-row data-search="legend show hide"><label for="setting-show-legend">Show legend</label><input type="checkbox" id="setting-show-legend" checked></div>
-        <div class="setting-row" data-setting-row data-search="genomic grid background coordinate lines"><label for="setting-show-grid">Show genomic grid</label><input type="checkbox" id="setting-show-grid"></div>
-        <div class="setting-row" data-setting-row data-search="chromosome coloring cytobands gene density"><label for="layer">Chromosome coloring</label><select class="tool select" id="layer" aria-label="Chromosome coloring"><option value="cytobands">Cytobands</option><option value="gene-density">Gene density</option><option value="protein-density">Protein-coding density</option><option value="gc-content" disabled>GC content · loading</option></select></div>
-        <div class="setting-row" data-setting-row data-search="nucleotide dna palette colors"><label for="palette">Nucleotide colors</label><select class="tool select" id="palette"><option value="atlas">Atlas</option><option value="classic">Classic molecular</option><option value="electric">Electric</option><option value="primary">Primary</option><option value="jewel">Jewel</option><option value="oceanfire">Ocean and fire</option><option value="highlighter">Highlighter</option><option value="pastel">Pastel contrast</option><option value="cyanviolet">Cyan and violet</option></select></div>
-        <div class="setting-row transcript-palette-setting" data-setting-row data-search="transcript color palette exon utr intron retained splice custom">
+<section class="settings-page" data-settings-page="general">
+<div class="settings-group"><h3>When you open a gene</h3>
+<div class="setting-row" data-setting-row data-search="gene drawer default tab"><label for="setting-open-tab"><span>Show this tab first</span></label><select class="tool" id="setting-open-tab"><option value="last">Last used</option><option value="overview">Overview</option><option value="isoforms">Isoforms</option><option value="protein">Protein</option></select></div>
+<div class="setting-row" data-setting-row data-search="startup start resume last gene"><label for="setting-reopen-gene"><span>Reopen the last gene</span><small>Return to it when Genome Atlas starts</small></label><input type="checkbox" role="switch" id="setting-reopen-gene"></div>
+</div>
+<div class="settings-group"><h3>Isoforms</h3>
+<div class="setting-row" data-setting-row data-search="predicted computational xm xr model isoforms"><label for="setting-predicted"><span>Include predicted transcripts</span><small>RefSeq models (XM_, XR_) in the isoform and protein lists</small></label><input type="checkbox" role="switch" id="setting-predicted"></div>
+<div class="setting-row" data-setting-row data-search="show all isoforms map every gene automatic"><label for="setting-all-isoforms"><span>Show all isoforms for every gene</span><small>At gene zoom, opens every gene on screen without overlaps</small></label><input type="checkbox" role="switch" id="setting-all-isoforms"></div>
+<div class="setting-row" data-setting-row data-search="group isoforms protein collapse utr map"><label for="setting-isoform-group"><span>One map row per protein</span><small>Groups transcripts that differ only in their UTRs</small></label><input type="checkbox" role="switch" id="setting-isoform-group"></div>
+<div class="setting-row" data-setting-row data-search="isoform track rows compact map"><label for="setting-isoform-rows"><span>Isoform rows on the map</span></label><select class="tool" id="setting-isoform-rows"><option value="fit">Fit as many as possible</option><option value="readable">Larger, in pages</option></select></div>
+</div>
+<div class="settings-group"><h3>Your settings</h3>
+<div class="setting-row" data-setting-row data-search="export import backup settings file"><span><span>Settings file</span><small>Move your preferences to another browser</small></span><div class="setting-control-group"><button type="button" class="tool" id="settings-export">Export</button><button type="button" class="tool" id="settings-import">Import</button><input type="file" id="settings-file" accept=".json" hidden></div></div>
+</div>
+</section>
+<section class="settings-page" data-settings-page="visualization" hidden>
+<div class="settings-group"><h3>Splicing</h3>
+<div class="setting-row" data-setting-row data-search="splice diagrams genes visible selected disabled architecture"><label for="setting-splice-mode"><span>Splice diagrams</span></label><select class="tool" id="setting-splice-mode"><option value="all">All visible genes</option><option value="selected">Selected gene only</option><option value="off">Disabled</option></select></div>
+<div class="setting-row" data-setting-row data-search="splice lane spacing junction density"><label for="setting-splice-spacing"><span>Lane spacing</span></label><select class="tool" id="setting-splice-spacing"><option value="8">Compact · 8 px</option><option value="14">Standard · 14 px</option><option value="18">Spacious · 18 px</option></select></div>
+<div class="setting-row" data-setting-row data-search="splice junction labels branches"><label for="setting-splice-labels"><span>Junction labels</span></label><input type="checkbox" role="switch" id="setting-splice-labels"></div>
+</div>
+<div class="settings-group"><h3>Features and sequence</h3>
+<div class="setting-row" data-setting-row data-search="exon intron feature labels"><label for="setting-feature-labels"><span>Exon and intron labels</span></label><input type="checkbox" role="switch" id="setting-feature-labels"></div>
+<div class="setting-row" data-setting-row data-search="six reading frames sequence translation protein"><label for="setting-six-frames"><span>Six reading frames</span><small>Translate every frame of both strands when zoomed in</small></label><input type="checkbox" role="switch" id="setting-six-frames"></div>
+</div>
+<div class="settings-group"><h3>Map</h3>
+<div class="setting-row" data-setting-row data-search="chromosome coloring cytobands gene density"><label for="layer"><span>Chromosome coloring</span></label><select class="tool select" id="layer" aria-label="Chromosome coloring"><option value="cytobands">Cytobands</option><option value="gene-density">Gene density</option><option value="protein-density">Protein-coding density</option><option value="gc-content" disabled>GC content · loading</option></select></div>
+<div class="setting-row" data-setting-row data-search="genomic grid background coordinate lines"><label for="setting-show-grid"><span>Genomic grid</span></label><input type="checkbox" role="switch" id="setting-show-grid"></div>
+<div class="setting-row" data-setting-row data-search="legend show hide"><label for="setting-show-legend"><span>Legend</span></label><input type="checkbox" role="switch" id="setting-show-legend" checked></div>
+</div>
+</section>
+<section class="settings-page" data-settings-page="navigation" hidden>
+<div class="settings-group"><h3>Movement</h3>
+<div class="setting-row" data-setting-row data-search="mouse wheel zoom speed sensitivity scroll"><label for="setting-zoom-speed"><span>Wheel zoom speed</span></label><select class="tool" id="setting-zoom-speed"><option value="0.5">Slow</option><option value="1">Normal</option><option value="1.8">Fast</option></select></div>
+<div class="setting-row" data-setting-row data-search="animation motion reduce glide"><label for="setting-animations"><span>Animate movement</span><small>Glide when zooming or jumping to a gene</small></label><input type="checkbox" role="switch" id="setting-animations"></div>
+</div>
+<div class="settings-group"><h3>Chromosome orientation</h3>
+<div class="setting-row" data-setting-row data-search="orientation chromosome rotation adaptive orthogonal"><label for="orientation"><span>Orientation</span></label><select class="tool select" id="orientation" aria-label="Neighborhood orientation"><option value="adaptive">Adaptive</option><option value="orthogonal">Orthogonal</option></select></div>
+<div class="setting-row" data-setting-row data-search="rotate lock orientation angle"><span><span>Current view</span></span><div class="setting-control-group"><button type="button" class="tool" id="rotate" title="Rotate focused genome view">Rotate</button><button type="button" class="tool" id="lock" title="Lock orientation">Lock angle</button></div></div>
+</div>
+<div class="settings-group"><h3>On-screen controls</h3>
+<div class="setting-row" data-setting-row data-search="genome navigator minimap"><label for="setting-minimap"><span>Genome navigator</span><small>The small chromosome map</small></label><input type="checkbox" role="switch" id="setting-minimap"></div>
+<div class="setting-row" data-setting-row data-search="zoom navigator controls rail"><label for="setting-zoom-navigator"><span>Zoom buttons</span></label><input type="checkbox" role="switch" id="setting-zoom-navigator"></div>
+</div>
+<div class="settings-group"><h3>Selecting</h3>
+<div class="setting-row" data-setting-row data-search="snap selection biological boundaries"><label for="setting-snap"><span>Snap to exon and gene edges</span><small>Hold Alt to turn it off for one drag</small></label><input type="checkbox" role="switch" id="setting-snap"></div>
+<div class="setting-row" data-setting-row data-search="touch touchscreen sequence dna selection drag"><label for="setting-touch-select"><span>Select DNA by touch</span><small>Dragging the sequence selects instead of panning</small></label><input type="checkbox" role="switch" id="setting-touch-select"></div>
+</div>
+</section>
+<section class="settings-page" data-settings-page="appearance" hidden>
+<div class="settings-group"><h3>Theme</h3>
+<div class="setting-row" data-setting-row data-search="theme light dark color mode"><label for="theme-toggle"><span>Light theme</span></label><div class="setting-control-group"><small id="theme-label">Dark</small><input type="checkbox" id="theme-toggle" role="switch" aria-label="Use light theme"></div></div>
+</div>
+<div class="settings-group"><h3>Colors</h3>
+<div class="setting-row" data-setting-row data-search="nucleotide dna palette colors"><label for="palette"><span>Nucleotides</span></label><select class="tool select" id="palette"><option value="atlas">Atlas</option><option value="classic">Classic molecular</option><option value="electric">Electric</option><option value="primary">Primary</option><option value="jewel">Jewel</option><option value="oceanfire">Ocean and fire</option><option value="highlighter">Highlighter</option><option value="pastel">Pastel contrast</option><option value="cyanviolet">Cyan and violet</option></select></div>
+<div class="setting-row" data-setting-row data-search="amino acid protein palette colors"><label for="amino-palette"><span>Amino acids</span></label><select class="tool select" id="amino-palette"><option value="electric">Electric</option><option value="neon">Neon laboratory</option><option value="spectrum">Spectrum</option><option value="solar">Solar flare</option><option value="jewel">Jewel bright</option><option value="aurora">Aurora</option><option value="arcade">Arcade</option><option value="tropical">Tropical</option><option value="candy">Candy</option><option value="scientific">Scientific contrast</option></select></div>
+<div class="setting-row transcript-palette-setting" data-setting-row data-search="transcript color palette exon utr intron retained splice custom">
           <span id="transcript-palette-label">Transcript color palette</span>
           <div id="transcript-palettes" role="group" aria-labelledby="transcript-palette-label"></div>
         </div>
-        <div class="setting-row" data-setting-row data-search="amino acid protein palette colors"><label for="amino-palette">Amino acid colors</label><select class="tool select" id="amino-palette"><option value="electric">Electric</option><option value="neon">Neon laboratory</option><option value="spectrum">Spectrum</option><option value="solar">Solar flare</option><option value="jewel">Jewel bright</option><option value="aurora">Aurora</option><option value="arcade">Arcade</option><option value="tropical">Tropical</option><option value="candy">Candy</option><option value="scientific">Scientific contrast</option></select></div>
-      </section>
-      <p class="settings-no-results" hidden>No settings match this search.</p>
+</div>
+</section>
+<section class="settings-page" data-settings-page="help" hidden>
+<div id="settings-shortcuts"></div>
+</section>
+      <p class="settings-no-results" hidden>Nothing matches this search.</p>
     </main>
   </div>
-  <footer class="settings-footer"><button type="button" class="tool" id="settings-defaults">Restore defaults</button></footer>
+  <footer class="settings-footer"><small id="settings-status" role="status">Saved in this browser as you change them</small><button type="button" class="tool" id="settings-defaults">Restore defaults</button></footer>
 </section>
 <section class="dataset-panel basket-panel glass" id="basket-panel" hidden aria-label="Sequence basket"><header><strong>Sequence basket</strong><button class="tool" id="basket-close" aria-label="Close sequence basket">×</button></header><div data-basket-list></div><small data-basket-status role="status"></small><div class="set-actions"><button class="tool" id="basket-export">Download multi-FASTA</button><button class="tool" id="basket-clear">Clear basket</button></div></section>
 <section class="sets-panel glass" id="sets-panel" hidden aria-label="Gene sets"><header><strong>Gene sets</strong><button class="tool" id="sets-close" aria-label="Close gene sets">×</button></header><button class="tool" id="set-add" style="height:30px">＋ Add gene set</button><div id="gene-set-list"></div><div class="set-actions"><button class="tool" id="set-export">Export JSON</button><button class="tool" id="set-export-csv">Export CSV</button><button class="tool" id="set-import">Import</button><button class="tool" id="set-clear-all">Clear all</button><input id="set-file" type="file" accept=".json,.txt,.csv" hidden></div><small id="set-status">Paste gene names separated by spaces, commas, tabs, semicolons or newlines.</small></section>
@@ -456,6 +521,6 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </section>
 <section class="nucleus-hud glass" id="nucleus-hud" hidden aria-label="Reconstructed genome model information"><header><strong>GM12878 · single-cell Dip-C model</strong><button class="tool" id="nucleus-reset" title="Reset nuclear overview">Reset</button></header><p class="nucleus-status" id="nucleus-status">Loading public reconstruction…</p><p>GSM3314363 · hg19 / GRCh37 · 20 kb nominal beads · hickit 3DG coordinates</p><p>Inferred single-cell chromatin coordinates; XYZ units and nuclear boundary are not calibrated. Sibling labels a/b are model homolog labels, not assigned parent-of-origin.</p><div class="nucleus-actions"><button class="tool" id="nucleus-isolate" disabled>Isolate selected chr</button><button class="tool" id="nucleus-show-all" disabled>Show all chr</button><span id="nucleus-selection" class="nucleus-status"></span></div><details class="spatial-neighborhood"><summary>Spatial neighborhood</summary><div class="spatial-neighborhood-controls"><label>Radius · fraction of model span <select id="spatial-radius" class="tool"><option value="0.025">0.025</option><option value="0.05" selected>0.05</option><option value="0.1">0.1</option></select></label><label>Chromosomes <select id="spatial-scope" class="tool"><option value="all">All</option><option value="same">Same only</option></select></label><button id="spatial-neighborhood-run" class="tool" disabled>Find nearby beads</button></div><div id="spatial-neighborhood-results"></div><small>Distances are relative model-coordinate units. The 20 kb bead interval is the model resolution, not a precise gene point. No Hi-C contact dataset is loaded; proximity is not evidence of interaction.</small></details><div id="nucleus-chromosomes" class="nucleus-chromosomes" aria-label="Chromosome color key and isolation"></div></section>
 <div class="nucleus-hover glass" id="nucleus-hover" hidden></div>
-<script type="module" src="./src/main.js?v=splice-section-20261231"></script>
+<script type="module" src="./src/main.js?v=all-genes-e-20261231"></script>
 </body>
 </html>

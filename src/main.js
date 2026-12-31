@@ -2,8 +2,9 @@ import { annotateSpliceSites } from "./splice-sites.js";
 import { groupSequenceMembers, inFrameMembers, mergeSequenceIntervals } from "./sequence-selection.js?v=bracketed-dna-20261230";
 import { transcriptPalettes, transcriptStyle, transcriptGlyph, transcriptFeaturesStyle, noncodingFillAlpha } from "./transcript-style.js";
 import { addToBasket, basketKey, parseBasket, proteinFasta } from "./protein-basket.js?v=distinct-20261231";
-import { createIsoformTrack, isoformTrackLayout } from "./isoform-track.js?v=settings-20261231";
-import { renderShortcuts } from "./shortcuts.js?v=settings-20261231";
+import { balanceIsoformTracks, createIsoformTracks, packIsoformTracks, groupIsoformRows, isoformTrackLayout } from "./isoform-track.js?v=all-genes-e-20261231";
+import { renderShortcuts } from "./shortcuts.js?v=all-genes-20261231";
+import { composeDescription, describeFromAnnotation, hgncFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=overview-b-20261231";
 import { proteinChanges, residueMap } from "./protein-changes.js?v=residue-map-20261230";
 import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
@@ -46,8 +47,13 @@ const snapSettingEl = document.querySelector("#setting-snap");
 const zoomNavigatorSetting = document.querySelector("#setting-zoom-navigator");
 function loadAtlasSetting(key, fallback) { try { const value = localStorage.getItem(`genome-atlas-${key}`); return value === null ? fallback : value; } catch { return fallback; } }
 const settingControl = key => document.querySelector(`#setting-${key}`);
-const settingDefaults = { "open-tab": "last", "reopen-gene": "false", predicted: "true", "isoform-rows": "fit", "zoom-speed": "1", animations: "true" };
+const settingDefaults = { "open-tab": "last", "reopen-gene": "false", predicted: "true", "isoform-rows": "fit", "all-isoforms": "false", "isoform-group": "false", "zoom-speed": "1", animations: "true" };
 const atlasSetting = key => loadAtlasSetting(key, settingDefaults[key]);
+// Open by its own button, or for every gene by the setting, unless this gene's track was closed.
+// Every gene opens only at gene level zoom. Among neighboring genes the map keeps its arcs and stays still.
+const everyGeneOpen = () => atlasSetting("all-isoforms") === "true" && (state.viewpoint === "transcripts" || state.viewpoint === "sequence") && !cameraAnimation;
+const isoformTracksWait = () => atlasSetting("all-isoforms") === "true" && !everyGeneOpen();
+const isoformsShown = gene => { const choice = state.expandedTranscriptAccessions.get(`${gene[0]}:${gene[5]}`); return choice === "all" || choice !== "closed" && atlasSetting("all-isoforms") === "true"; };
 const reducedMotion = () => atlasSetting("animations") === "false" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 function saveAtlasSetting(key, value) { localStorage.setItem(`genome-atlas-${key}`, String(value)); }
 const perfOverlay = document.querySelector("#perf-overlay"); let perfTimes = [], perfLastUpdate = 0;
@@ -637,8 +643,7 @@ let drewAminoAcids = false;
 let legendKey = "";
 function showLegend() {
   if (framesControl.checked !== (state.frameMode === "six")) framesControl.checked = state.frameMode === "six";
-  // The isoform track has the same color key in the drawer and needs the room.
-  if (!legendPreference.checked || state.viewMode === "nucleus" || !isoformTrack.element.hidden) {
+  if (!legendPreference.checked || state.viewMode === "nucleus") {
     legendEl.hidden = true;
     return;
   }
@@ -688,6 +693,18 @@ function showLegend() {
     legendEl.innerHTML = items.join("");
   }
   legendEl.hidden = !legendEl.childElementCount;
+  placeLegend();
+}
+// Isoform panels need the height, so beside them the legend is one line above the map. Panels start below it.
+let legendBarHeight = 24;
+function placeLegend() {
+  const bar = isoformTrack.shown && !legendEl.hidden;
+  legendEl.classList.toggle("legend-bar", bar);
+  if (!bar) { legendEl.style.inset = ""; return; }
+  const top = Math.max(canvas.getBoundingClientRect().top, toolbar.getBoundingClientRect().bottom) + 6;
+  legendEl.style.inset = `${top}px 8px auto 8px`;
+  const height = legendEl.offsetHeight;
+  if (height && height !== legendBarHeight) { legendBarHeight = height; scheduleDraw(); }
 }
 const ideogramPaths = new Map();
 function ideogramPath(item) {
@@ -1291,6 +1308,8 @@ function drawDetail(alpha = 1) {
     }
     if (!placed) continue;
     const { x, y, box } = placed;
+    // A panel names its own gene, and a label or leader beneath one could not be read.
+    if (isoformPanelBoxes.some(panel => Math.min(box.left, label.gm.x) < panel.right + 3 && Math.max(box.right, label.gm.x) > panel.left - 3 && Math.min(box.top, label.gm.y) < panel.bottom + 3 && Math.max(box.bottom, label.gm.y) > panel.top - 3)) continue;
     if (!hiddenDiagnosticLayers.has("leaders")) {
       ctx.strokeStyle = "#9aa8b377"; ctx.lineWidth = .7;
       ctx.beginPath(); ctx.moveTo(label.gm.x, label.gm.y); ctx.lineTo(x, y); ctx.stroke();
@@ -1322,7 +1341,9 @@ function drawDetail(alpha = 1) {
       const segment = hit.segment || hit.path, feature = hit.feature;
       if (!segment || !["e", "i", "s"].includes(feature[0])) continue;
       for (const member of contributions) {
-        if (member.featureType !== feature[0] || member.geneId !== feature[3]) continue;
+        // A coding part or UTR is outlined as its share of the exon.
+        const outlined = ["c", "u", "z"].includes(member.featureType) ? "e" : member.featureType;
+        if (outlined !== feature[0] || member.geneId !== feature[3]) continue;
         const edge = 6 / state.view.scale;
         const start = Math.max(lo - edge, feature[1], member.start), end = Math.min(hi + edge, feature[2], member.end);
         if (start >= end || (feature[0] !== "e" && (feature[1] !== member.start || feature[2] !== member.end))) continue;
@@ -1381,7 +1402,8 @@ function architectureLayout(genes) {
 function architectureSlot(entry, lane) {
   const { lane: index, count } = entry || { lane: 0, count: 1 };
   const budget = Math.max(0, Math.min(canvas.clientWidth, canvas.clientHeight) / 2 - lane - 28);
-  const pitch = count === 1 ? budget : Math.max(48, budget / count);
+  // Without arcs, overlapping genes sit close together and leave the room to the isoforms.
+  const pitch = count === 1 ? budget : everyGeneOpen() ? 48 : Math.max(48, budget / count);
   const offset = index * pitch;
   return { index, count, offset, depth: Math.min(pitch, budget - offset) - 30 };
 }
@@ -1844,9 +1866,9 @@ function drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, normal, baseOf
   const base = point => perpendicularPoint(point, normal, side, baseOffset + stackOffsetPx);
   const vector = { x: normal.x * side, y: normal.y * side };
   const selectedGene = state.selected?.[0] === chr.name ? state.selected : null;
-  const expandedGene = selectedGene &&
-    state.expandedTranscriptAccessions.get(`${chr.name}:${selectedGene[5]}`) === "all" ? selectedGene : null;
-  const junctions = expandedGene && gene[5] === expandedGene[5] ? [] :
+  const expandedGene = selectedGene && isoformsShown(selectedGene) && !isoformTracksWait() ? selectedGene : null;
+  // With every gene open, its isoforms take the place of its junction arcs.
+  const junctions = everyGeneOpen() || expandedGene && gene[5] === expandedGene[5] ? [] :
     expandedGene && locus?.ids.has(expandedGene[5]) ?
       (model.junctions || []).filter(junction =>
         [...junction.transcripts].some(id => locus.owners.get(id) !== expandedGene[5])) : model.junctions || [];
@@ -2075,13 +2097,14 @@ function drawDetailedFeatures(chr, lo, hi, nx, ny, lane, range, collapsed) {
     state.architectureWantedTiles = new Set(candidates.flatMap(gene => geneTileKeys(chr, gene)));
     const ready = candidates.filter(gene => geneAnnotationTilesReady(chr, gene));
     const layout = architectureLayout(state.genesByChr.get(chr.name) || []);
-    state.lastArchitectureRendered = [];
+    state.lastArchitectureRendered = []; state.isoformTrackReach = { "+": lane + 54, "-": lane + 54 };
     for (const gene of candidates) if (!geneAnnotationTilesReady(chr, gene)) loadFeatureTiles(chr, gene[1], gene[2]);
     for (const gene of ready) {
       const slot = architectureSlot(layout.get(gene[5]), lane);
       if (slot.depth < 0) continue;
       state.lastArchitectureRendered.push(gene[5]);
       if (gene[5] === selectedGene?.[5]) state.isoformTrackNear = lane + 54 + slot.offset;
+      state.isoformTrackReach[gene[3] === "+" ? "+" : "-"] = Math.max(state.isoformTrackReach[gene[3] === "+" ? "+" : "-"], lane + 54 + slot.offset);
       drawUnifiedGeneArchitecture(chr, gene, features, lo, hi, { x: nx, y: ny }, lane + 16 + architectureLabelClearance,
         slot.index, slot.count, slot.offset, slot.depth, renderLevel);
     }
@@ -3098,73 +3121,206 @@ function applyDrawerHeight(height) {
 // The tallest drawer that leaves room for every row, but never less than its tabs and toolbar.
 function drawerHeightForIsoforms(count) {
   const mapHeight = canvas.clientHeight, near = state.isoformTrackNear || 100;
-  for (let height = state.drawerHeight; height > 170; height -= 20) if (!isoformTrackLayout({ count, mapHeight: mapHeight + state.drawerHeight - height, near, tightest: isoformRowMinimum() }).scrolls) return height;
+  for (let height = state.drawerHeight; height > 170; height -= 20) if (!isoformTrackLayout({ count, mapHeight: mapHeight + state.drawerHeight - height, near, tightest: isoformRowMinimum() }).pages) return height;
   return Math.min(170, state.drawerHeight);
 }
-function closeIsoformTrack(gene) {
-  state.expandedTranscriptAccessions.delete(`${gene[0]}:${gene[5]}`);
+function closeIsoformTrack(gene, leaving = false) {
+  const key = `${gene[0]}:${gene[5]}`;
+  // While every gene is open, one that the reader closed stays closed.
+  if (leaving && atlasSetting("all-isoforms") === "true") { /* Its choice is kept. */ }
+  else if (leaving) state.expandedTranscriptAccessions.delete(key); else state.expandedTranscriptAccessions.set(key, "closed");
   if (state.isoformDrawerHeight && state.drawerOpen) applyDrawerHeight(state.isoformDrawerHeight);
   state.isoformDrawerHeight = null;
 }
-let isoformTrackRows = null;
-function isoformTrackModel() {
-  const gene = state.selected, view = state.view;
-  const open = gene && view && state.viewMode !== "nucleus" && state.focus?.name === gene[0] && state.expandedTranscriptAccessions.get(`${gene[0]}:${gene[5]}`) === "all";
-  // Rows are horizontal, so the track waits until the axis is.
-  const level = Math.abs(view?.angle || 0) < .01, ready = open && level && state.annotationRenderLevel > 0 && geneAnnotationTilesReady(state.focus, gene);
-  const start = ready ? worldPoint(gene[1]).x : 0, end = ready ? worldPoint(gene[2]).x : 0, width = canvas.clientWidth;
-  if (!ready || end - start < 60 || end < 60 || start > width - 60) { shiftGenomeAxis(0); return null; }
-  const features = state.featuresByChr.get(gene[0]) || [], session = proteinDiagramSession(gene);
-  if (isoformTrackRows?.features !== features || isoformTrackRows.names !== session.names || isoformTrackRows.gene !== gene) {
-    const model = geneExonModel(gene[0], gene[5], features), transcripts = listedTranscripts(features.filter(feature => feature[0] === "t" && feature[3] === gene[5]));
-    let band = false, previous;
-    const rows = isoformOrder(session, sortedTranscriptRows(new Map(transcripts.map(tx => [tx[4], tx]))).map(([, tx]) => tx)).map(transcript => {
-      const id = transcript[4], name = session.names?.get(id), sequence = name?.sequence || "";
-      if (!sequence || sequence !== previous) band = !band;
-      previous = sequence;
-      const parts = (transcriptFeatures(gene[0], id) || []).filter(feature => feature[0] === "e").flatMap(exon =>
-        (model.exons.get(`${exon[1]}:${exon[2]}`)?.annotationSegments || [{ start: exon[1], end: exon[2] }]).map(part => ({ start: part.start, end: part.end, kind: part.classByTranscript?.get(id) || "unknown", exon })));
-      return { id, transcript, label: name?.label || id, sequence, band, start: transcript[1], end: transcript[2], parts };
-    });
-    isoformTrackRows = { features, names: session.names, gene, rows, labelWidth: 0 };
-    ctx.save(); ctx.font = "11px system-ui"; isoformTrackRows.labelWidth = Math.ceil(Math.max(...rows.map(row => ctx.measureText(row.label).width))) + 26; ctx.restore();
-  }
-  const { rows, labelWidth } = isoformTrackRows, side = geneSide(gene[3]), light = themeName === "light";
-  // Protein rows in other reading frames sit further out than the gene. They stay uncovered.
-  const axisY = worldPoint(gene[1]).y, reach = (state.alternateProteinTracks || []).flatMap(track => track.hits.flatMap(({ box }) => [box?.top, box?.bottom])).filter(Number.isFinite).map(y => side * (y - axisY) + 10);
-  const near = Math.max(state.isoformTrackNear || 100, state.sequenceGrid ? 150 + (state.translationLayout?.frameClearance || 0) : 0, ...reach);
-  const layout = isoformTrackLayout({ count: rows.length, mapHeight: canvas.clientHeight, near, tightest: isoformRowMinimum() });
-  shiftGenomeAxis(-side * layout.shift);
-  const left = clamp(start - labelWidth, 0, Math.max(0, width - 260)), rect = canvas.getBoundingClientRect(), axis = worldPoint(gene[1]).y;
-  const top = rect.top + (side < 0 ? axis - near - layout.height : axis + near), tools = document.querySelector("#zoom-navigator").getBoundingClientRect();
-  const limit = tools.width && tools.top < top + layout.height && tools.bottom > top ? tools.left - rect.left - 8 : width, right = Math.min(limit, Math.max(end + 12, left + 260));
-  return { key: gene[5], rows, layout, labelWidth, left, x: bp => worldPoint(bp).x, bp: x => genomicCoordinateAtScreen({ x, y: axis }),
-    box: { left: rect.left + left - 1, top, width: right - left },
-    title: `${rows.length} isoform${rows.length === 1 ? "" : "s"}${layout.scrolls ? " · scroll for more" : ""}`, selected: state.selectedTranscript, colors: transcriptColors,
-    outline: state.selectedFeature?.[0] === "e" && state.selectedFeature[4] === state.selectedTranscript ? { start: state.selectedFeature[1], end: state.selectedFeature[2] } : null,
-    up: side < 0, theme: { background: light ? "#f3f6f8" : "#0c1319", band: light ? "#0000000a" : "#ffffff09", hover: light ? "#00000014" : "#ffffff18", selected: light ? "#2a9d7d2e" : "#70d8bd2e", intron: transcriptColors.intron,
-      ink: light ? "#16232b" : "#f2f6f8", muted: light ? "#40535e" : "#b3c0c8", accent: light ? "#0b7a5c" : "#70d8bd", outline: light ? "#16232b" : "#ffffff" } };
+const isoformTrackRows = new Map(); let isoformPanelBoxes = [];
+// Rows are built once a gene's annotation is complete, and again when its isoforms get their names.
+function isoformRowsOf(gene) {
+  const key = `${gene[0]}:${gene[5]}`, session = proteinDiagramSessions.get(key), names = session?.names, known = isoformTrackRows.get(key);
+  if (known && known.names === names) return known;
+  const features = state.featuresByChr.get(gene[0]) || [], model = geneExonModel(gene[0], gene[5], features);
+  const transcripts = listedTranscripts(visibleFeatures(features, gene[1], gene[2]).filter(feature => feature[0] === "t" && feature[3] === gene[5]));
+  let band = false, previous;
+  const rows = isoformOrder(session || {}, sortedTranscriptRows(new Map(transcripts.map(tx => [tx[4], tx]))).map(([, tx]) => tx)).map(transcript => {
+    const id = transcript[4], name = names?.get(id), sequence = name?.sequence || "";
+    if (!sequence || sequence !== previous) band = !band;
+    previous = sequence;
+    const parts = (transcriptFeatures(gene[0], id) || []).filter(feature => feature[0] === "e").flatMap(exon =>
+      (model.exons.get(`${exon[1]}:${exon[2]}`)?.annotationSegments || [{ start: exon[1], end: exon[2] }]).map(part => ({ start: part.start, end: part.end, kind: part.classByTranscript?.get(id) || "unknown", exon })));
+    return { id, transcript, label: name?.label || id, group: name ? sequence || "noncoding" : null, sequence, band, start: transcript[1], end: transcript[2], parts };
+  });
+  ctx.save(); ctx.font = "11px system-ui";
+  const labelWidth = Math.ceil(Math.max(0, ...[...rows, ...groupIsoformRows(rows)].map(row => ctx.measureText(row.label).width))) + 26;
+  ctx.restore();
+  const entry = { names, gene, rows, labelWidth, open: known?.open || new Set(), canGroup: rows.some((row, i, all) => row.group && row.group === all[i + 1]?.group) };
+  isoformTrackRows.delete(key); isoformTrackRows.set(key, entry);
+  if (isoformTrackRows.size > 160) isoformTrackRows.delete(isoformTrackRows.keys().next().value);
+  return entry;
 }
-// Eases toward the target, so opening the track slides the genome aside instead of jumping.
+const isoformsGrouped = () => atlasSetting("isoform-group") === "true";
+function shownIsoformRows(gene) {
+  const entry = isoformRowsOf(gene);
+  return isoformsGrouped() ? groupIsoformRows(entry.rows, entry.open, state.selectedTranscript) : entry.rows;
+}
+// The selected gene, or every gene on screen wide enough to read.
+function genesWithIsoformTracks() {
+  const view = state.view, chr = state.focus, selected = state.selected, width = canvas.clientWidth;
+  // Rows are horizontal, so the tracks wait until the axis is.
+  if (!view || !chr || state.viewMode === "nucleus" || state.viewpoint === "genome" || Math.abs(view.angle || 0) >= .01 || !(state.annotationRenderLevel > 0) || isoformTracksWait()) return [];
+  const all = everyGeneOpen(), bounds = view.visibleBounds();
+  const genes = all ? visibleGenes(state.genesByChr.get(chr.name) || [], bounds.minX, bounds.maxX) : selected?.[0] === chr.name ? [selected] : [];
+  return genes.filter(gene => {
+    if (!isoformsShown(gene)) return false;
+    const start = worldPoint(gene[1]).x, end = worldPoint(gene[2]).x;
+    if (all ? start > width - 24 || end < 24 || end - start < (state.annotationRenderLevel >= 2 ? 0 : 12) : end - start < 60 || end < 60 || start > width - 60) return false;
+    if (geneAnnotationTilesReady(chr, gene)) return true;
+    if (all) loadFeatureTiles(chr, gene[1], gene[2]);
+    return false;
+  });
+}
+function isoformTrackModels() {
+  const genes = genesWithIsoformTracks(), none = { tracks: [], notes: [], cardBelow: false };
+  if (!genes.length) { state.isoformShift = null; isoformPanelBoxes = []; releaseSelectionCard(); shiftGenomeAxis(0); return none; }
+  const all = everyGeneOpen(), light = themeName === "light", grouped = isoformsGrouped(), tightest = isoformRowMinimum() || 4.5;
+  const width = canvas.clientWidth, half = canvas.clientHeight / 2, rect = canvas.getBoundingClientRect(), tools = document.querySelector("#zoom-navigator").getBoundingClientRect(), map = mini.parentElement.getBoundingClientRect();
+  // Amino acid rows sit further out than the gene. They stay uncovered, in every reading frame shown.
+  const aminoHits = [state.proteinTrack, ...(state.alternateProteinTracks || []), ...(state.sequenceGrid?.frames || [])].filter(Boolean).flatMap(track => track.hits);
+  const nearOf = strand => {
+    const side = geneSide(strand), reach = aminoHits.flatMap(hit => [side * hit.top, side * hit.bottom]).filter(Number.isFinite).reduce((far, value) => Math.max(far, value + 12), 0);
+    return Math.max((all ? state.isoformTrackReach?.[strand] : state.isoformTrackNear) || 100, state.sequenceGrid ? 150 + (state.translationLayout?.frameClearance || 0) : 0, reach);
+  };
+  // With the drawer closed, the toolbar floats over the top of the map.
+  const clearTop = Math.max(0, toolbar.getBoundingClientRect().bottom + 6 - rect.top), inset = legendPreference.checked ? Math.max(6, clearTop) + legendBarHeight + 6 : clearTop && clearTop + 2;
+  // Panels reach the edge of the map, as the genes do. The zoom buttons float over both.
+  const limit = width, toolsLeft = tools.width ? tools.left - rect.left - 8 : width;
+  ctx.font = "11px system-ui";
+  const blocks = genes.map(gene => {
+    const rows = shownIsoformRows(gene), { labelWidth, canGroup } = isoformRowsOf(gene), start = worldPoint(gene[1]).x, end = worldPoint(gene[2]).x;
+    const noun = grouped ? "rows" : rows.length === 1 ? "isoform" : "isoforms";
+    const least = all ? Math.ceil(cachedTextWidth(`${gene[4]} · 88–88 of 88 ${noun}`)) + 90 : 260;
+    // At the left edge the names move behind the gene, so they do not cover what is visible of it.
+    const labelsRight = all && start < labelWidth && end + 8 + labelWidth < toolsLeft;
+    const left = labelsRight ? clamp(start - 8, 0, limit - least) : clamp(start - labelWidth, 0, Math.max(0, limit - least)), right = Math.min(limit, Math.max(end + (labelsRight ? 8 + labelWidth : 12), left + least));
+    return { id: gene[5], gene, rows, count: rows.length, labelWidth, labelsRight, least, canGroup: canGroup && right - left > least + 130, noun, left, right,
+      priority: (gene[5] === state.selected?.[5] ? 1e9 : 0) + (classifyGeneBiotype(gene[6]) === "protein-coding" ? 1e6 : 0) + Math.min(end, width) - Math.max(start, 0) };
+  }).filter(block => block.count).sort((a, b) => (b.gene[2] - b.gene[1]) - (a.gene[2] - a.gene[1]) || a.gene[1] - b.gene[1]);
+  const sides = ["+", "-"].map(strand => ({ strand, side: geneSide(strand), near: nearOf(strand), inset: strand === "+" ? inset : 0, blocks: blocks.filter(block => geneSide(block.gene[3]) === geneSide(strand)), placed: [], omitted: [] }));
+  if (!all) {
+    releaseSelectionCard();
+    const place = sides.find(item => item.blocks.length); if (!place) { shiftGenomeAxis(0); return none; }
+    const layout = isoformTrackLayout({ count: place.blocks[0].count, mapHeight: canvas.clientHeight, near: place.near, inset: place.inset, tightest: isoformRowMinimum() });
+    shiftGenomeAxis(-place.side * layout.shift);
+    place.placed = [{ ...place.blocks[0], ...layout, offset: 0 }];
+  } else {
+    for (const item of sides) { item.room = half - item.near - item.inset - 6; item.wanted = item.blocks.length ? packIsoformTracks(item.blocks, 1e5, { tightest }).extent : 0; }
+    const [up, down] = sides, edge = item => half - Math.max(60, item.blocks.length ? item.near : 0) - item.inset;
+    const pack = shift => sides.map(item => {
+      const fixed = item === down && map.width ? [{ left: map.left - rect.left, right: width, offset: map.top - rect.top - half - shift - item.near, height: 1e5 }] : [];
+      const room = item.room - item.side * shift, packed = packIsoformTracks(item.blocks, room, { tightest, fixed });
+      return packed.omitted.length ? packIsoformTracks(item.blocks, room - 24, { tightest, fixed }) : packed;
+    });
+    const balanced = balanceIsoformTracks(up, down, { min: -edge(up), max: edge(down) }), old = state.isoformShift;
+    // Panning changes the balance a little all the time. The axis stays put while everything still fits.
+    let shift = balanced, packed = null;
+    if (old?.chr === state.focus.name && old.half === half && Math.abs(old.shift - balanced) < 48) {
+      const kept = pack(old.shift);
+      if (kept.every(side => !side.omitted.length && side.placed.every(block => !block.pages))) { shift = old.shift; packed = kept; }
+    }
+    packed ||= pack(shift); sides.forEach((item, i) => Object.assign(item, packed[i]));
+    state.isoformShift = { chr: state.focus.name, half, shift }; shiftGenomeAxis(shift);
+    queueIsoformNames(genes);
+  }
+  const axis = worldPoint(state.view.centerX).y, theme = { background: light ? "#f3f6f8" : "#0c1319", band: light ? "#0000000a" : "#ffffff09", hover: light ? "#00000014" : "#ffffff18", selected: light ? "#2a9d7d2e" : "#70d8bd2e", intron: transcriptColors.intron,
+    ink: light ? "#16232b" : "#f2f6f8", muted: light ? "#40535e" : "#b3c0c8", accent: light ? "#0b7a5c" : "#70d8bd", outline: light ? "#16232b" : "#ffffff" };
+  const picked = state.selectedFeature, outline = ["e", "c", "u", "z"].includes(picked?.[0]) && picked[4] === state.selectedTranscript ? { start: picked[1], end: picked[2] } : null;
+  // Genes too small for exons on the map still show their colors in a panel.
+  for (const { gene, rows } of sides.flatMap(item => item.placed)) if ((gene[2] - gene[1]) * state.view.scale < 44) for (const row of rows) for (const part of row.parts) legendArchitecture.add(part.kind);
+  const tracks = sides.flatMap(({ side, near, placed }) => placed.map(block => {
+    const { gene, rows, labelWidth, labelsRight, left, offset, height, pitch, pages } = block;
+    const top = rect.top + (side < 0 ? axis - near - offset - height : axis + near + offset);
+    const { right } = block, over = [tools, map].filter(box => box.width && box.top < top + 26 && box.bottom > top).map(box => right - (box.left - rect.left));
+    return { key: gene[5], gene, name: gene[4], rows, layout: { pitch, height: all ? height - 2 : height, pages }, labelWidth, labelsRight, left, x: bp => worldPoint(bp).x, bp: x => genomicCoordinateAtScreen({ x, y: axis }),
+      box: { left: rect.left + left - 1, top, width: right - left }, headerInset: Math.max(0, ...over), noun: block.noun, grouped, canGroup: block.canGroup, selected: state.selectedTranscript, colors: transcriptColors, outline, theme };
+  }));
+  const notes = sides.filter(item => item.omitted.length).map(({ side, omitted }) => ({ left: rect.left + 8, top: side < 0 ? rect.top + inset - 4 : rect.bottom - 24,
+    text: `${omitted.length} more gene${omitted.length === 1 ? "" : "s"} here. ${state.drawerOpen ? "Close the drawer or zoom in" : "Zoom in"} to see ${omitted.length === 1 ? "its" : "their"} isoforms.`, title: omitted.map(block => block.gene[4]).join(", ") }));
+  // Gene labels keep clear of the panels, so they are placed again when a panel has moved.
+  const covered = tracks.map(({ box, layout }) => ({ left: box.left - rect.left, right: box.left - rect.left + box.width, top: box.top - rect.top, bottom: box.top - rect.top + layout.height + 2 }));
+  if (covered.length !== isoformPanelBoxes.length || covered.some((box, i) => Math.abs(box.left - isoformPanelBoxes[i].left) + Math.abs(box.top - isoformPanelBoxes[i].top) + Math.abs(box.right - isoformPanelBoxes[i].right) + Math.abs(box.bottom - isoformPanelBoxes[i].bottom) > 2)) scheduleDraw();
+  isoformPanelBoxes = covered;
+  if (all) { placeSelectionCard(covered, [tools, map].filter(box => box.width), rect, inset); return { tracks, notes, cardBelow: false }; }
+  return { tracks, notes, cardBelow: tracks.length > 0 && sides[0].placed.length > 0 };
+}
+let selectionCardPlaced = false;
+function releaseSelectionCard() {
+  if (!selectionCardPlaced) return;
+  selectionCardPlaced = false; contextEl.style.inset = "";
+  if (state.trackPanelOpen) contextEl.style.bottom = `${state.trackPanelHeight + 16}px`;
+}
+// With panels on both strands, the selection card takes the corner or edge where it covers the least of them.
+function placeSelectionCard(panels, controls, rect, inset) {
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (!panels.length || !contextEl.classList.contains("molecular-context") || width < 760) { releaseSelectionCard(); return; }
+  const { offsetWidth: w, offsetHeight: h } = contextEl; if (!w) return;
+  const boxes = [...panels, ...controls.map(box => ({ left: box.left - rect.left, right: box.right - rect.left, top: box.top - rect.top, bottom: box.bottom - rect.top }))];
+  const covers = ([x, y]) => boxes.reduce((sum, box) => sum + Math.max(0, Math.min(x + w, box.right) - Math.max(x, box.left)) * Math.max(0, Math.min(y + h, box.bottom) - Math.max(y, box.top)), 0);
+  const top = Math.max(8, inset), corners = [[8, top], [width - w - 8, top], [8, height - h - 8], [width - w - 8, height - h - 8], [(width - w) / 2, height - h - 8], [(width - w) / 2, top]].map(at => [at, covers(at)]);
+  const [x, y] = corners.reduce((best, corner) => corner[1] < best[1] - 1 ? corner : best)[0];
+  selectionCardPlaced = true; contextEl.style.inset = `${rect.top + y}px auto auto ${rect.left + x}px`;
+}
+// Isoform numbers need every protein of a gene and its UniProt record. Genes take turns once the map is at rest.
+const isoformNamesTried = new Set(); let isoformNamesTimer = 0, isoformNamesBusy = false, isoformNamesWanted = [];
+function queueIsoformNames(genes) {
+  isoformNamesWanted = genes; if (isoformNamesBusy) return;
+  clearTimeout(isoformNamesTimer); isoformNamesTimer = setTimeout(nameShownIsoforms, 400);
+}
+async function nameShownIsoforms() {
+  const tag = gene => `${gene[0]}:${gene[5]}:${atlasSetting("predicted")}`;
+  const inDrawer = gene => state.drawerOpen && state.drawerGene?.[5] === gene[5] && usesProteins(state.drawerTab);
+  const gene = isoformNamesWanted.find(item => !isoformNamesTried.has(tag(item)) && !inDrawer(item) && !proteinDiagramSessions.get(`${item[0]}:${item[5]}`)?.names);
+  if (!gene || isoformNamesBusy) return;
+  isoformNamesBusy = true; const key = tag(gene), host = document.createElement("div"); host.hidden = true;
+  let left = false;
+  try {
+    const transcripts = isoformRowsOf(gene).rows.map(row => row.transcript), known = () => proteinSequenceCatalog.get(`${gene[0]}:${gene[5]}`);
+    for (const tx of transcripts) {
+      if (known()?.has(tx[4]) || state.transcriptCache.has(tx[4]) || !(transcriptFeatures(gene[0], tx[4]) || []).some(feature => feature[0] === "c")) continue;
+      if (atlasSetting("all-isoforms") !== "true" || !isoformNamesWanted.includes(gene)) { left = true; return; }
+      await loadTranscriptData(gene, tx);
+      // The protein stays in the catalog. The long transcript sequence is only kept for the selected gene.
+      if (state.selected?.[5] !== gene[5]) state.transcriptCache.delete(tx[4]);
+    }
+    document.body.append(host); await renderProteinPane(gene, transcripts, host);
+  } catch (error) { console.warn("Isoform names unavailable", gene[4], error); }
+  finally {
+    host.remove(); isoformNamesBusy = false; if (!left) isoformNamesTried.add(key);
+    if (isoformNamesTried.size > 500) isoformNamesTried.clear();
+    if (isoformNamesWanted.length) queueIsoformNames(isoformNamesWanted);
+  }
+}
+// Eases toward the target, so opening a track slides the genome aside instead of jumping.
 function shiftGenomeAxis(target) {
   const view = state.view; if (!view || view.axisShift === target) return;
   const delta = target - view.axisShift, instant = Math.abs(delta) < 1 || reducedMotion() || Math.abs(view.angle) > .01;
   view.axisShift = instant ? target : view.axisShift + delta * .3;
   scheduleDraw();
 }
-const isoformTrack = createIsoformTrack({ map: canvas, model: isoformTrackModel,
-  hover(hit, x, y) {
+const isoformTrack = createIsoformTracks({ map: canvas, models: isoformTrackModels,
+  hover(hit, x, y, track) {
     if (!hit) { showTooltip(null); return; }
-    const { row, part } = hit, name = isoformTrackRows?.names?.get(row.id), kinds = { coding: "CDS", utr5: "5′ UTR", utr3: "3′ UTR", noncoding: "noncoding exon" };
+    const { row, part } = hit, name = isoformRowsOf(track.gene).names?.get(row.id), kinds = { coding: "CDS", utr5: "5′ UTR", utr3: "3′ UTR", noncoding: "noncoding exon" };
     const exon = part && transcriptExonLabel(geneExonModel(state.focus.name, row.transcript[3], state.featuresByChr.get(state.focus.name) || []), row.id, part.exon);
-    showTooltip({ proteinResidue: [name?.label, row.id, `${transcriptLength(transcriptFeatures(state.focus.name, row.id)).toLocaleString()} nt`, part && `${exon} · ${kinds[part.kind] || "exon"} · ${(part.exon[2] - part.exon[1]).toLocaleString()} bp`].filter(Boolean).join(" · ") }, x, y);
+    showTooltip({ proteinResidue: [name?.label, row.id, `${transcriptLength(transcriptFeatures(state.focus.name, row.id)).toLocaleString()} nt`, row.count && `${row.count} transcripts ${row.sequence ? "of this protein" : "without a protein"}, click the name to list them`, part && `${exon} · ${kinds[part.kind] || "exon"} · ${(part.exon[2] - part.exon[1]).toLocaleString()} bp`].filter(Boolean).join(" · ") }, x, y);
   },
-  pick({ row, part, bp }) {
-    const gene = state.selected; showTooltip(null); selectGeneTranscript(gene, row.id);
+  pick({ row, part, bp }, { gene }) {
+    showTooltip(null);
+    if (state.selected?.[5] !== gene[5]) { selectGene(gene); if (state.drawerOpen) openGeneDrawer(gene); }
+    selectGeneTranscript(gene, row.id);
     if (part) activateFeature(transcriptFeatureAt(part.exon, row.transcript, state.featuresByChr.get(gene[0]) || [], bp));
     else { state.selectedFeature = null; showGeneContext(gene); draw(); }
   },
-  close() { const gene = state.selected; if (!gene) return; closeIsoformTrack(gene); showGeneContext(gene); draw(); } });
+  toggleGroup(key, { gene }) { const { open } = isoformRowsOf(gene); if (!open.delete(key)) open.add(key); draw(); },
+  setGrouped(grouped) { const control = settingControl("isoform-group"); control.checked = grouped; control.dispatchEvent(new Event("change")); },
+  close({ gene }) { closeIsoformTrack(gene); if (state.selected?.[5] === gene[5]) showGeneContext(gene); draw(); } });
 function draw() {
   if (scheduledDraw) { cancelAnimationFrame(scheduledDraw); scheduledDraw = 0; }
   const drawStarted = performance.now();
@@ -3187,7 +3343,7 @@ function draw() {
   const { width, height } = canvasSize(); ctx.fillStyle = themeName === "light" ? "#e9eef1" : "#090d12"; ctx.fillRect(0, 0, width, height);
   legendArchitecture.clear(); drewAminoAcids = false; aminoAcidsDrawn.clear();
   let overviewMs = 0, detailMs = 0;
-  state.isoformTrackNear = null;
+  state.isoformTrackNear = null; state.isoformTrackReach = null;
   if (!state.focus || !state.view) {
     const phaseStart = performance.now(); drawOverview(); overviewMs = performance.now() - phaseStart; ctx.fillStyle = "#7f8c94"; ctx.font = "10px system-ui"; ctx.textAlign = "left";
     ctx.fillText("T2T-CHM13v2 reference catalog · Y sequence from HG002 · not a diploid cell karyotype", 16, height - 14);
@@ -3667,22 +3823,8 @@ function showGeneContext(gene) {
     exonModel?.introns.get(`${detail[1]}:${detail[2]}`) : null);
   const subfeature = (detail?.[0] === "c" && detail[8] ? ` · phase ${detail[8]}` : detail?.combinedExonId ? ` · combined exon ${detail.combinedExonId}` : detail?.[0] === "e" && detail[8] ? ` · transcript exon ${transcriptExonLabel(exonModel, detail[4], detail)}` : "") + (shared ? ` · shared feature ${shared.id} · ${shared.transcripts.size} transcript${shared.transcripts.size === 1 ? "" : "s"}` : "");
   const accession = state.manifest?.chromosomes?.find(item => item.name === gene[0])?.refseq, efetch = detail && accession ? `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=${encodeURIComponent(accession)}&seq_start=${detail[1] + 1}&seq_stop=${detail[2]}&strand=${gene[3] === "-" ? 2 : 1}&rettype=fasta&retmode=text` : "";
-  const knownProteins = proteinSequenceCatalog.get(`${gene[0]}:${gene[5]}`);
-  const proteinCount = new Set(knownProteins?.values() || []).size;
-  const expansionKey = `${gene[0]}:${gene[5]}`, individualShown = state.expandedTranscriptAccessions.get(expansionKey) === "all";
+  const expansionKey = `${gene[0]}:${gene[5]}`, individualShown = isoformsShown(gene);
   geneDrawerHeading.innerHTML = `<strong>${gene[4]}</strong><span>chr${gene[0]}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()} · ${geneBiotypeLabel(gene)} · ${gene[3]} strand</span>`;
-  const catalog = transcriptCatalogFor(gene);
-  const transcriptTotal = catalog?.transcripts.length ?? transcripts.length;
-  const codingTotal = catalog ? catalog.transcripts.filter(tx => tx.cds > 0).length :
-    new Set((features || []).filter(feature => feature[0] === "c" && feature[3] === gene[5]).map(feature => feature[4])).size;
-  const complete = Boolean(features && catalog && transcripts.length === transcriptTotal &&
-    geneAnnotationTilesReady(state.data.chromosomes.find(chr => chr.name === gene[0]), gene));
-  const overview = `<div data-gene-summary>Loading NCBI Gene summary…</div>
-    <span>${geneBiotypeLabel(gene)} · chr${gene[0]}:${(gene[1] + 1).toLocaleString()}–${gene[2].toLocaleString()} · ${gene[3]} strand · ${(gene[2]-gene[1]).toLocaleString()} bp</span>
-    <span class="tx-title">${transcriptTotal} annotated transcripts · ${codingTotal} coding · ${transcriptTotal - codingTotal} noncoding</span>
-    <span class="tx-title" data-protein-count>${proteinCount} distinct protein sequences loaded${(knownProteins?.size || 0) === codingTotal && complete ? "" : " · partial"}</span>
-    <small>${state.manifest?.annotation || "NCBI RefSeq"} · transcript catalog ${complete ? "complete" : catalog ? "partial" : "not verified"}</small>
-    <div class="set-actions" data-gene-links><small>Resolving human database identifiers…</small></div><div data-overview-protein></div>`;
   const swatch = (kind, label) => `<span><i class="${kind}" style="background:${transcriptColors[kind]}"></i>${label}</span>`;
   const isoformMarkup = features ? `<div class="isoform-toolbar"><button class="tool" data-toggle-isoforms>${individualShown ? "Hide isoforms on map" : "Show all isoforms on map"}</button>
     <div class="matrix-key">${swatch("coding", "CDS")}${swatch("utr5", "5′ UTR")}${swatch("utr3", "3′ UTR")}${swatch("noncoding", "Noncoding")}<span><i class="skipped"></i>Skipped</span><span><i class="retained"></i>Retained intron</span></div></div>
@@ -3690,7 +3832,7 @@ function showGeneContext(gene) {
   const proteinSelection = state.sequenceSelection?.kind === "protein" ? state.sequenceSelection : null;
   const sequenceMarkup = state.sequenceSelection?.kind === "sequence-set" ? "<span>See the sequence selection panel for strand- and transcript-specific actions.</span>" : proteinSelection ? proteinSelection.geneId === gene[5] ? proteinSelectionMarkup(proteinSelection) :
     "<span>No sequence interval selected for this gene.</span>" : state.sequenceSelection ? `<span class="tx-title">${detail ? `${featureName} · ${detail[5] || detail[6] || detail[4]} · transcript ${detail[4]}${subfeature}` : state.sequenceSelection.kind === "gene-span" ? "Complete genomic gene interval" : "Selected genomic interval"}</span><span> T2T-CHM13v2.0 · chr${gene[0]}:${(state.sequenceSelection.start + 1).toLocaleString()}–${state.sequenceSelection.end.toLocaleString()} · ${(state.sequenceSelection.end - state.sequenceSelection.start).toLocaleString()} bases</span><div class="set-actions"><button class="tool" data-copy-selection>Copy genomic DNA</button><button class="tool" data-copy-selection-reverse>Copy reverse complement</button><button class="tool" data-copy-selection-coords>Copy coordinates</button>${efetch ? `<a class="tool" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}</div>${detail ? `<span data-feature-gc class="tx-title">GC: calculating · ${detail[7] || gene[3]} strand</span>${junction ? `${spliceJunctionDetail(junction, detail[4])}<button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>` : ""}${detail[0] === "e" ? '<button class="tool" data-gc-junction style="margin-top:6px">Exon–intron GC</button><div data-gc-profile></div>' : ""}<div class="set-actions"><button class="tool" data-copy-feature>Copy feature sequence</button><button class="tool" data-copy-feature-reverse>Copy feature reverse complement</button></div>` : ""}` : "<span>No sequence interval selected.</span>";
-  geneDrawerContent.innerHTML = `<section class="drawer-pane" data-gene-pane="overview">${overview}</section><section class="drawer-pane" data-gene-pane="isoforms" hidden>${isoformMarkup}</section><section class="drawer-pane" data-gene-pane="protein" hidden><div data-protein-detail></div></section><section class="drawer-pane" data-gene-pane="expression" hidden><div data-expression-detail></div></section><section class="drawer-pane" data-gene-pane="regulation" hidden><p>Regulatory annotations appear here when a compatible experimental dataset is enabled.</p></section><section class="drawer-pane" data-gene-pane="sequence" hidden>${sequenceMarkup}
+  geneDrawerContent.innerHTML = `<section class="drawer-pane" data-gene-pane="overview"></section><section class="drawer-pane" data-gene-pane="isoforms" hidden>${isoformMarkup}</section><section class="drawer-pane" data-gene-pane="protein" hidden><div data-protein-detail></div></section><section class="drawer-pane" data-gene-pane="expression" hidden><div data-expression-detail></div></section><section class="drawer-pane" data-gene-pane="regulation" hidden><p>Regulatory annotations appear here when a compatible experimental dataset is enabled.</p></section><section class="drawer-pane" data-gene-pane="sequence" hidden>${sequenceMarkup}
     <div class="set-actions">${state.sequenceSelection?.kind === "gene-span" && state.sequenceSelection.geneId === gene[5] ? "" : '<button class="tool" data-copy-gene-dna>Copy genomic DNA</button>'}<button class="tool" data-export-gene-dna>Export genomic FASTA</button></div><div id="tx-detail"></div></section>`;
   setDrawerTab(state.drawerTab);
   const scroll = geneDrawerEl.querySelector(".gene-drawer-scroll");
@@ -3725,7 +3867,7 @@ function showGeneContext(gene) {
       else {
         state.expandedTranscriptAccessions.set(expansionKey, "all"); setDrawerMaximized(false);
         // Many rows need the height more than the drawer does. Hiding them gives it back.
-        const lent = drawerHeightForIsoforms(listedTranscripts(transcripts).length);
+        const lent = drawerHeightForIsoforms(shownIsoformRows(gene).length);
         if (lent < state.drawerHeight) { state.isoformDrawerHeight = state.drawerHeight; applyDrawerHeight(lent); }
       }
       showGeneContext(gene); draw();
@@ -3808,37 +3950,16 @@ function drawerRequest(key, loader) {
   }
   return drawerRemoteCache.get(key);
 }
-async function drawerJson(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { Accept: "application/json" } });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
-async function loadGeneOverview(gene) {
-  const target = geneDrawerContent.querySelector("[data-gene-summary]");
-  if (!target || target.dataset.requested) return;
-  target.dataset.requested = "true";
-  try {
-    const record = await drawerRequest(`ncbi:${gene[4]}`, async () => {
-      const term = `${gene[4]}[Gene Name] AND Homo sapiens[Organism]`;
-      const search = await drawerJson(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=gene&term=${encodeURIComponent(term)}&retmode=json&retmax=10`);
-      const ids = search.esearchresult?.idlist || [];
-      if (!ids.length) throw new Error("No NCBI Gene record found");
-      const summary = await drawerJson(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=gene&id=${ids.join(",")}&retmode=json`);
-      const matches = ids.map(id => summary.result?.[id]).filter(item =>
-        item?.name?.toUpperCase() === gene[4].toUpperCase() && item?.organism?.taxid === 9606);
-      if (matches.length !== 1) throw new Error("No unique human gene identity found");
-      return matches[0];
-    });
-    if (!target.isConnected || state.drawerGene?.[5] !== gene[5]) return;
-    target.replaceChildren();
-    const name = document.createElement("strong"); name.textContent = record.description || gene[4]; target.append(name);
-    const summary = document.createElement("p");
-    const description = record.summary || "NCBI Gene has no summary for this record.";
-    summary.textContent = description.length > 460 ? description.slice(0, 460).replace(/\s+\S*$/, "") + "…" : description;
-    target.append(summary);
-    const source = document.createElement("small"); source.textContent = "Source: NCBI Gene"; target.append(source);
-  } catch {
-    if (target.isConnected) target.textContent = "NCBI Gene description unavailable.";
+// NCBI allows three requests a second and answers a burst with an error, so a refused request waits and tries again.
+async function drawerJson(url, retries = 2) {
+  for (let attempt = 0; ; attempt++) {
+    let response, failure;
+    try { response = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { Accept: "application/json" } }); }
+    catch (error) { failure = error; }
+    if (response?.ok) return response.json();
+    const worthRetrying = failure ? failure.name !== "TimeoutError" : response.status === 429 || response.status >= 500;
+    if (!worthRetrying || attempt >= retries) throw failure || new Error(`HTTP ${response.status}`);
+    await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt + Math.random() * 200));
   }
 }
 async function humanUniprotRecords(gene) {
@@ -3849,34 +3970,166 @@ async function humanUniprotRecords(gene) {
       (record.genes || []).some(item => item.geneName?.value?.toUpperCase() === gene[4].toUpperCase()));
   });
 }
-async function loadGeneCrossReferences(gene) {
-  const target = geneDrawerContent.querySelector("[data-gene-links]"), diagram = geneDrawerContent.querySelector("[data-overview-protein]");
-  if (!target || target.dataset.requested) return;
-  target.dataset.requested = "true";
-  try {
-    const result = await drawerRequest(`hgnc:${gene[4]}`, () => drawerJson(`https://rest.genenames.org/fetch/symbol/${encodeURIComponent(gene[4])}`));
-    if (!target.isConnected || state.drawerGene?.[5] !== gene[5]) return;
-    const rows = (result.response?.docs || []).filter(row => row.status === "Approved" && row.symbol?.toUpperCase() === gene[4].toUpperCase());
-    if (rows.length !== 1) { target.textContent = "Human database identifiers unavailable."; return; }
-    const row = rows[0], links = [];
-    if (row.hgnc_id) links.push(["HGNC", `https://www.genenames.org/data/gene-symbol-report/#!/hgnc_id/${encodeURIComponent(row.hgnc_id)}`]);
-    if (row.entrez_id) links.push(["NCBI Gene", `https://www.ncbi.nlm.nih.gov/gene/${encodeURIComponent(row.entrez_id)}`]);
-    if (row.ensembl_gene_id) links.push(["Ensembl", `https://www.ensembl.org/Homo_sapiens/Gene/Summary?g=${encodeURIComponent(row.ensembl_gene_id)}`]);
-    links.push(["GeneCards", `https://www.genecards.org/cgi-bin/carddisp.pl?gene=${encodeURIComponent(row.symbol)}`]);
-    for (const accession of row.uniprot_ids || []) links.push(["UniProt", `https://www.uniprot.org/uniprotkb/${encodeURIComponent(accession)}/entry`]);
-    target.replaceChildren(...links.map(([label, href]) => { const a = document.createElement("a"); a.className = "tool"; a.href = href; a.target = "_blank"; a.rel = "noreferrer"; a.textContent = label; return a; }));
-  } catch { if (target.isConnected) target.textContent = "Human database identifiers unavailable."; }
-  try {
-    const records = await humanUniprotRecords(gene);
-    if (!diagram?.isConnected || state.drawerGene?.[5] !== gene[5]) return;
-    const record = records[0], length = record?.sequence?.value?.length;
-    const domains = (record?.features || []).filter(f => f.type === "Domain" && Number.isFinite(Number(f.location?.start?.value)) && Number.isFinite(Number(f.location?.end?.value)));
-    if (!length || !domains.length) return;
-    const title = document.createElement("small"); title.textContent = `Reference protein domains · UniProt ${record.primaryAccession} · ${length} aa`;
-    const plot = referenceProteinDiagram(record, length);
-    const link = document.createElement("a"); link.href = `https://www.uniprot.org/uniprotkb/${encodeURIComponent(record.primaryAccession)}/entry`; link.target = "_blank"; link.rel = "noreferrer"; link.textContent = "UniProt source";
-    diagram.replaceChildren(title, plot, link);
-  } catch { /* Protein architecture is optional when UniProt is unavailable. */ }
+const hgncRecord = gene => drawerRequest(`hgnc:${gene[4]}`, async () => hgncFacts(await drawerJson(`https://rest.genenames.org/fetch/symbol/${encodeURIComponent(gene[4])}`), gene[4]));
+// HGNC, or the LOC name itself, gives the NCBI number, so the description needs one request instead of a search first.
+function ncbiGeneRecord(gene, hgnc) {
+  return drawerRequest(`ncbi:${gene[4]}`, async () => {
+    const human = item => item?.organism?.taxid === 9606, symbol = gene[4].toUpperCase();
+    let ids = [hgnc?.entrez || /^LOC(\d+)$/.exec(gene[4])?.[1]].filter(Boolean);
+    const known = ids.length > 0;
+    if (!known) {
+      const term = `${gene[4]}[Gene Name] AND Homo sapiens[Organism]`;
+      ids = (await drawerJson(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=gene&term=${encodeURIComponent(term)}&retmode=json&retmax=10`)).esearchresult?.idlist || [];
+    }
+    if (!ids.length) return null;
+    const { result } = await drawerJson(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=gene&id=${ids.join(",")}&retmode=json`);
+    const matches = ids.map(id => result?.[id]).filter(item => human(item) && (known || item.name?.toUpperCase() === symbol));
+    return matches.length === 1 ? matches[0] : null;
+  });
+}
+function gtexExpression(gene) {
+  return drawerRequest(`gtex-v8:${gene[4]}`, async () => {
+    const query = encodeURIComponent(gene[4]);
+    const lookup = await drawerJson(`https://gtexportal.org/api/v2/reference/gene?geneId=${query}&gencodeVersion=v26&genomeBuild=GRCh38%2Fhg38&itemsPerPage=100`);
+    const rows = lookup.data || lookup.gene || [];
+    const exact = rows.filter(row => String(row.geneSymbol || row.geneSymbolUpper || "").toUpperCase() === gene[4].toUpperCase());
+    if (exact.length !== 1 || !exact[0].gencodeId) throw new Error("No unique GTEx gene identifier");
+    const expression = await drawerJson(`https://gtexportal.org/api/v2/expression/medianGeneExpression?gencodeId=${encodeURIComponent(exact[0].gencodeId)}&datasetId=gtex_v8&itemsPerPage=250`);
+    const tissue = await drawerRequest("gtex-v8-tissues", () =>
+      drawerJson("https://gtexportal.org/api/v2/dataset/tissueSiteDetail?datasetId=gtex_v8&itemsPerPage=250")).catch(() => ({}));
+    return { id: exact[0].gencodeId, rows: expression.data || expression.medianGeneExpression || [],
+      tissues: tissue.data || tissue.tissueSiteDetail || [] };
+  });
+}
+// One built overview is kept, so selecting an exon or isoform does not reload or move it.
+let overviewView = null;
+function renderGeneOverview(gene, features, transcripts) {
+  const target = geneDrawerContent.querySelector('[data-gene-pane="overview"]');
+  if (!target) return;
+  if (overviewView?.gene !== gene) overviewView = buildGeneOverview(gene);
+  overviewView.count(features, transcripts);
+  if (overviewView.element.parentNode !== target) target.replaceChildren(overviewView.element);
+  for (const diagram of overviewView.element.querySelectorAll(".protein-diagram")) proteinResize.observe(diagram);
+}
+function buildGeneOverview(gene) {
+  const make = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
+  const button = (text, action, title) => { const node = make("button", "overview-link", text); node.type = "button"; node.onclick = action; if (title) node.title = title; return node; };
+  const external = (text, href, title) => { const node = make("a", "overview-link", text); node.href = href; node.target = "_blank"; node.rel = "noreferrer"; if (title) node.title = title; return node; };
+  const element = make("div", "overview"), head = make("div", "overview-head"), name = make("h2", "", gene[4]), aliases = make("p", "overview-aliases");
+  head.append(name, aliases);
+  const stats = make("div", "overview-stats"), stat = (label, tab, title) => {
+    const node = make(tab ? "button" : "div", "overview-stat"), value = make("strong", "", "–"), caption = make("span", "", label), note = make("small");
+    if (tab) { node.type = "button"; node.title = title; node.onclick = () => setDrawerTab(tab); }
+    node.append(value, caption, note); stats.append(node);
+    return (text, detail = "") => { caption.textContent = text === 1 ? label.replace(/s$/, "") : label; value.textContent = text; note.textContent = detail; node.hidden = text == null; };
+  };
+  const setTranscripts = stat("Transcripts", "isoforms", "Compare the isoforms"), setExons = stat("Exons", "isoforms", "See which isoform uses which exon"), setLength = stat("Gene length"), setProtein = stat("Reference protein", "protein", "See domains and protein isoforms");
+  const bases = gene[2] - gene[1];
+  setLength(bases >= 1e6 ? `${(bases / 1e6).toFixed(2)} Mb` : bases >= 1000 ? `${(bases / 1000).toFixed(1)} kb` : `${bases} bp`, `${bases.toLocaleString()} bp`);
+  const coding = classifyGeneBiotype(gene[6]) === "protein-coding";
+  setProtein(coding ? "–" : null);
+  const body = make("div", "overview-body"), about = make("section", "overview-about"), text = make("div", "overview-text loading", "Loading description…"), more = button("Show more", () => {
+    const open = text.classList.toggle("open"); more.textContent = open ? "Show less" : "Show more";
+  }), credit = make("small", "overview-credit");
+  more.hidden = true; about.append(text, more, credit);
+  const facts = make("dl", "overview-facts"), order = ["mane", "expressed", "found", "disease", "partners", "family"], shown = new Map();
+  function fact(key, label, nodes) {
+    if (!nodes.length) return;
+    const row = make("div"), value = make("dd"); row.append(make("dt", "", label), value); value.append(...nodes); shown.set(key, row);
+    facts.replaceChildren(...order.filter(item => shown.has(item)).map(item => shown.get(item)));
+  }
+  // Long lists stay short until asked for.
+  function list(items, limit) {
+    const nodes = items.map(item => { const node = make("span", "overview-item"); node.append(item); return node; });
+    if (items.length <= limit + 1) return nodes;
+    nodes.slice(limit).forEach(node => { node.hidden = true; });
+    const rest = button(`${items.length - limit} more`, () => { nodes.forEach(node => { node.hidden = false; }); rest.remove(); });
+    return [...nodes, rest];
+  }
+  const proteins = make("section", "overview-proteins"), links = make("nav", "overview-links"); links.setAttribute("aria-label", "Gene databases");
+  body.append(about, facts); element.append(head, stats, body, proteins, links);
+  function describe(paragraphs, credits) {
+    text.classList.remove("loading"); text.replaceChildren(...paragraphs.map(paragraph => make("p", "", paragraph))); credit.replaceChildren(...credits);
+    // Measured once it has a width; a hidden pane has none.
+    const watch = new ResizeObserver(() => { if (text.clientWidth && !text.classList.contains("open")) more.hidden = text.scrollHeight <= text.clientHeight + 2; }); watch.observe(text);
+  }
+  let mane = "", annotated = [];
+  // Needs both HGNC and the loaded annotation, which arrive in either order.
+  function showStandard() {
+    if (!mane || !annotated.length) return;
+    const here = annotated.find(transcript => transcript[4].split(".")[0] === mane.split(".")[0]);
+    fact("mane", "MANE Select", [here ? button(here[4], () => { selectGeneTranscript(gene, here[4]); setDrawerTab("isoforms"); showGeneContext(gene); draw(); },
+      "The transcript that RefSeq and Ensembl agree on for reporting variants. Show it in the Isoforms tab.") : make("span", "", `${mane} (not in this annotation)`)]);
+  }
+  const quiet = promise => promise.catch(() => undefined);
+  const hgnc = quiet(hgncRecord(gene)), uniprot = coding ? quiet(humanUniprotRecords(gene)) : Promise.resolve([]);
+  void hgnc.then(row => {
+    const entrez = row?.entrez || /^LOC(\d+)$/.exec(gene[4])?.[1];
+    if (row) {
+      name.textContent = row.name ? row.name[0].toUpperCase() + row.name.slice(1) : gene[4];
+      aliases.textContent = [row.location, row.aliases.length && `Also known as ${row.aliases.join(", ")}`].filter(Boolean).join(" · ");
+      mane = row.mane; showStandard();
+      fact("family", "Gene group", [make("span", "", row.groups.join(", "))].filter(node => node.textContent));
+    }
+    const symbol = encodeURIComponent(gene[4]);
+    links.replaceChildren(...[entrez && ["NCBI Gene", `https://www.ncbi.nlm.nih.gov/gene/${entrez}`], row?.ensembl && ["Ensembl", `https://www.ensembl.org/Homo_sapiens/Gene/Summary?g=${encodeURIComponent(row.ensembl)}`],
+      ...(row?.uniprot || []).map(id => [row.uniprot.length > 1 ? `UniProt ${id}` : "UniProt", `https://www.uniprot.org/uniprotkb/${encodeURIComponent(id)}/entry`]), row?.omim && ["OMIM", `https://omim.org/entry/${encodeURIComponent(row.omim)}`],
+      row && ["GeneCards", `https://www.genecards.org/cgi-bin/carddisp.pl?gene=${symbol}`], row?.hgnc && ["HGNC", `https://www.genenames.org/data/gene-symbol-report/#!/hgnc_id/${encodeURIComponent(row.hgnc)}`]]
+      .filter(Boolean).map(([label, href]) => external(label, href)));
+  });
+  async function loadDescription() {
+    text.className = "overview-text loading"; text.textContent = "Loading description…"; credit.replaceChildren();
+    const row = await hgnc;
+    let record, failed = false;
+    try { record = await ncbiGeneRecord(gene, row); } catch { failed = true; }
+    if (!row && record?.description) name.textContent = record.description[0].toUpperCase() + record.description.slice(1);
+    const records = await uniprot, parts = composeDescription(record?.summary, uniprotFacts(records || [], gene[4]).functions.map(item => records.length > 1 ? `${reviewedProteinLabel(item.record)}: ${item.text}` : item.text));
+    if (parts.length) {
+      const pages = { "NCBI Gene": () => `https://www.ncbi.nlm.nih.gov/gene/${record.uid}`, UniProt: () => `https://www.uniprot.org/uniprotkb/${encodeURIComponent(records[0].primaryAccession)}/entry` };
+      describe(parts.map(part => part.text), ["From ", ...parts.filter((part, i) => parts.findIndex(other => other.source === part.source) === i).flatMap((part, i) => [i ? " and " : "", external(part.source, pages[part.source]()), part.note ? ` (${part.note}${part.automated ? ", written automatically" : ""})` : ""])]);
+      return;
+    }
+    const label = { "protein-coding": "protein-coding gene", pseudogene: "pseudogene", unclassified: `${gene[6].replaceAll("_", " ")} gene` }[classifyGeneBiotype(gene[6])] || `${classifyGeneBiotype(gene[6])} gene`;
+    const middle = (gene[1] + gene[2]) / 2, band = (state.bandByChr.get(gene[0]) || []).find(item => middle >= item[1] && middle < item[2])?.[3];
+    describe([describeFromAnnotation(gene, label, band, state.genesByChr.get(gene[0]) || [])],
+      failed ? ["The written description could not be loaded. ", button("Try again", loadDescription)] : ["No one has written a description of this gene yet, so this comes from its position in the genome."]);
+  }
+  void loadDescription();
+  void uniprot.then(records => {
+    if (!records?.length) { if (coding) setProtein(null); return; }
+    const info = uniprotFacts(records, gene[4]), lengths = records.map(record => record.sequence?.value?.length).filter(Boolean);
+    setProtein(lengths.map(length => length.toLocaleString()).join(" / ") + " aa", lengths.length > 1 ? `${lengths.length} different proteins` : records[0].proteinDescription?.recommendedName?.fullName?.value === name.textContent ? "" : records[0].primaryAccession);
+    fact("found", "Found in", list(info.locations.map(place => make("span", "", place)), 4));
+    fact("disease", "Linked to", list(info.diseases.map(item => item.omim ? external(item.name, `https://omim.org/entry/${encodeURIComponent(item.omim)}`, `${item.short ? `${item.short} · ` : ""}Open in OMIM`) : make("span", "", item.name)), 3));
+    fact("partners", "Interacts with", list(info.partners.map(({ name: partner, experiments }) => {
+      const other = state.genesById.get(partner.toLowerCase()), title = `${experiments} experiment${experiments === 1 ? "" : "s"} in IntAct`;
+      if (!other) { const node = make("span", "", partner); node.title = title; return node; }
+      return button(partner, () => { searchEl.value = other[4]; animateSearch(other); }, `${title}. Go to ${partner}`);
+    }), 8));
+    for (const record of records.slice(0, 3)) {
+      const length = record.sequence?.value?.length;
+      if (!length || !proteinFeatureBlocks(record).length) continue;
+      const title = button(`${records.length > 1 ? reviewedProteinLabel(record) : "Protein domains"} · ${length.toLocaleString()} aa`, () => setDrawerTab("protein"), "See every isoform in the Protein tab");
+      proteins.append(title, referenceProteinDiagram(record, length));
+    }
+  });
+  // GTEx takes three requests and matters least, so it goes last.
+  // Its method does not capture small RNAs, so a low value there would mean nothing.
+  const measurable = ["protein-coding", "long noncoding RNA", "pseudogene"].includes(classifyGeneBiotype(gene[6]));
+  if (measurable) void Promise.allSettled([hgnc, uniprot]).then(() => gtexExpression(gene)).then(result => {
+    const { measured, top } = topTissues(result);
+    if (!measured) return;
+    const show = tissue => button(`${tissue.name} (${tissue.tpm >= 10 ? Math.round(tissue.tpm).toLocaleString() : tissue.tpm.toFixed(1)} TPM)`, () => setDrawerTab("expression"), "GTEx median. See all tissues in the Expression tab.");
+    fact("expressed", "Most active in", top.length ? list(top.map(show), 3) : [button("Barely detected in any GTEx tissue", () => setDrawerTab("expression"))]);
+  }).catch(() => { /* Expression has its own tab and message. */ });
+  return { gene, element, count(features, transcripts) {
+    const records = transcriptCatalogFor(gene)?.transcripts, total = records?.length ?? transcripts.length;
+    const codingCount = records ? records.filter(tx => tx.cds > 0).length : new Set(features.filter(feature => feature[0] === "c" && feature[3] === gene[5]).map(feature => feature[4])).size;
+    setTranscripts(total || "–", !total ? "" : codingCount === total ? "all coding" : codingCount ? `${codingCount} coding, ${total - codingCount} noncoding` : "noncoding");
+    const ready = transcripts.length > 0 && transcripts.length === total && geneExonModel(gene[0], gene[5], features);
+    if (ready) { annotated = transcripts; showStandard(); }
+    setExons(ready ? displayedGeneIntervals(ready).blocks.length : "–", ready && total > 1 ? "across all isoforms" : "");
+  } };
 }
 function expressionTissueSystem(id) {
   const name = String(id).toLowerCase();
@@ -3894,18 +4147,7 @@ async function loadGeneExpression(gene) {
   if (!target || target.dataset.requested) return;
   target.dataset.requested = "true"; target.textContent = "Loading GTEx v8 tissue medians…";
   try {
-    const result = await drawerRequest(`gtex-v8:${gene[4]}`, async () => {
-      const query = encodeURIComponent(gene[4]);
-      const lookup = await drawerJson(`https://gtexportal.org/api/v2/reference/gene?geneId=${query}&gencodeVersion=v26&genomeBuild=GRCh38%2Fhg38&itemsPerPage=100`);
-      const rows = lookup.data || lookup.gene || [];
-      const exact = rows.filter(row => String(row.geneSymbol || row.geneSymbolUpper || "").toUpperCase() === gene[4].toUpperCase());
-      if (exact.length !== 1 || !exact[0].gencodeId) throw new Error("No unique GTEx gene identifier");
-      const expression = await drawerJson(`https://gtexportal.org/api/v2/expression/medianGeneExpression?gencodeId=${encodeURIComponent(exact[0].gencodeId)}&datasetId=gtex_v8&itemsPerPage=250`);
-      const tissue = await drawerRequest("gtex-v8-tissues", () =>
-        drawerJson("https://gtexportal.org/api/v2/dataset/tissueSiteDetail?datasetId=gtex_v8&itemsPerPage=250")).catch(() => ({}));
-      return { id: exact[0].gencodeId, rows: expression.data || expression.medianGeneExpression || [],
-        tissues: tissue.data || tissue.tissueSiteDetail || [] };
-    });
+    const result = await gtexExpression(gene);
     if (!target.isConnected || state.drawerGene?.[5] !== gene[5]) return;
     target.replaceChildren();
     const source = document.createElement("small");
@@ -4088,7 +4330,7 @@ async function loadProteinAnnotations(gene, pane) {
   const { session, source } = pane;
   try {
     const records = await humanUniprotRecords(gene);
-    if (!source.isConnected || state.drawerGene?.[5] !== gene[5]) return;
+    if (!source.isConnected || !pane.headless && state.drawerGene?.[5] !== gene[5]) return;
     if (!records.length) { source.textContent = "No reviewed UniProt record found for this gene."; session.annotated = true; pane.arrange(); return; }
     const curated = new Map();
     for (const record of records) for (const comment of record.comments || []) {
@@ -4140,7 +4382,7 @@ async function loadProteinAnnotations(gene, pane) {
     if (!source.isConnected) return;
     session.annotated = true;
     pane.arrange();
-    projectProteinArchitecture(gene, records, pane);
+    if (!pane.headless) projectProteinArchitecture(gene, records, pane);
   } catch {
     if (source.isConnected) source.textContent = "UniProt domains and isoform names unavailable.";
     session.annotated = true;
@@ -4196,7 +4438,7 @@ function proteinDiagramSession(gene) {
   const key = `${gene[0]}:${gene[5]}`;
   if (!proteinDiagramSessions.has(key)) {
     proteinDiagramSessions.set(key, { scale: 1, official: new Map(), officialCount: 0, annotated: false, checked: new Set(), expanded: new Set() });
-    if (proteinDiagramSessions.size > 8) proteinDiagramSessions.delete(proteinDiagramSessions.keys().next().value);
+    if (proteinDiagramSessions.size > 96) proteinDiagramSessions.delete(proteinDiagramSessions.keys().next().value);
   }
   return proteinDiagramSessions.get(key);
 }
@@ -4680,7 +4922,7 @@ const transcriptIsoformTitle = (session, id) => { const name = session.names?.ge
 function refreshIsoformNames() {
   geneDrawerContent.querySelector("[data-inclusion-matrix]")?.refreshNames?.();
   geneDrawerContent.querySelector("[data-splice-graph]")?.refresh?.();
-  if (!isoformTrack.element.hidden) scheduleDraw();
+  if (isoformTrack.shown) scheduleDraw();
 }
 // Noncoding transcripts have no protein to share, so each has its own number: default first, then curated, then predicted.
 function nameNoncodingIsoforms(gene, transcripts, names) {
@@ -4690,8 +4932,9 @@ function nameNoncodingIsoforms(gene, transcripts, names) {
   return names;
 }
 const isPredicted = transcript => /^XM_/.test(transcript[4]);
-function renderProteinPane(gene, transcripts) {
-  const target = geneDrawerContent.querySelector("[data-protein-detail]");
+// With `host`, only the names are worked out, for a gene whose drawer is not open.
+function renderProteinPane(gene, transcripts, host = null) {
+  const target = host || geneDrawerContent.querySelector("[data-protein-detail]");
   if (!target) return;
   const coding = transcripts.filter(tx => (transcriptFeatures(gene[0], tx[4]) || []).some(feature => feature[0] === "c"));
   const known = proteinSequenceCatalog.get(`${gene[0]}:${gene[5]}`) || new Map();
@@ -4703,8 +4946,6 @@ function renderProteinPane(gene, transcripts) {
     if (!groups.has(sequence)) groups.set(sequence, []);
     groups.get(sequence).push(tx);
   }
-  const countLabel = geneDrawerContent.querySelector("[data-protein-count]");
-  if (countLabel) countLabel.textContent = `${groups.size} distinct protein sequences loaded${pending.length ? " · partial" : ""}`;
   if (!coding.length) {
     target.textContent = "No annotated coding transcripts.";
     proteinDiagramSession(gene).names = nameNoncodingIsoforms(gene, transcripts, new Map());
@@ -4723,7 +4964,7 @@ function renderProteinPane(gene, transcripts) {
   const add = document.createElement("button"); add.type = "button"; add.className = "tool protein-add";
   const list = document.createElement("div"); list.className = "protein-list";
   const source = document.createElement("small"); source.className = "protein-source"; source.textContent = "Loading UniProt domains…";
-  const pane = { session, rows, source, arrange };
+  const pane = { session, rows, source, arrange, headless: Boolean(host) };
   // The maximized drawer covers the main toolbar, so the basket also opens from here.
   const open = document.createElement("button"); open.type = "button"; open.className = "protein-icon"; open.dataset.basketOpen = "";
   open.title = "Open sequence basket"; open.onclick = () => toggleBasket(basketPanel.hidden);
@@ -4887,6 +5128,7 @@ function renderProteinPane(gene, transcripts) {
   for (const [sequence, members] of groups) addRow(sequence, members);
   arrange();
   target.replaceChildren(toolbar, list, source);
+  if (host) return loadProteinAnnotations(gene, pane);
   hideProteinTip(); session.showPicked(); renderBasket();
   if (scroller) scroller.scrollTop = scrollTop;
   void loadProteinAnnotations(gene, pane);
@@ -4903,7 +5145,7 @@ function setDrawerTab(tab) {
     const transcripts = features.filter(feature => feature[0] === "t" && feature[3] === gene[5]);
     const listed = listedTranscripts(transcripts);
     if (valid === "isoforms") { renderInclusionMatrix(gene, features, listed); renderProteinPane(gene, listed); }
-    if (valid === "overview") { void loadGeneOverview(gene); void loadGeneCrossReferences(gene); }
+    if (valid === "overview") renderGeneOverview(gene, features, transcripts);
     if (valid === "expression") void loadGeneExpression(gene);
     if (valid === "protein") renderProteinPane(gene, listed);
     if (valid === "sequence" || valid === "protein") {
@@ -4915,7 +5157,7 @@ function setDrawerTab(tab) {
 function openGeneDrawer(gene) {
   if (!gene) return;
   // Another gene starts with its isoforms closed and the drawer at the reader's own height.
-  if (state.drawerGene && state.drawerGene[5] !== gene[5]) closeIsoformTrack(state.drawerGene);
+  if (state.drawerGene && state.drawerGene[5] !== gene[5]) closeIsoformTrack(state.drawerGene, true);
   if (atlasSetting("open-tab") !== "last" && (!state.drawerOpen || state.drawerGene?.[5] !== gene[5])) state.drawerTab = atlasSetting("open-tab");
   saveAtlasSetting("last-gene", gene[5]);
   state.drawerGene = gene; state.drawerOpen = true;
@@ -5226,7 +5468,7 @@ async function loadTranscriptData(gene, transcript) {
       const geneKey = `${gene[0]}:${gene[5]}`;
       if (!proteinSequenceCatalog.has(geneKey)) proteinSequenceCatalog.set(geneKey, new Map());
       proteinSequenceCatalog.get(geneKey).set(id, result.protein.replace(/\*$/, ""));
-      if (proteinSequenceCatalog.size > 8) proteinSequenceCatalog.delete(proteinSequenceCatalog.keys().next().value);
+      if (proteinSequenceCatalog.size > 96) proteinSequenceCatalog.delete(proteinSequenceCatalog.keys().next().value);
     }
     if (state.transcriptCache.size > 128) state.transcriptCache.delete(state.transcriptCache.keys().next().value);
     if (state.selectedTranscript === id && state.selected?.[5] === gene[5]) showGeneContext(gene);
@@ -7404,11 +7646,15 @@ renderShortcuts(document.querySelector("#settings-shortcuts"), /Mac|iPhone|iPad/
 for (const [key, fallback] of Object.entries(settingDefaults)) {
   const control = settingControl(key), value = loadAtlasSetting(key, fallback);
   if (control.type === "checkbox") control.checked = value === "true"; else { control.value = value; if (!control.value) control.value = fallback; }
-  control.addEventListener("change", () => { saveAtlasSetting(key, control.type === "checkbox" ? control.checked : control.value); applyGeneralSettings(); });
+  control.addEventListener("change", () => {
+    saveAtlasSetting(key, control.type === "checkbox" ? control.checked : control.value);
+    if (key === "all-isoforms") state.expandedTranscriptAccessions.clear();
+    applyGeneralSettings();
+  });
 }
 function applyGeneralSettings() {
   document.documentElement.dataset.motion = atlasSetting("animations") === "false" ? "off" : "on";
-  isoformTrackRows = null; drawerRenderSnapshot = null;
+  isoformTrackRows.clear(); drawerRenderSnapshot = null;
   if (state.drawerOpen && state.drawerGene) showGeneContext(state.drawerGene);
   scheduleDraw();
 }
@@ -7552,6 +7798,12 @@ document.addEventListener("keydown", e => {
   }
   if ((e.key === "+" || e.key === "=") && state.view) { e.preventDefault(); zoomFocusedAt({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, 1.25); syncViewpointFromCamera(); scheduleDraw(); return; }
   if (e.key === "-" && state.view) { e.preventDefault(); zoomFocusedAt(state.view.viewportCenter, .8); syncViewpointFromCamera(); scheduleDraw(); return; }
+  // Up and down do nothing on a horizontal genome, so an open isoform track uses them.
+  if (["ArrowUp", "ArrowDown"].includes(e.key) && isoformTrack.shown && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault(); const next = state.selected && isoformTrack.step(state.selected[5], e.key === "ArrowDown" ? 1 : -1);
+    if (next) { state.selectedFeature = null; selectGeneTranscript(state.selected, next); showGeneContext(state.selected); draw(); }
+    return;
+  }
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) && state.focus && state.view) {
     e.preventDefault(); const bounds = state.view.visibleBounds(), span = Math.max(1, bounds.maxX - bounds.minX), molecular = ["transcripts", "sequence"].includes(state.viewpoint), sequence = state.viewpoint === "sequence" && span <= 2500;
     const step = sequence ? 1 : state.viewpoint === "transcripts" ? Math.max(10, span * .02) : state.viewpoint === "neighborhood" ? Math.max(1000, span * .08) : Math.max(10000, span * .035);

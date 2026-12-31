@@ -513,7 +513,7 @@ palette_state = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getSt
 assert palette_state["dnaPalette"] == "highlighter" and palette_state["aminoPalette"] == "scientific" and palette_state["selectedGene"]["symbol"] == "MBNL1" and palette_state["viewpoint"] == "transcripts" and palette_state["visibleInterval"] == baseline_state["visibleInterval"], f"palette change reset molecular navigation: {palette_state}"
 cdp.evaluate("document.querySelector('#palette').value='electric';document.querySelector('#palette').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#amino-palette').value='electric';document.querySelector('#amino-palette').dispatchEvent(new Event('change',{bubbles:true}))")
 initial_rows = baseline_state["transcriptRows"]
-cdp.evaluate("(()=>{const s=document.querySelector('.isoforms');if(s&&s.options.length>1){s.selectedIndex=s.options.length-1;s.dispatchEvent(new Event('change',{bubbles:true}))}})()")
+cdp.evaluate("(()=>{const rows=document.querySelectorAll('.inclusion-accession');if(rows.length>1)rows[rows.length-1].click()})()")
 time.sleep(.15)
 after_isoform_rows = json.loads(cdp.evaluate("JSON.stringify(window.genomeAtlas.getState().transcriptRows)"))
 assert initial_rows == after_isoform_rows, f"changing transcript moved the persistent transcript rows: {initial_rows} -> {after_isoform_rows}"

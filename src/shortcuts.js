@@ -13,7 +13,7 @@ export const shortcutGroups = [
   ["Copy", [
     ["Copy the selected DNA or protein", "Ctrl + C"], ["Copy the top strand", "Shift + C"], ["Copy the bottom strand, 5′ → 3′", "Ctrl + Shift + C"]]],
   ["Isoforms on the map", [
-    ["Select an isoform or its exon", "Click"], ["Scroll a long list", "Wheel"], ["Zoom the map from a long list", "Ctrl + Wheel"], ["Pan the map", "Drag"]]],
+    ["Open every gene on screen", "Settings, General"], ["Select an isoform or its exon, in any gene", "Click"], ["Step through the isoforms", "↑ / ↓"], ["List the transcripts of a grouped protein", "Click its name"], ["Zoom or pan the genome", "Wheel / Drag"]]],
   ["Search and panels", [
     ["Search for a gene", "/"], ["Open the first result", "Enter"], ["Open this help", "?"], ["Close settings, the drawer or a selection", "Esc"], ["Show drawing performance", "D"]]],
   ["3D nucleus", [
