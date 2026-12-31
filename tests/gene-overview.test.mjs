@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { composeDescription, describeFromAnnotation, hgncFacts, topTissues, uniprotFacts } from "../src/gene-overview.js";
+import { diseaseFacts, targetFacts, composeDescription, describeFromAnnotation, hgncFacts, topTissues, uniprotFacts } from "../src/gene-overview.js";
 
 test("only one approved, exactly matching symbol is accepted", () => {
   const row = { status: "Approved", symbol: "KIF3B", name: "kinesin family member 3B", alias_symbol: ["FLA8", "KLP-11"], prev_symbol: ["FLA8"], mane_select: ["ENST00000375712.4", "NM_004798.4"] };
@@ -36,4 +36,11 @@ test("the annotation sentence states overlaps and the nearest named coding gene"
   assert.equal(describeFromAnnotation(gene, "long noncoding RNA gene", "q11.21", [gene, other(4000, 9000, "-", "AS1", "lncRNA"), other(17000, 20000, "+", "ABC"), other(5100, 5200, "+", "LOC99")]),
     "LOC1 is a long noncoding RNA gene spanning 4.0 kb on 20q11.21. It overlaps AS1 on the opposite strand. The nearest named protein-coding gene is ABC, 12 kb away.");
   assert.equal(describeFromAnnotation(gene, "pseudogene", "", [other(500, 9000, "+", "HOST")]), "LOC1 is a pseudogene spanning 4.0 kb on chromosome 20. It overlaps HOST on the same strand.");
+});
+test("Open Targets facts are plain and leave out measurements", () => {
+  const disease = (name, area, ids, score = .5) => ({ score, disease: { id: name, name, therapeuticAreas: [{ name: area }] }, datatypeScores: ids.map((id, i) => ({ id, score: 1 - i / 10 })) });
+  const target = { geneticConstraint: [{ constraintType: "lof", oe: .19, oeUpper: .34 }], targetClass: [{ label: "Enzyme" }], pathways: [{ pathway: "A", pathwayId: "R-1" }, { pathway: "A", pathwayId: "R-1" }], drugAndClinicalCandidates: { rows: [{ maxClinicalStage: "PHASE_2", drug: { id: "1", name: "ABC" } }, { maxClinicalStage: "APPROVAL", drug: { id: "2", name: "XYZ" } }] }, mousePhenotypes: [{ modelPhenotypeClasses: [{ label: "cellular phenotype" }, { label: "muscle phenotype" }] }],
+    associatedDiseases: { rows: [disease("Known one, 3", "cancer", ["clinical"]), disease("height", "measurement", ["genetic_association"]), disease("only papers", "cancer", ["literature"]), disease("asthma", "respiratory disease", ["genetic_association", "genetic_literature", "literature"])] } };
+  const facts = targetFacts(target); assert.equal(facts.type, "Enzyme"); assert.equal(facts.pathways.length, 1); assert.match(facts.tolerance.text, /Poorly/); assert.deepEqual(facts.drugs.map(item => [item.name, item.stage]), [["Xyz", "Approved"], ["Abc", "Phase 2"]]); assert.deepEqual(facts.mice, ["muscle"]);
+  const { linked } = diseaseFacts([{ name: "Known one 3" }], target); assert.deepEqual(linked.map(item => [item.name, item.evidence]), [["Asthma", ["genetics", "papers"]]]); assert.deepEqual(diseaseFacts([], null).linked, []);
 });

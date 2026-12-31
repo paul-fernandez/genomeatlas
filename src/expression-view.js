@@ -1,4 +1,5 @@
-import { matchTranscripts, proteinLabel } from "./isoform-match.js?v=ensembl-20261231";
+import { brainStages, clockReference, clockTime } from "./rhythm.js?v=views-c-20261231";
+import { matchTranscripts, proteinLabel } from "./isoform-match.js?v=views-c-20261231";
 /** The Expression tab: figures that share one tissue axis, so a single order applies to all of them. */
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const log = value => Math.log2(1 + Math.max(0, value));
@@ -101,7 +102,7 @@ export function mergeIsoforms(rows) {
 export const shortLabel = label => { const parts = label.split(" or "), stem = /^(.*?)\d+$/.exec(parts[0])?.[1]; return parts.length > 1 && stem && parts.every(part => part.startsWith(stem)) ? parts[0] + parts.slice(1).map(part => ` / ${part.slice(stem.length)}`).join("") : label; };
 
 // Human stages of Cardoso-Moreira et al., with the name in Expression Atlas first.
-export const developmentStages = [...[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 18, 19].map(week => [`${week} week post conception`, `${week} weeks after conception`]), ["neonate", "newborn"], ["infant", "infant"], ["toddler", "toddler"], ["school age child", "school age"], ["adolescent", "adolescent"], ["young adult", "young adult"], ["middle adult", "middle age"], ["elderly", "old age"]];
+export const developmentStages = [...[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 18, 19].map(week => [`${week} week post conception`, `${week} weeks after conception`]), ["neonate", "newborn"], ["infant", "6–9 months old"], ["toddler", "2–4 years old"], ["school age child", "7–9 years old"], ["adolescent", "13–19 years old"], ["young adult", "25–32 years old"], ["middle adult", "middle age, from 39 years"], ["elderly", "58–63 years old"]];
 const developmentOrgans = [["forebrain", "Forebrain", "brain", ["6 week post conception"]], ["hindbrain", "Cerebellum and hindbrain", "brain", ["18 week post conception", "19 week post conception", "neonate", "infant", "toddler", "school age child", "adolescent", "young adult", "middle adult", "elderly"]], ["heart", "Heart", "heart", ["school age child", "elderly"]], ["liver", "Liver", "liver", []], ["kidney", "Kidney", "kidney", ["adolescent", "young adult", "middle adult", "elderly"]],
   ["ovary", "Ovary", "ovary", ["19 week post conception", "neonate", "infant", "toddler", "school age child", "adolescent", "young adult", "middle adult", "elderly"]], ["testis", "Testis", "testis", ["neonate", "school age child"]]];
 /** Expression Atlas leaves out both what was not sampled and what is below 0.5 TPM. The first becomes null and the second 0. */
@@ -127,7 +128,9 @@ const help = {
   gene: ["How active the gene is in each tissue", "A taller bar means more of the gene’s RNA. TPM counts its RNA per million RNA molecules, and nTPM is the same after adjusting datasets to each other.", "GTEx + HPA shows the higher of the two for each tissue. GTEx only adds thin lines for the middle half of donors."],
   family: ["Whether related genes are active in the same places", "One row per gene, one column per tissue. Brighter means more RNA.", "Color by TPM compares genes with each other. Color by each gene shows where a gene is strongest, even if it is weak overall. A gene can be in several families; the buttons switch between them."],
   transcripts: ["Which isoforms each tissue makes", "The bars show how the gene’s RNA is divided between isoforms. The rows below show the amount of each, brighter meaning more.", "Names match your map. Isoforms called Ensembl are missing from RefSeq and come from the Ensembl annotation. GTEx also finds incomplete RNA, which counts toward the isoforms it fits. “Variant of” is a complete isoform that could not be placed on this genome. Isoforms without data are left out."],
-  development: ["How activity changes from embryo to old age", "One panel per organ, all on the same scale. The dashed line is birth; weeks are counted from conception.", "Dots are measured stages. A gap means that no sample exists. Many stages have only a few donors, so small wiggles mean little."],
+  development: ["How activity changes from embryo to adult", "One panel per organ, all on the same scale. The dashed line is birth; weeks are counted from conception. The oldest donors were 58 to 63 years.", "Dots are measured stages. A gap means that no sample exists. Many stages have only a few donors, so small wiggles mean little."],
+  brain: ["The same for parts of the brain", "The Allen Institute’s BrainSpan atlas measured many brain regions from 8 weeks after conception to 40 years. Each dot is the median of its samples at that age.", "Values are RPKM, an older unit. Compare the shapes with the figure above, not the numbers."],
+  rhythm: ["Whether the gene follows the body clock", "Each GTEx donor is placed at a time of day, worked out from known clock genes. Dots are medians of three hours, the line is the best-fitting daily wave.", "Shown are tissues where the wave is unlikely to be chance (false discovery rate under 1%) and the peak is at least 1.25 times the low. × is peak over low. Each panel has its own scale.", "The time is an estimate, and donors were sampled after death."],
   atlas: ["Which cell types use the gene", "Single-cell sequencing measures cells one by one. Each bar is the average of one cell type, sorted within its group.", "nCPM counts the gene’s RNA per million molecules in a cell type, adjusted to compare cell types. All bars share one scale."],
   tabula: ["The same kind of cell in different organs", "Rows are organs and columns are kinds of cell. Brighter means more RNA, and a hollow box means too few cells.", "The list beside it shows the strongest single cell types. This is a different study from the one above, so agreement between them is good evidence."],
   cells: ["Cell types inside GTEx’s own tissues", "GTEx sequenced single nuclei in eight of its tissues. This shows which cells are behind the tissue bars at the top of the page.", "Values are on a log scale, so 1 more is about 2.7 times as much."],
@@ -137,7 +140,7 @@ const help = {
  * Each figure appears as soon as its own data arrives, and a failed one says so without affecting the others.
  */
 export function renderExpression(target, { data, load, light, openGene, sources, settings }) {
-  const all = [...data.medians.keys()], state = { mode: settings.mode, log: settings.log, dataset: settings.dataset, own: false, openRows: new Set(), spread: null, family: null, transcripts: null, names: null, cells: null, isoforms: null, matches: new Map(), hpa: null, tabula: null, development: null, failed: new Set(), hover: null };
+  const all = [...data.medians.keys()], state = { mode: settings.mode, log: settings.log, dataset: settings.dataset, own: false, openRows: new Set(), spread: null, family: null, transcripts: null, names: null, cells: null, isoforms: null, matches: new Map(), hpa: null, tabula: null, development: null, brain: null, rhythm: null, failed: new Set(), hover: null };
   const root = document.createElement("div"); root.className = "xp";
   const name = id => shortTissue(data.names.get(id) || id), fullName = id => data.names.get(id) || String(id).replaceAll("_", " ");
   function facts(values, nameOf, unit) {
@@ -146,9 +149,9 @@ export function renderExpression(target, { data, load, light, openGene, sources,
   }
   const segment = (key, label, options) => `<div class="xp-seg" role="group" aria-label="${label}"><span>${label}</span>${options.map(([value, text, title]) => `<button type="button" data-xp="${key}" data-value="${value}" title="${title}">${text}</button>`).join("")}</div>`;
   root.innerHTML = `<div class="xp-bar">${segment("mode", "Order tissues", [["value", "Highest first", "Most active tissue first"], ["system", "By body system", "Related tissues side by side, most active system first"], ["pattern", "By similar pattern", "Clusters tissues in which these genes behave alike"]])}
-      <nav class="xp-jump" aria-label="Figures">${[["family", "Family"], ["transcripts", "Isoforms"], ["development", "Development"], ["atlas", "Single cell"]].map(([key, text]) => `<button type="button" class="xp-link" data-xp-go="${key}">${text}</button>`).join("")}<button type="button" class="xp-link" data-xp-download>Download table</button></nav></div>
+      <nav class="xp-jump" aria-label="Figures">${[["family", "Family"], ["transcripts", "Isoforms"], ["development", "Development"], ["rhythm", "Day rhythm"], ["atlas", "Single cell"]].map(([key, text]) => `<button type="button" class="xp-link" data-xp-go="${key}">${text}</button>`).join("")}<button type="button" class="xp-link" data-xp-download>Download table</button></nav></div>
     <p class="xp-facts"></p>
-    ${[["gene", `${escape(data.symbol)} by tissue`], ["family", "Gene family"], ["transcripts", "Isoforms by tissue"], ["development", "During development"], ["atlas", "Cell types across the body"], ["tabula", "Cell types in each organ"], ["cells", "Cell types in GTEx tissues"]].map(([key, title]) => `<section data-figure="${key}"><header><h3>${title}</h3><button type="button" class="xp-help" data-xp-help="${key}" aria-label="What this chart shows">?</button><small></small><div class="xp-tools"></div></header><div class="xp-plot"></div><p class="xp-source"></p></section>`).join("")}`;
+    ${[["gene", `${escape(data.symbol)} by tissue`], ["family", "Gene family"], ["transcripts", "Isoforms by tissue"], ["development", "Organs during development"], ["brain", "Brain during development"], ["rhythm", "Over the day"], ["atlas", "Cell types across the body"], ["tabula", "Cell types in each organ"], ["cells", "Cell types in GTEx tissues"]].map(([key, title]) => `<section data-figure="${key}"><header><h3>${title}</h3><button type="button" class="xp-help" data-xp-help="${key}" aria-label="What this chart shows">?</button><small></small><div class="xp-tools"></div></header><div class="xp-plot"></div><p class="xp-source"></p></section>`).join("")}`;
   const cite = (key, ids) => { figure(key).section.querySelector(".xp-source").innerHTML = ids.length ? `Source: ${ids.map(id => { const { name, url, detail = "" } = sources[id]; return `<a href="${escape(url)}" target="_blank" rel="noreferrer">${escape(name)}</a>${escape(detail)}`; }).join(" · ")}` : ""; };
   target.replaceChildren(root);
   const tip = document.createElement("div"); tip.className = "protein-tip glass"; tip.hidden = true; tip.popover = "manual"; root.append(tip);
@@ -281,21 +284,50 @@ export function renderExpression(target, { data, load, light, openGene, sources,
     cite("cells", ["nuclei"]); note.textContent = "Average activity per cell nucleus, log scale. GTEx has sampled these tissues only."; tools.innerHTML = allButton("cells", tissues.some(item => item.cells.length > limit));
     plot.innerHTML = cards(tissues.map(item => ({ title: fullName(item.tissue), slot: tissueSystems[tissueSystem(item.tissue)][1], cells: item.cells.map(cell => ({ name: cell.name, value: cell.mean, title: `${cell.name}: ${cell.mean.toFixed(2)}, detected in ${Math.round(cell.share * 100)}% of ${cell.nuclei.toLocaleString()} nuclei` })) })), { max: Math.max(.1, ...tissues.flatMap(item => item.cells.map(cell => cell.mean))), limit: open ? 99 : limit });
   }
+  // Small line charts beside each other. Values are per step; `marks` are labels under the axis: [step, text, anchor].
+  function linePanels(plot, panels, { steps, marks, line, scale, tipOf, axisOf = i => i }) {
+    const columns = Math.max(1, Math.min(panels.length, Math.floor((root.clientWidth + 18) / 268))), width = Math.floor((root.clientWidth - (columns - 1) * 18) / columns) - 2, height = 96, left = 34, top = 8, step = (width - left - 10) / (steps - 1), x = at => left + 4 + at * step;
+    plot.innerHTML = `<div class="xp-dev" style="grid-template-columns:repeat(${columns}, minmax(0, 1fr))">${panels.map((panel, p) => { const slot = tissueSystems[tissueSystem(panel.system)][1], peak = scale ?? Math.max(.1, ...panel.points.map(([, value]) => value), ...(panel.curve || []).map(([, value]) => value)), y = value => top + height * (1 - value / peak);
+      const runs = []; for (const point of panel.points) { const last = runs.at(-1); if (last && point[0] - last.at(-1)[0] <= 2) last.push(point); else runs.push([point]); }
+      const path = list => `<path class="xp-line xp-l${slot}" d="M${list.map(([at, value]) => `${x(at).toFixed(1)} ${y(value).toFixed(1)}`).join("L")}"/>`;
+      return `<div><h4><i class="xp-s${slot}"></i>${escape(panel.name)}${panel.detail ? ` <small>${escape(panel.detail)}</small>` : ""}</h4><svg data-dev="${p}" width="${width}" height="${height + 30}" role="img" aria-label="${escape(`${data.symbol}, ${panel.name}`)}">${ticks(peak, 2).map(value => `<line class="xp-grid" x1="${left}" x2="${width}" y1="${y(value)}" y2="${y(value)}"/><text class="xp-tick" x="${left - 5}" y="${y(value) + 3.5}" text-anchor="end">${value.toLocaleString()}</text>`).join("")}
+        ${line === undefined ? "" : `<line class="xp-birth" x1="${x(line)}" x2="${x(line)}" y1="${top - 4}" y2="${top + height}"/>`}<line class="xp-cross" y1="${top}" y2="${top + height}" visibility="hidden"/>${panel.curve ? path(panel.curve) : runs.map(path).join("")}${panel.points.map(([at, value]) => `<circle class="xp-s${slot}" cx="${x(at).toFixed(1)}" cy="${y(value).toFixed(1)}" r="2.6"/>`).join("")}
+        ${marks.map(([at, text, anchor]) => `<text class="xp-tick" x="${anchor === "end" ? width : anchor === "start" ? x(at) - 4 : x(at)}" y="${top + height + 15}" text-anchor="${anchor}">${text}</text>`).join("")}</svg></div>`; }).join("")}</div>`;
+    plot.onpointermove = event => { const svg = event.target.closest("svg"); if (!svg) { plot.onpointerleave(); return; } const at = axisOf(clamp((event.clientX - svg.getBoundingClientRect().left - left - 4) / step, 0, steps - 1));
+      for (const cross of plot.querySelectorAll(".xp-cross")) { cross.setAttribute("x1", x(at)); cross.setAttribute("x2", x(at)); cross.setAttribute("visibility", "visible"); }
+      showTip(event, ...tipOf(panels[svg.dataset.dev], at)); };
+    plot.onpointerleave = () => { tip.hidden = true; for (const cross of plot.querySelectorAll(".xp-cross")) cross.setAttribute("visibility", "hidden"); };
+  }
+  const agePanels = organs => organs.map(organ => ({ ...organ, points: organ.values.flatMap((value, i) => value === null ? [] : [[i, value]]) }));
+  function drawAges(key, organs, stages, birth, unit, marks) {
+    const panels = agePanels(organs);
+    linePanels(figure(key).plot, panels, { steps: stages.length, marks, line: birth - .5, scale: Math.max(1, ...panels.flatMap(panel => panel.points.map(([, value]) => value))), axisOf: Math.round,
+      tipOf: (panel, at) => [`${panel.name}, ${stages[at]}`, [panel.values[at] === null ? "No sample at this stage" : panel.values[at] === 0 ? "Not detected" : `${number(panel.values[at])} ${unit}`, panel.donors?.[at] ? `${panel.donors[at]} donor${panel.donors[at] === 1 ? "" : "s"}` : ""]] });
+  }
   function drawDevelopment() {
     if (!state.development) { pending("development", "Developmental expression"); return; }
-    const { plot, note, tools } = figure("development"), organs = state.development, peak = Math.max(1, ...organs.flatMap(organ => organ.values.map(value => value ?? 0)));
-    if (!organs.length) { nothing("development", "No developmental data for this gene."); return; }
-    const columns = Math.max(1, Math.min(organs.length, Math.floor((root.clientWidth + 18) / 268))), width = Math.floor((root.clientWidth - (columns - 1) * 18) / columns) - 2, height = 96, left = 34, top = 8, birth = developmentStages.findIndex(([name]) => name === "neonate"), step = (width - left - 10) / (developmentStages.length - 1);
-    const x = i => left + 4 + i * step, y = value => top + height * (1 - value / peak), marks = ticks(peak, 2);
-    plot.innerHTML = `<div class="xp-dev">${organs.map((organ, o) => { const slot = tissueSystems[tissueSystem(organ.system)][1], runs = []; organ.values.forEach((value, i) => { if (value === null) return; const last = runs.at(-1); if (last && i - last.at(-1) <= 2) last.push(i); else runs.push([i]); });
-      return `<div><h4><i class="xp-s${slot}"></i>${escape(organ.name)}</h4><svg data-dev="${o}" width="${width}" height="${height + 30}" role="img" aria-label="${escape(`${data.symbol} in the ${organ.name.toLowerCase()} during development`)}">${marks.map(value => `<line class="xp-grid" x1="${left}" x2="${width}" y1="${y(value)}" y2="${y(value)}"/><text class="xp-tick" x="${left - 5}" y="${y(value) + 3.5}" text-anchor="end">${value.toLocaleString()}</text>`).join("")}
-        <line class="xp-birth" x1="${x(birth) - step / 2}" x2="${x(birth) - step / 2}" y1="${top - 4}" y2="${top + height}"/><line class="xp-cross" y1="${top}" y2="${top + height}" visibility="hidden"/>${runs.map(run => `<path class="xp-line xp-l${slot}" d="M${run.map(i => `${x(i).toFixed(1)} ${y(organ.values[i]).toFixed(1)}`).join("L")}"/>`).join("")}${organ.values.map((value, i) => value === null ? "" : `<circle class="xp-s${slot}" cx="${x(i).toFixed(1)}" cy="${y(value).toFixed(1)}" r="2.6"/>`).join("")}
-        ${[[0, "4 weeks", "start"], [birth, "Birth", "middle"], [developmentStages.length - 1, "Old age", "end"]].map(([i, text, anchor]) => `<text class="xp-tick" x="${anchor === "middle" ? x(i) - step / 2 : anchor === "end" ? width : x(i) - 4}" y="${top + height + 15}" text-anchor="${anchor}">${text}</text>`).join("")}</svg></div>`; }).join("")}</div>`;
-    note.textContent = "Median TPM from 4 weeks after conception to old age."; tools.innerHTML = ""; cite("development", ["development"]);
-    plot.onpointermove = event => { const svg = event.target.closest("svg"); if (!svg) { plot.onpointerleave(); return; } const at = clamp(Math.round((event.clientX - svg.getBoundingClientRect().left - left - 4) / step), 0, developmentStages.length - 1), organ = organs[svg.dataset.dev], value = organ.values[at];
-      for (const line of plot.querySelectorAll(".xp-cross")) { line.setAttribute("x1", x(at)); line.setAttribute("x2", x(at)); line.setAttribute("visibility", "visible"); }
-      showTip(event, `${organ.name}, ${developmentStages[at][1]}`, [value === null ? "No sample at this stage" : value === 0 ? "Not detected" : `${number(value)} TPM`]); };
-    plot.onpointerleave = () => { tip.hidden = true; for (const line of plot.querySelectorAll(".xp-cross")) line.setAttribute("visibility", "hidden"); };
+    if (!state.development.length) { nothing("development", "No developmental data for this gene."); return; }
+    const stages = developmentStages.map(([, label]) => label), birth = stages.indexOf("newborn"), { note, tools } = figure("development");
+    drawAges("development", state.development, stages, birth, "TPM", [[0, "4 weeks", "start"], [birth - .5, "Birth", "middle"], [stages.length - 1, "63 years", "end"]]);
+    note.textContent = "Median TPM"; tools.innerHTML = ""; cite("development", ["development"]);
+  }
+  function drawBrain() {
+    if (!state.brain) { pending("brain", "Brain development"); return; }
+    if (!state.brain.length) { nothing("brain", "The Allen brain atlas has no data for this gene."); return; }
+    const stages = brainStages.map(([label]) => label), birth = stages.findIndex(label => label.endsWith("old")), { note, tools } = figure("brain");
+    drawAges("brain", state.brain, stages, birth, "RPKM", [[0, "8 weeks", "start"], [birth - .5, "Birth", "middle"], [stages.length - 1, "40 years", "end"]]);
+    note.textContent = "Median RPKM"; tools.innerHTML = ""; cite("brain", ["brainspan"]);
+  }
+  function drawRhythm() {
+    if (!state.rhythm) { pending("rhythm", "Daily rhythm"); return; }
+    if (data.summed) { nothing("rhythm", "GTEx’s values for single samples of this gene are unusable, so its rhythm cannot be shown."); return; }
+    const rows = state.rhythm.filter(row => row.rhythmic).sort((a, b) => b.fold - a.fold), { plot, note, tools } = figure("rhythm"), shown = state.openRows.has("rhythm") ? rows : rows.slice(0, 8); cite("rhythm", ["gtex", "bodytime"]);
+    if (!state.rhythm.length) { nothing("rhythm", "Not enough data to look for a daily rhythm."); return; }
+    if (!rows.length) { note.textContent = ""; tools.innerHTML = ""; plot.innerHTML = `<p class="xp-wait">No clear daily rhythm in any of ${state.rhythm.length} tissues.</p>`; return; }
+    linePanels(plot, shown.map(row => ({ row, name: name(row.tissue), system: row.tissue, detail: `×${row.fold.toFixed(1)}, peak ${clockTime(row.peak)}`, points: row.bins.flatMap(bin => bin.value === null ? [] : [[bin.hour, bin.value]]), curve: row.curve.map((value, hour) => [hour, value]) })), { steps: 25, marks: [[0, "0:00", "start"], [6, "6:00", "middle"], [12, "12:00", "middle"], [18, "18:00", "middle"], [24, "24:00", "end"]], axisOf: at => Math.min(7, Math.floor(at / 3)) * 3 + 1.5,
+      tipOf: ({ row }, at) => { const bin = row.bins.find(item => item.hour === at); return [`${fullName(row.tissue)}, ${at - 1.5}:00–${at + 1.5}:00`, [bin.value === null ? "Too few donors" : `Median ${number(bin.value)} TPM, ${bin.donors} donors`, `Peak about ${clockTime(row.peak)}, ${row.fold.toFixed(2)} times the low`]]; } });
+    if (clockReference.has(data.symbol)) plot.insertAdjacentHTML("afterbegin", `<p class="xp-notice">${escape(data.symbol)} is one of the 12 clock genes that the donors’ times were worked out from, so part of its rhythm is built in.</p>`);
+    note.textContent = `Rhythmic in ${rows.length} of ${state.rhythm.length} tissues`; tools.innerHTML = moreButton("rhythm", 8, rows.length);
   }
   function drawAtlas() {
     if (!state.hpa) { pending("atlas", "Single-cell atlas"); return; }
@@ -322,7 +354,7 @@ export function renderExpression(target, { data, load, light, openGene, sources,
     if (!root.clientWidth) return;
     // The scroll position is kept while figures are rebuilt.
     const scroller = root.closest(".gene-drawer-scroll"), at = scroller?.scrollTop;
-    measure(); drawGene(); drawFamily(); drawTranscripts(); drawDevelopment(); drawAtlas(); drawTabula(); drawCells(); hideHover();
+    measure(); drawGene(); drawFamily(); drawTranscripts(); drawDevelopment(); drawBrain(); drawRhythm(); drawAtlas(); drawTabula(); drawCells(); hideHover();
     for (const button of root.querySelectorAll("[data-xp]")) button.setAttribute("aria-pressed", String(String(state[button.dataset.xp]) === button.dataset.value));
     if (scroller) scroller.scrollTop = at;
   }
@@ -389,5 +421,5 @@ export function renderExpression(target, { data, load, light, openGene, sources,
   function match() { if (state.isoforms) state.matches = matchTranscripts(state.isoforms.mine, state.isoforms.other.map(item => { const known = state.names?.get(item.id.split(".")[0]); return { id: item.id, mane: known?.mane, retained: known?.biotype === "retained_intron", shape: { ...item.shape, coding: known?.coding || [] } }; })); }
   let width = 0; const observer = new ResizeObserver(() => { if (!root.isConnected) { observer.disconnect(); return; } if (Math.abs(root.clientWidth - width) > 2) { width = root.clientWidth; draw(); } }); observer.observe(root);
   const theme = new MutationObserver(() => { if (root.isConnected) draw(); else theme.disconnect(); }); theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  draw(); for (const key of ["spread", "family", "transcripts", "isoforms", "names", "development", "hpa", "tabula", "cells"]) void start(key);
+  draw(); for (const key of ["spread", "family", "transcripts", "isoforms", "names", "development", "brain", "rhythm", "hpa", "tabula", "cells"]) void start(key);
 }

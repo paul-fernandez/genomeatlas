@@ -4,10 +4,14 @@ import { transcriptPalettes, transcriptStyle, transcriptGlyph, transcriptFeature
 import { addToBasket, basketKey, parseBasket, proteinFasta } from "./protein-basket.js?v=distinct-20261231";
 import { balanceIsoformTracks, createIsoformTracks, packIsoformTracks, groupIsoformRows, isoformTrackLayout } from "./isoform-track.js?v=all-genes-e-20261231";
 import { renderShortcuts } from "./shortcuts.js?v=all-genes-20261231";
-import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=ensembl-20261231";
-import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=ensembl-20261231";
-import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=ensembl-20261231";
-import { composeDescription, describeFromAnnotation, hgncFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=expression-20261231";
+import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=views-c-20261231";
+import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=views-c-20261231";
+import { familyMembers, mergeSites, placeSite, utr3Parts, utrOffset } from "./mirna.js?v=views-c-20261231";
+import { renderRegulation } from "./regulation-view.js?v=views-c-20261231";
+import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=sequence-20261231";
+import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=views-c-20261231";
+import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=views-c-20261231";
+import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=views-c-20261231";
 import { proteinChanges, residueMap } from "./protein-changes.js?v=residue-map-20261230";
 import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
@@ -3725,7 +3729,7 @@ function renderInclusionMatrix(gene, features, transcripts) {
   if (gene[3] === "-") columns.reverse();
   const catalogRows = sortedTranscriptRows(new Map(transcripts.map(tx => [tx[4], tx]))).map(([, tx]) => tx);
   let rows = catalogRows;
-  const session = proteinDiagramSession(gene), rowHeight = 32, labelWidth = 400;
+  const session = proteinDiagramSession(gene), rowHeight = 32; let labelWidth = 300;
   let columnWidth = 30;
   const related = new Map(rows.map(tx => [tx[4], transcriptFeatures(gene[0], tx[4])]));
   // First and last exon column of each transcript. Between them, an empty column is a skipped exon.
@@ -3754,7 +3758,11 @@ function renderInclusionMatrix(gene, features, transcripts) {
   table.append(header, body); panel.replaceChildren(table); panel.dataset.ready = "true";
   panel.refreshNames = () => {
     rows = isoformOrder(session, catalogRows);
-    delete body.dataset.range; drawRows();
+    // The columns are as wide as their longest text, so names, accessions and lengths stay together.
+    ctx.save(); ctx.font = "600 12px system-ui"; const widest = Math.max(52, ...rows.map(tx => { const name = session.names?.get(tx[4]); return cachedTextWidth(name ? name.label + (name.owner ? ` ${name.owner}` : "") : "Matching…"); })) + 14;
+    ctx.font = "11px system-ui"; const accession = Math.max(...rows.map(tx => cachedTextWidth(tx[4]) + (isEnsembl(tx[4]) ? 58 : 0) + (tx[4] === defaultTranscriptId(gene) ? 16 : 0))) + 6; ctx.restore();
+    const wide = [Math.ceil(Math.min(190, widest)), Math.ceil(accession)]; table.style.setProperty("--name", `${wide[0]}px`); table.style.setProperty("--accession", `${wide[1]}px`); labelWidth = wide[0] + wide[1] + 134; table.style.setProperty("--label", `${labelWidth}px`);
+    delete body.dataset.range; panel.resizeMatrix();
   };
   function rowLabel(tx) {
     const id = tx[4], name = session.names?.get(id), isDefault = id === defaultTranscriptId(gene), coding = related.get(id).some(f => f[0] === "c");
@@ -3856,7 +3864,7 @@ function renderInclusionMatrix(gene, features, transcripts) {
     if (!matrixResizeFrame) matrixResizeFrame = requestAnimationFrame(() => { matrixResizeFrame = 0; panel.resizeMatrix(); });
   });
   inclusionResizeObserver.observe(geneDrawerEl);
-  panel.resizeMatrix(); panel.refreshNames();
+  panel.refreshNames();
 }
 
 let drawerRenderSnapshot = null;
@@ -3888,9 +3896,8 @@ function showGeneContext(gene) {
     <div data-inclusion-matrix></div>${transcripts.length > 1 ? '<details class="splice-compare" open><summary>Splice structures<button class="tool" type="button" data-splice-scale></button></summary><div data-splice-graph></div></details>' : ""}` : "<span>Transcript annotations are still loading.</span>";
   const proteinSelection = state.sequenceSelection?.kind === "protein" ? state.sequenceSelection : null;
   const sequenceMarkup = state.sequenceSelection?.kind === "sequence-set" ? "<span>See the sequence selection panel for strand- and transcript-specific actions.</span>" : proteinSelection ? proteinSelection.geneId === gene[5] ? proteinSelectionMarkup(proteinSelection) :
-    "<span>No sequence interval selected for this gene.</span>" : state.sequenceSelection ? `<span class="tx-title">${detail ? `${featureName} · ${detail[5] || detail[6] || detail[4]} · transcript ${detail[4]}${subfeature}` : state.sequenceSelection.kind === "gene-span" ? "Complete genomic gene interval" : "Selected genomic interval"}</span><span> T2T-CHM13v2.0 · chr${gene[0]}:${(state.sequenceSelection.start + 1).toLocaleString()}–${state.sequenceSelection.end.toLocaleString()} · ${(state.sequenceSelection.end - state.sequenceSelection.start).toLocaleString()} bases</span><div class="set-actions"><button class="tool" data-copy-selection>Copy genomic DNA</button><button class="tool" data-copy-selection-reverse>Copy reverse complement</button><button class="tool" data-copy-selection-coords>Copy coordinates</button>${efetch ? `<a class="tool" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}</div>${detail ? `<span data-feature-gc class="tx-title">GC: calculating · ${detail[7] || gene[3]} strand</span>${junction ? `${spliceJunctionDetail(junction, detail[4])}<button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>` : ""}${detail[0] === "e" ? '<button class="tool" data-gc-junction style="margin-top:6px">Exon–intron GC</button><div data-gc-profile></div>' : ""}<div class="set-actions"><button class="tool" data-copy-feature>Copy feature sequence</button><button class="tool" data-copy-feature-reverse>Copy feature reverse complement</button></div>` : ""}` : "<span>No sequence interval selected.</span>";
-  geneDrawerContent.innerHTML = `<section class="drawer-pane" data-gene-pane="overview"></section><section class="drawer-pane" data-gene-pane="isoforms" hidden>${isoformMarkup}</section><section class="drawer-pane" data-gene-pane="protein" hidden><div data-protein-detail></div></section><section class="drawer-pane" data-gene-pane="expression" hidden><div data-expression-detail></div></section><section class="drawer-pane" data-gene-pane="regulation" hidden><p>Regulatory annotations appear here when a compatible experimental dataset is enabled.</p></section><section class="drawer-pane" data-gene-pane="sequence" hidden>${sequenceMarkup}
-    <div class="set-actions">${state.sequenceSelection?.kind === "gene-span" && state.sequenceSelection.geneId === gene[5] ? "" : '<button class="tool" data-copy-gene-dna>Copy genomic DNA</button>'}<button class="tool" data-export-gene-dna>Export genomic FASTA</button></div><div id="tx-detail"></div></section>`;
+    "<span>No sequence interval selected for this gene.</span>" : state.sequenceSelection ? `<span class="tx-title">${detail ? `${featureName} · ${detail[5] || detail[6] || detail[4]} · transcript ${detail[4]}${subfeature}` : state.sequenceSelection.kind === "gene-span" ? "Complete genomic gene interval" : "Selected genomic interval"}</span><span> T2T-CHM13v2.0 · chr${gene[0]}:${(state.sequenceSelection.start + 1).toLocaleString()}–${state.sequenceSelection.end.toLocaleString()} · ${(state.sequenceSelection.end - state.sequenceSelection.start).toLocaleString()} bases</span><div class="set-actions"><button class="tool" data-copy-selection>Copy genomic DNA</button><button class="tool" data-copy-selection-reverse>Copy reverse complement</button><button class="tool" data-copy-selection-coords>Copy coordinates</button>${efetch ? `<a class="tool" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}</div>${detail ? `<span data-feature-gc class="tx-title">GC: calculating · ${detail[7] || gene[3]} strand</span>${junction ? `${spliceJunctionDetail(junction, detail[4])}<button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>` : ""}${detail[0] === "e" ? '<button class="tool" data-gc-junction style="margin-top:6px">Exon–intron GC</button><div data-gc-profile></div>' : ""}<div class="set-actions"><button class="tool" data-copy-feature>Copy feature sequence</button><button class="tool" data-copy-feature-reverse>Copy feature reverse complement</button></div>` : ""}` : "";
+  geneDrawerContent.innerHTML = `<section class="drawer-pane" data-gene-pane="overview"></section><section class="drawer-pane" data-gene-pane="isoforms" hidden>${isoformMarkup}</section><section class="drawer-pane" data-gene-pane="protein" hidden><div data-protein-detail></div></section><section class="drawer-pane" data-gene-pane="expression" hidden><div data-expression-detail></div></section><section class="drawer-pane" data-gene-pane="regulation" hidden><div data-regulation-detail></div></section><section class="drawer-pane" data-gene-pane="sequence" hidden>${sequenceMarkup ? `<div class="seq-selection">${sequenceMarkup}</div>` : ""}<div data-sequence-detail></div></section>`;
   setDrawerTab(state.drawerTab);
   const scroll = geneDrawerEl.querySelector(".gene-drawer-scroll");
   if (scroll) scroll.scrollTop = previousScroll;
@@ -3898,19 +3905,6 @@ function showGeneContext(gene) {
   if (matrix && matrixScroll) { matrix.scrollLeft = matrixScroll[0]; matrix.scrollTop = matrixScroll[1]; matrix.dispatchEvent(new Event("scroll")); }
   if (proteinSelection) bindProteinSelectionActions(geneDrawerContent.querySelector('[data-gene-pane="sequence"]'), proteinSelection);
   if (detail && state.sequenceReader) loadFeatureGC(gene, detail);
-  const geneSequence = async exportFile => {
-    if (!state.sequenceReader) return;
-    const button = geneDrawerContent.querySelector(exportFile ? "[data-export-gene-dna]" : "[data-copy-gene-dna]");
-    if (button) button.disabled = true;
-    try {
-      const sequence = await fetchTranscriptRange(gene[0], gene[1], gene[2]);
-      if (exportFile) downloadSequenceFasta(`${gene[4]} chr${gene[0]}:${gene[1] + 1}-${gene[2]} genomic`, sequence);
-      else await navigator.clipboard.writeText(sequence);
-    } catch (error) { if (button?.isConnected) button.textContent = `Sequence unavailable: ${error.message}`; }
-    finally { if (button?.isConnected) button.disabled = false; }
-  };
-  geneDrawerContent.querySelector("[data-copy-gene-dna]")?.addEventListener("click", () => geneSequence(false));
-  geneDrawerContent.querySelector("[data-export-gene-dna]")?.addEventListener("click", () => geneSequence(true));
   geneDrawerContent.querySelector("[data-copy-selection]")?.addEventListener("click", () => copySequence(false));
   geneDrawerContent.querySelector("[data-copy-selection-reverse]")?.addEventListener("click", () => copySequence(true));
   geneDrawerContent.querySelector("[data-copy-selection-coords]")?.addEventListener("click", () => navigator.clipboard.writeText(`chr${gene[0]}:${state.sequenceSelection.start + 1}-${state.sequenceSelection.end}`));
@@ -3933,28 +3927,25 @@ function showGeneContext(gene) {
     const selected = transcripts.find(t => t[4] === state.selectedTranscript);
     const spliceGraph = geneDrawerContent.querySelector("[data-splice-graph]");
     if (spliceGraph) setupSpliceGraph(gene, listedTranscripts(transcripts), spliceGraph);
-    if (selected) {
-      const cached = state.transcriptCache.get(selected[4]);
-      const hasCds = features.some(f => (f[0] === "c" || f[0] === "z") && f[4] === selected[4]);
-      geneDrawerContent.querySelector("#tx-detail").innerHTML = cached
-        ? `<span class="tx-title">Spliced transcript · ${selected[4]} · ${cached.transcript.length.toLocaleString()} nt</span><pre class="seq-preview">${cached.transcript}</pre>
-          ${hasCds ? `<details><summary>CDS · ${cached.coding.length.toLocaleString()} nt</summary><pre class="seq-preview">${cached.coding}</pre></details>` : '<span class="tx-title">No annotated CDS</span>'}
-          <div class="set-actions"><button class="tool" data-copy-tx>Copy spliced transcript</button>
-          <button class="tool" data-export-tx>Export transcript FASTA</button>
-          ${hasCds ? '<button class="tool" data-copy-cds-seq>Copy CDS</button><button class="tool" data-export-cds>Export CDS FASTA</button>' : ""}</div>`
-        : '<span id="tx-status" class="tx-title">Open Sequence or Protein to load transcript sequence.</span>';
-      if (cached) {
-        geneDrawerContent.querySelector("[data-copy-tx]").onclick = () => navigator.clipboard.writeText(cached.transcript);
-        geneDrawerContent.querySelector("[data-copy-cds-seq]")?.addEventListener("click", () => navigator.clipboard.writeText(cached.coding));
-        geneDrawerContent.querySelector("[data-export-tx]").onclick = () => downloadSequenceFasta(`${gene[4]} ${selected[4]} transcript`, cached.transcript);
-        geneDrawerContent.querySelector("[data-export-cds]")?.addEventListener("click", () => downloadSequenceFasta(`${gene[4]} ${selected[4]} CDS`, cached.coding));
-      } else if (["sequence", "protein"].includes(state.drawerTab)) {
-        const error = transcriptLoadErrors.get(selected[4]);
-        if (error) geneDrawerContent.querySelector("#tx-status").textContent = `Transcript sequence unavailable: ${error}`;
-        else loadTranscriptData(gene, selected);
-      }
-    }
+    if (selected && !state.transcriptCache.has(selected[4]) && ["sequence", "protein"].includes(state.drawerTab)) loadTranscriptData(gene, selected);
   }
+}
+let sequenceView = null;
+// The whole gene, never one isoform. One view is kept, so a choice elsewhere does not move or reload it.
+function renderSequencePane(gene, transcripts) {
+  const target = geneDrawerContent.querySelector("[data-sequence-detail]"); if (!target) return;
+  const model = geneExonModel(gene[0], gene[5], state.featuresByChr.get(gene[0]) || []), intervals = model.complete && transcripts.length ? displayedGeneIntervals(model) : null;
+  if (!intervals) { target.innerHTML = '<p class="xp-wait">Transcript annotations are still loading.</p>'; return; }
+  const key = [gene[0], gene[5], themeName, Object.values(transcriptColors).join(), transcripts.map(tx => tx[4]).join()].join("|");
+  if (sequenceView?.key !== key) {
+    const minus = gene[3] === "-", track = name => drawerRequest(`${name}:${gene[5]}:${gene[0]}`, async () => (await drawerJson(`https://api.genome.ucsc.edu/getData/track?genome=hs1;track=${name};chrom=chr${gene[0]};start=${gene[1]};end=${gene[2]}`))[name] || []);
+    sequenceView = { key, ...createSequenceView({ symbol: gene[4], chromosome: gene[0], start: gene[1], end: gene[2], minus, blocks: intervals.blocks.map(({ id, start, end }) => ({ id, start, end })), paint: paintExons(transcripts.map(tx => transcriptFeatures(gene[0], tx[4]) || []), minus), colors: transcriptColors, iconButton: transcriptIconButton,
+      read: () => drawerRequest(`gene-sequence:${gene[0]}:${gene[5]}`, () => { if (!state.sequenceReader) throw new Error("Reference sequence unavailable"); return fetchTranscriptRange(gene[0], gene[1], gene[2]); }), islands: async () => (await track("cpgIslandExt")).map(item => ({ start: item.chromStart, end: item.chromEnd, count: item.cpgNum, gc: item.perGc / 100 })), repeats: async () => repeatFeatures(await track("t2tRepeatMasker"), gene[1], gene[2]),
+      sources: [{ name: "RepeatMasker and CpG islands, UCSC hs1", url: `https://genome.ucsc.edu/cgi-bin/hgTracks?db=hs1&position=chr${gene[0]}%3A${gene[1] + 1}-${gene[2]}` }, { name: "RefSeq", url: `https://www.ncbi.nlm.nih.gov/gene/?term=${encodeURIComponent(gene[4])}%5Bsym%5D+AND+human%5Borgn%5D` }],
+      settings: { introns: loadAtlasSetting("sequence-introns", "true") === "true", save: (name, value) => saveAtlasSetting(`sequence-${name}`, String(value)) },
+      showOnMap: (start, end, label, intron) => { if (showIntervalInMap(gene, start, end)) activateFeature([intron ? "i" : "e", start, end, gene[5], state.selectedTranscript, label, intron ? "intron" : "exon", gene[3]]); } }) };
+  }
+  if (sequenceView.element.parentNode !== target) target.replaceChildren(sequenceView.element);
 }
 const transcriptLength = features => (features || []).reduce((sum, feature) => sum + (feature[0] === "e" ? feature[2] - feature[1] : 0), 0);
 // Spliced transcript with its UTRs, 5' to 3' in transcript direction, read from this genome.
@@ -4090,7 +4081,7 @@ function buildGeneOverview(gene) {
     const open = text.classList.toggle("open"); more.textContent = open ? "Show less" : "Show more";
   }), credit = make("small", "overview-credit");
   more.hidden = true; about.append(text, more, credit);
-  const facts = make("dl", "overview-facts"), order = ["mane", "expressed", "found", "disease", "partners", "family"], shown = new Map();
+  const facts = make("dl", "overview-facts"), order = ["type", "expressed", "found", "pathways", "partners", "family", "tolerance", "drugs", "mice", "mane"], shown = new Map();
   function fact(key, label, nodes) {
     if (!nodes.length) return;
     const row = make("div"), value = make("dd"); row.append(make("dt", "", label), value); value.append(...nodes); shown.set(key, row);
@@ -4104,8 +4095,8 @@ function buildGeneOverview(gene) {
     const rest = button(`${items.length - limit} more`, () => { nodes.forEach(node => { node.hidden = false; }); rest.remove(); });
     return [...nodes, rest];
   }
-  const proteins = make("section", "overview-proteins"), links = make("nav", "overview-links"); links.setAttribute("aria-label", "Gene databases");
-  body.append(about, facts); element.append(head, stats, body, proteins, links);
+  const proteins = make("section", "overview-proteins"), diseases = make("section", "overview-diseases"), links = make("nav", "overview-links"); links.setAttribute("aria-label", "Gene databases");
+  body.append(about, facts); element.append(head, stats, body, diseases, proteins, links);
   function describe(paragraphs, credits) {
     text.classList.remove("loading"); text.replaceChildren(...paragraphs.map(paragraph => make("p", "", paragraph))); credit.replaceChildren(...credits);
     // Measured once it has a width; a hidden pane has none.
@@ -4158,7 +4149,6 @@ function buildGeneOverview(gene) {
     const info = uniprotFacts(records, gene[4]), lengths = records.map(record => record.sequence?.value?.length).filter(Boolean);
     setProtein(lengths.map(length => length.toLocaleString()).join(" / ") + " aa", lengths.length > 1 ? `${lengths.length} different proteins` : records[0].proteinDescription?.recommendedName?.fullName?.value === name.textContent ? "" : records[0].primaryAccession);
     fact("found", "Found in", list(info.locations.map(place => make("span", "", place)), 4));
-    fact("disease", "Linked to", list(info.diseases.map(item => item.omim ? external(item.name, `https://omim.org/entry/${encodeURIComponent(item.omim)}`, `${item.short ? `${item.short} · ` : ""}Open in OMIM`) : make("span", "", item.name)), 3));
     fact("partners", "Interacts with", list(info.partners.map(({ name: partner, experiments }) => {
       const other = state.genesById.get(partner.toLowerCase()), title = `${experiments} experiment${experiments === 1 ? "" : "s"} in IntAct`;
       if (!other) { const node = make("span", "", partner); node.title = title; return node; }
@@ -4170,6 +4160,22 @@ function buildGeneOverview(gene) {
       const title = button(`${records.length > 1 ? reviewedProteinLabel(record) : "Protein domains"} · ${length.toLocaleString()} aa`, () => setDrawerTab("protein"), "See every isoform in the Protein tab");
       proteins.append(title, referenceProteinDiagram(record, length));
     }
+  });
+  void Promise.all([uniprot, hgnc.then(row => row?.ensembl ? openTargets(row.ensembl) : null).catch(() => null)]).then(([records, answer]) => {
+    const info = answer && targetFacts(answer);
+    if (info) {
+      fact("type", "Kind of protein", info.type ? [make("span", "", info.type)] : []);
+      fact("pathways", "Takes part in", list(info.pathways.map(item => external(item.name, `https://reactome.org/content/detail/${encodeURIComponent(item.id)}`, "Open in Reactome")), 3));
+      fact("tolerance", "Losing one copy", info.tolerance ? [Object.assign(make("span", "", info.tolerance.text), { title: info.tolerance.detail })] : []);
+      fact("drugs", "Drugs", list(info.drugs.map(item => external(item.name, `https://platform.opentargets.org/drug/${encodeURIComponent(item.id)}`, `${item.stage}. Open in Open Targets`)), 4));
+      fact("mice", "Mouse mutants", info.mice.length ? [make("span", "", info.mice.join(", "))] : []);
+    }
+    const { causes, linked } = diseaseFacts(uniprotFacts(records || [], gene[4]).diseases, answer); if (!causes.length && !linked.length) return;
+    const title = make("h3", "", "Diseases"), columns = make("div", "disease-columns"); diseases.append(title, columns);
+    if (causes.length) { const column = make("div"); column.append(make("h4", "", "Known genetic diseases")); for (const item of causes) { const row = make("div", "disease-row"); row.append(item.omim ? external(item.name, `https://omim.org/entry/${encodeURIComponent(item.omim)}`, "Open in OMIM") : make("span", "", item.name), make("small", "", item.short)); column.append(row); } columns.append(column); }
+    if (linked.length) { const column = make("div"); column.append(make("h4", "", "Strongest other links")); const rows = linked.map(item => { const row = make("div", "disease-row"), meter = make("span", "disease-meter"), fill = make("i"); fill.style.width = `${Math.round(item.score * 100)}%`; meter.append(fill); meter.title = `Open Targets score ${item.score.toFixed(2)} of 1`; row.append(external(item.name, `https://platform.opentargets.org/evidence/${encodeURIComponent(answer.id)}/${encodeURIComponent(item.id)}`, "See the evidence in Open Targets"), meter, make("small", "", item.evidence.join(", "))); return row; });
+      rows.slice(6).forEach(row => { row.hidden = true; }); column.append(...rows); if (rows.length > 6) { const rest = button(`${rows.length - 6} more`, () => { rows.forEach(row => { row.hidden = false; }); rest.remove(); }); column.append(rest); } columns.append(column); }
+    diseases.append(make("small", "overview-credit", [causes.length && "Genetic diseases from UniProt and OMIM", linked.length && "other links from Open Targets, scored from 0 to 1 by the strength of the evidence"].filter(Boolean).join("; ").replace(/^./, first => first.toUpperCase()) + "."));
   });
   // GTEx takes three requests and matters least, so it goes last.
   // Its method does not capture small RNAs, so a low value there would mean nothing.
@@ -4189,6 +4195,11 @@ function buildGeneOverview(gene) {
     setExons(ready ? displayedGeneIntervals(ready).blocks.length : "–", ready && total > 1 ? "across all isoforms" : "");
   } };
 }
+const openTargets = ensembl => drawerRequest(`open-targets:${ensembl}`, async () => {
+  const query = "query($id:String!){target(ensemblId:$id){id geneticConstraint{constraintType oe oeUpper} pathways{pathway pathwayId} targetClass{label} associatedDiseases(page:{index:0,size:40}){rows{score disease{id name therapeuticAreas{name}} datatypeScores{id score}}} drugAndClinicalCandidates{rows{maxClinicalStage drug{id name}}} mousePhenotypes{modelPhenotypeClasses{label}}}}";
+  const response = await fetch("https://api.platform.opentargets.org/api/v4/graphql", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, variables: { id: ensembl } }), signal: AbortSignal.timeout(15000) }); if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json()).data?.target || null;
+});
 const gtexUrl = (path, ids = [], extra = "") => `https://gtexportal.org/api/v2/${path}?${ids.map(id => `gencodeId=${encodeURIComponent(id)}&`).join("")}datasetId=gtex_v8${extra}`;
 async function gtexGenes(ids) {
   const pages = []; for (let i = 0; i < ids.length; i += 50) pages.push(ids.slice(i, i + 50));
@@ -4230,17 +4241,26 @@ async function expressionFamily(gene, gencodeId, medians, summed, show) {
   await Promise.all(weak.map(async row => { const totals = await correctedMedians(row.id, row.values); if (totals) fixed.set(row.id, totals); }));
   return build(fixed);
 }
+const gtexSamples = id => drawerRequest(`gtex-samples:${id}`, async () => { const groups = new Map((await drawerJson(gtexUrl("expression/geneExpression", [id], "&itemsPerPage=250"))).data?.map(row => [row.tissueSiteDetailId, row.data || []])); if (!groups.size) throw new Error("No samples"); return groups; });
 const gtexShapes = id => drawerRequest(`gtex-exons:${id}`, async () => Object.entries(Object.groupBy((await drawerJson(`https://gtexportal.org/api/v2/reference/exon?gencodeId=${encodeURIComponent(id)}&gencodeVersion=v26&genomeBuild=GRCh38%2Fhg38&itemsPerPage=5000`)).data || [], exon => exon.transcriptId))
   .map(([transcript, rows]) => ({ id: transcript, exons: rows.map(exon => [exon.start - 1, exon.end]), shape: transcriptShape({ exons: rows.map(exon => [exon.start - 1, exon.end]), minus: rows[0].strand === "-" }) })));
-// Ensembl can take over ten seconds, so nothing waits for it that can do without.
-const ensemblTranscripts = ensembl => drawerRequest(`ensembl-transcripts:${ensembl}`, async () => { const response = await fetch(`https://rest.ensembl.org/lookup/id/${ensembl}?expand=1;mane=1;content-type=application/json`, { signal: AbortSignal.timeout(40000) }); if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return new Map(((await response.json()).Transcript || []).map(item => { const minus = item.strand < 0, exons = (item.Exon || []).map(exon => [exon.start - 1, exon.end]), coding = item.Translation ? [item.Translation.start - 1, item.Translation.end] : null;
-    return [item.id, { name: item.display_name, biotype: item.biotype, mane: item.MANE?.find(match => match.type === "MANE_Select")?.refseq_match || "", exons, span: coding, coding: coding ? transcriptShape({ minus, exons: [], coding: exons.map(([start, end]) => [Math.max(start, coding[0]), Math.min(end, coding[1])]).filter(([start, end]) => end > start) }).coding : [] }]; })); });
+// Ensembl's annotation through UCSC, which answers in under a second where Ensembl's own server can take thirty.
+const ensemblTranscripts = record => drawerRequest(`ensembl-transcripts:${record.gencodeId}`, async () => {
+  const track = async name => (await drawerJson(`https://api.genome.ucsc.edu/getData/track?genome=hg38;track=${name};chrom=${record.chromosome};start=${record.start - 1};end=${record.end}`))[name] || [];
+  const [known, mane] = await Promise.all([track("knownGene"), track("mane").catch(() => [])]), select = new Map(mane.filter(item => item.maneStat === "MANE Select").map(item => [item.name.split(".")[0], item.ncbiId])), list = text => text.split(",").filter(Boolean).map(Number);
+  return new Map(known.filter(item => item.name.startsWith("ENST")).map(item => { const id = item.name.split(".")[0], minus = item.strand === "-", sizes = list(item.blockSizes), exons = list(item.chromStarts).map((start, i) => [item.chromStart + start, item.chromStart + start + sizes[i]]), span = item.thickEnd > item.thickStart ? [item.thickStart, item.thickEnd] : null;
+    return [id, { biotype: item.transcriptType, mane: select.get(id) || "", exons, span, coding: span ? transcriptShape({ minus, exons: [], coding: exons.map(([start, end]) => [Math.max(start, span[0]), Math.min(end, span[1])]).filter(([start, end]) => end > start) }).coding : [] }]; }));
+});
+// Numbers such as 201 are only on Ensembl's server.
+async function ensemblNumbers(ids) {
+  const response = await fetch("https://rest.ensembl.org/lookup/id?content-type=application/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }), signal: AbortSignal.timeout(20000) }); if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const found = await response.json(); return Object.fromEntries(ids.map(id => [id, found[id]?.display_name?.split("-").at(-1) || id]));
+}
 /*
  * Isoforms that RefSeq lacks. Only complete ones that GTEx finds expressed are added, and only if every exon, splice site and the
  * protein fit this genome. They are kept in the browser, so a gene has them at once the next time.
  */
-const ensemblStore = "genome-atlas-ensembl-isoforms-v1", ensemblIsoforms = new Map(), ensemblSearches = new Map();
+const ensemblStore = "genome-atlas-ensembl-isoforms-v2", ensemblIsoforms = new Map(), ensemblSearches = new Map();
 const ensemblLabel = id => { for (const { names } of ensemblIsoforms.values()) if (names[id]) return `Ensembl ${names[id]}`; return `Ensembl ${id}`; };
 function restoreEnsemblIsoforms() {
   try { for (const [key, entry] of Object.entries(JSON.parse(localStorage.getItem(ensemblStore) || "{}"))) { const gene = state.genesById.get(key.split(":")[1]?.toLowerCase()); if (gene && `${gene[0]}:${gene[5]}` === key) ensemblIsoforms.set(key, { gene, ...entry }); } } catch { /* The next look-up finds them again. */ }
@@ -4264,7 +4284,7 @@ function addEnsemblIsoforms(gene) {
 }
 async function findEnsemblIsoforms(gene) {
   const { id, record } = await gtexExpression(gene), chr = state.data.chromosomes.find(item => item.name === gene[0]), none = { rows: [], names: {} };
-  const [measured, shapes, known] = await Promise.all([gtexTranscripts(id), gtexShapes(id), ensemblTranscripts(id.split(".")[0])]);
+  const [measured, shapes, known] = await Promise.all([gtexTranscripts(id), gtexShapes(id), ensemblTranscripts(record)]);
   loadFeatureTiles(chr, gene[1], gene[2]); for (let i = 0; i < 80 && !geneAnnotationTilesReady(chr, gene); i++) await new Promise(resolve => setTimeout(resolve, 250));
   if (!geneAnnotationTilesReady(chr, gene)) throw new Error("Annotation unavailable");
   const mine = (state.featuresByChr.get(gene[0]) || []).filter(feature => feature[0] === "t" && feature[3] === gene[5]).map(tx => { const parts = transcriptFeatures(gene[0], tx[4]), spans = kinds => parts.filter(part => kinds.includes(part[0])).map(part => [part[1], part[2]]); return { id: tx[4], label: tx[4], shape: transcriptShape({ exons: spans("e"), coding: spans("cz"), minus: tx[7] === "-" }) }; });
@@ -4276,10 +4296,37 @@ async function findEnsemblIsoforms(gene) {
   for (const item of wanted) {
     const short = item.id.split(".")[0], info = known.get(short), placed = placeTranscript({ exons: info.exons, coding: info.span, minus: gene[3] === "-", source: { start, dna: source.dna.toUpperCase() }, target: { start: from, dna: target.toUpperCase() } });
     // An exon across two known ones would fuse them on the map.
-    if (placed.error || placed.exons.some(([a, b]) => blocks.filter(block => block.start <= b && block.end >= a).length > 1)) { console.info(`${info.name} was not added: ${placed.error || "an exon joins two others"}`); continue; }
-    rows.push(...transcriptRows({ id: short, gene: gene[4], strand: gene[3], ...placed }).map(row => { row[3] = gene[5]; return row; })); names[short] = info.name?.replace(`${gene[4]}-`, "") || short;
+    if (placed.error || placed.exons.some(([a, b]) => blocks.filter(block => block.start <= b && block.end >= a).length > 1)) { console.info(`${short} was not added: ${placed.error || "an exon joins two others"}`); continue; }
+    rows.push(...transcriptRows({ id: short, gene: gene[4], strand: gene[3], ...placed }).map(row => { row[3] = gene[5]; return row; })); names[short] = short;
   }
-  return { rows, names };
+  return { rows, names: rows.length ? await ensemblNumbers(Object.keys(names)).catch(() => names) : names };
+}
+// Conserved TargetScan sites, which are on GRCh37, with the sequence around them, and the microRNAs that miRTarBase lists for the gene.
+const microRnaSites = gene => drawerRequest(`mirna:${gene[5]}`, async () => {
+  const row = await hgncRecord(gene).catch(() => null), hits = (await drawerJson(`https://mygene.info/v3/query?q=${encodeURIComponent(row?.ensembl ? `ensembl.gene:${row.ensembl}` : `symbol:${gene[4]}`)}&species=human&fields=genomic_pos_hg19,symbol`)).hits || [], place = hits.flatMap(hit => hit.genomic_pos_hg19 || []).find(item => /^(\d+|X|Y)$/.test(item.chr));
+  const [answer, map] = await Promise.all([place ? drawerJson(`https://api.genome.ucsc.edu/getData/track?genome=hg19;track=targetScanMiRnaSitesV72;chrom=chr${place.chr};start=${Math.max(0, place.start - 5000)};end=${place.end + 5000}`) : {}, drawerJson(`https://maayanlab.cloud/Enrichr/genemap?gene=${encodeURIComponent(gene[4])}&json=true&setup=true`).catch(() => null)]);
+  const symbols = new Set([gene[4], ...(row?.aliases || []), ...hits.map(hit => hit.symbol)]), sites = (answer.targetScanMiRnaSitesV72 || []).filter(item => item.blockCount === 1 && symbols.has(item.name.split(":")[0])).map(item => ({ name: item.name.split(":")[1], start: item.chromStart, end: item.chromEnd, score: item.targetScanScore }));
+  let source = null; if (sites.length) { const start = Math.max(0, Math.min(...sites.map(site => site.start)) - 60), end = Math.max(...sites.map(site => site.end)) + 60; source = { start, dna: (await drawerJson(`https://api.genome.ucsc.edu/getData/sequence?genome=hg19;chrom=chr${place.chr};start=${start};end=${end}`)).dna.toUpperCase() }; }
+  return { sites, source, tested: [...new Set(((map?.gene || map)?.miRTarBase_2017 || []).filter(name => name.startsWith("hsa-")))].sort((a, b) => a.localeCompare(b, "en", { numeric: true })) };
+});
+async function loadGeneRegulation(gene, transcripts) {
+  const target = geneDrawerContent.querySelector("[data-regulation-detail]"); if (!target || target.dataset.requested) return;
+  const say = text => { target.innerHTML = '<p class="xp-wait"></p>'; target.firstChild.textContent = text; }, minus = gene[3] === "-";
+  if (!transcripts.length) { say("Transcript annotations are still loading."); return; }
+  target.dataset.requested = "true"; const chosen = defaultTranscriptId(gene), unique = new Map(), names = proteinDiagramSession(gene).names;
+  for (const tx of transcripts.toSorted((a, b) => (b[4] === chosen) - (a[4] === chosen))) { const parts = utr3Parts(transcriptFeatures(gene[0], tx[4]) || [], minus), key = parts.join("|"); if (parts.length && !unique.has(key)) unique.set(key, { id: tx[4], label: `${names?.get(tx[4])?.label ? `${names.get(tx[4]).label}, ` : ""}${tx[4]}`, parts, transcript: tx }); }
+  if (!unique.size) { say(`${gene[4]} has no annotated 3′ UTR.`); return; }
+  say("Loading microRNA sites…");
+  try {
+    const { sites, source, tested } = await microRnaSites(gene), merged = []; for (const [start, end] of [...unique.values()].flatMap(utr => utr.parts).sort((a, b) => a[0] - b[0])) { const last = merged.at(-1); if (last && start <= last[1] + 200) last[1] = Math.max(last[1], end); else merged.push([start, end]); }
+    const regions = sites.length ? await Promise.all(merged.map(async ([start, end]) => ({ start: start - 50, dna: (await fetchTranscriptRange(gene[0], Math.max(0, start - 50), end + 50)).toUpperCase() }))) : [];
+    const placed = mergeSites(sites).flatMap(site => { const at = placeSite(site.start, site.end, source, regions); return at ? [{ ...site, start: at[0], end: at[1], tested: familyMembers(site.name, tested) }] : []; });
+    if (!target.isConnected || state.drawerGene?.[5] !== gene[5]) return;
+    const utrs = [...unique.values()].map(({ id, label, parts, transcript }) => { const length = parts.reduce((sum, [start, end]) => sum + end - start, 0), order = minus ? [...parts].reverse() : parts; let at = 0; const junctions = order.slice(0, -1).map(([start, end]) => at += end - start);
+      return { id, label, length, junctions, transcript, sites: placed.flatMap(site => { const offset = utrOffset(parts, minus, minus ? site.end - 1 : site.start); return offset === null || utrOffset(parts, minus, minus ? site.start : site.end - 1) === null ? [] : [{ ...site, offset, size: site.end - site.start }]; }) }; });
+    renderRegulation(target, { symbol: gene[4], color: transcriptColors.utr3, utrs, tested, selected: state.selectedTranscript, sources: [{ name: "TargetScan 7.2", url: `https://www.targetscan.org/cgi-bin/targetscan/vert_72/targetscan.cgi?species=Human&gid=${encodeURIComponent(gene[4])}` }, { name: "miRTarBase 2017", url: "https://mirtarbase.cuhk.edu.cn/" }],
+      openSite: (site, utr) => { selectGeneTranscript(gene, utr.id); setDrawerMaximized(false); const feature = ["e", site.start, site.end, gene[5], utr.id, site.name, "microRNA site", gene[3]]; if (showIntervalInMap(gene, site.start, site.end)) activateFeature(feature); } });
+  } catch (error) { console.warn("MicroRNA sites unavailable", error); if (!target.isConnected) return; say("MicroRNA sites could not be loaded. "); target.firstChild.append(Object.assign(document.createElement("button"), { type: "button", className: "xp-link", textContent: "Try again", onclick() { delete target.dataset.requested; void loadGeneRegulation(gene, transcripts); } })); }
 }
 async function loadGeneExpression(gene) {
   const target = geneDrawerContent.querySelector("[data-expression-detail]");
@@ -4295,17 +4342,19 @@ async function loadGeneExpression(gene) {
     renderExpression(target, { light: () => themeName === "light", openGene: openDrawerGene,
       data: { symbol: gene[4], medians, summed, names: new Map(tissues.map(item => [item.tissueSiteDetailId, item.tissueSiteDetail])), samples: new Map(tissues.map(item => [item.tissueSiteDetailId, item.rnaSeqSampleSummary?.totalCount])) },
       sources: { gtex: { name: "GTEx v8", url: `https://gtexportal.org/home/gene/${ensembl}`, detail: `, ${id}` }, hpa: { name: "Human Protein Atlas", url: `https://www.proteinatlas.org/${ensembl}` }, hgnc: { name: "HGNC gene groups", url: "https://www.genenames.org/data/genegroup/" }, ensembl: { name: "Ensembl", url: `https://www.ensembl.org/Homo_sapiens/Gene/Summary?g=${ensembl}` },
-        tabula: { name: "Tabula Sapiens", url: `https://cells.ucsc.edu/?ds=tabula-sapiens+all&gene=${encodeURIComponent(gene[4])}`, detail: ", through UCSC" }, development: { name: "Expression Atlas", url: "https://www.ebi.ac.uk/gxa/experiments/E-MTAB-6814/Results", detail: ", E-MTAB-6814, Cardoso-Moreira et al. 2019" }, nuclei: { name: "GTEx single-nucleus pilot", url: "https://gtexportal.org/home/singleCellOverviewPage" } },
+        tabula: { name: "Tabula Sapiens", url: `https://cells.ucsc.edu/?ds=tabula-sapiens+all&gene=${encodeURIComponent(gene[4])}`, detail: ", through UCSC" }, development: { name: "Expression Atlas", url: "https://www.ebi.ac.uk/gxa/experiments/E-MTAB-6814/Results", detail: ", E-MTAB-6814, Cardoso-Moreira et al. 2019" }, brainspan: { name: "Allen Institute, BrainSpan", url: "https://www.brainspan.org/" }, bodytime: { name: "Talamanca et al. 2023", url: "https://www.science.org/doi/10.1126/science.add0846", detail: " for the time of each donor" }, nuclei: { name: "GTEx single-nucleus pilot", url: "https://gtexportal.org/home/singleCellOverviewPage" } },
       settings: { family: value => { expressionFamilyChoice = value; }, mode: loadAtlasSetting("expression-order", "value"), log: loadAtlasSetting("expression-log", "false") === "true", dataset: loadAtlasSetting("expression-data", "combined"), save: (key, value) => saveAtlasSetting({ mode: "expression-order", log: "expression-log", dataset: "expression-data" }[key], value) },
       load: {
-        spread: cached("spread", async () => { const groups = new Map(); for (const row of (await drawerJson(gtexUrl("expression/geneExpression", [id], "&itemsPerPage=250"))).data || []) groups.set(row.tissueSiteDetailId, [...(groups.get(row.tissueSiteDetailId) || []), ...(row.data || [])]);
-          if (!groups.size) throw new Error("No samples"); return new Map([...groups].map(([tissue, values]) => [tissue, quartiles(values)]).filter(([, value]) => value)); }),
+        spread: cached("spread", async () => { const groups = await gtexSamples(id); return new Map([...groups].map(([tissue, values]) => [tissue, quartiles(values)]).filter(([, value]) => value)); }),
         family: show => expressionFamily(gene, id, medians, summed, show), hpa: () => hpaExpression(ensembl), tabula: () => tabulaSapiens(record),
         isoforms: async show => { const read = async () => ({ mine: await namedIsoformShapes(gene), other: await gtexShapes(id) }); const first = await read(); show(first); return await addEnsemblIsoforms(gene).catch(() => false) ? read() : first; },
         transcripts: () => gtexTranscripts(id),
         // Ensembl can take over ten seconds. The figure is already there and only its row names wait.
-        names: () => ensemblTranscripts(ensembl),
+        names: () => ensemblTranscripts(record),
         development: cached("development", async () => developmentSeries(await drawerJson(`https://www.ebi.ac.uk/gxa/json/baseline_experiments?geneQuery=${encodeURIComponent(JSON.stringify([{ value: ensembl }]))}&source=DEVELOPMENTAL_STAGE`))),
+        brain: cached("brain", async () => { const atlas = criteria => drawerJson(`https://api.brain-map.org/api/v2/data/query.json?criteria=${encodeURIComponent(criteria)}`), number = (await atlas(`model::Gene,rma::criteria,[ensembl_id$eq'${ensembl}'],rma::options[only$eq'genes.id']`)).msg?.[0]?.id;
+          return number ? brainSeries((await atlas(`service::dev_human_expression[set$eq'rna_seq_genes'][probes$eq${number}]`)).msg) : []; }),
+        rhythm: cached("rhythm", async () => { const [samples, times] = await Promise.all([gtexSamples(id), drawerRequest("gtex-body-time", async () => new Map(Object.entries((await drawerJson("./src/gtex-body-time.json?v=1")).tissues).map(([tissue, text]) => [tissue, decodeTimes(text)])))]); return dailyRhythms(samples, times); }),
         // Averages of a few nuclei are noise, so small groups are left out.
         cells: cached("cells", async () => ((await drawerJson(`https://gtexportal.org/api/v2/expression/singleNucleusGeneExpression?gencodeId=${encodeURIComponent(id)}&datasetId=gtex_snrnaseq_pilot&itemsPerPage=250`)).data || []).map(row => ({ tissue: row.tissueSiteDetailId,
           cells: (row.cellTypes || []).map(cell => ({ name: cell.cellType, mean: Number(cell.meanWithZeros) || 0, nuclei: cell.count + cell.numZeros, share: cell.count / Math.max(1, cell.count + cell.numZeros) })).filter(cell => cell.nuclei >= 50).sort((a, b) => b.mean - a.mean) }))),
@@ -4988,7 +5037,7 @@ function nameNoncodingIsoforms(gene, transcripts, names) {
   const first = defaultTranscriptId(gene), rows = sortedTranscriptRows(new Map(transcripts.map(tx => [tx[4], tx]))).map(([, tx]) => tx)
     .filter(tx => !isEnsembl(tx[4]) && !(transcriptFeatures(gene[0], tx[4]) || []).some(feature => feature[0] === "c")).sort((a, b) => (b[4] === first) - (a[4] === first) || /^XR_/.test(a[4]) - /^XR_/.test(b[4]));
   for (const [index, tx] of rows.entries()) names.set(tx[4], { label: `Noncoding ${index + 1}`, sequence: "", predicted: /^XR_/.test(tx[4]) });
-  for (const tx of transcripts) if (isEnsembl(tx[4])) names.set(tx[4], { ...names.get(tx[4]), label: ensemblLabel(tx[4]), sequence: names.get(tx[4])?.sequence || "", shared: 1 });
+  for (const tx of transcripts) if (isEnsembl(tx[4])) names.set(tx[4], { ...names.get(tx[4]), label: names.get(tx[4])?.reviewed ? `${names.get(tx[4]).reviewed} (Ensembl)` : ensemblLabel(tx[4]), sequence: names.get(tx[4])?.sequence || "", shared: 1 });
   return names;
 }
 const isPredicted = transcript => /^XM_/.test(transcript[4]);
@@ -5143,7 +5192,7 @@ function renderProteinPane(gene, transcripts, host = null) {
     const scale = Math.max(1, ...[...rows.keys()].map(sequence => sequence.length));
     if (scale !== session.scale) { session.scale = scale; for (const row of rows.values()) row.diagram.draw(); }
     showCount(); updateSelection();
-    for (const [sequence, row] of rows) for (const tx of row.proteinMembers) if (isEnsembl(tx[4])) names.set(tx[4], { ...names.get(tx[4]), sequence, owner: "", protein: row.name, accession: row.accession });
+    for (const [sequence, row] of rows) for (const tx of row.proteinMembers) if (isEnsembl(tx[4])) names.set(tx[4], { ...names.get(tx[4]), sequence, owner: "", protein: row.name, accession: row.accession, reviewed: session.official.has(sequence) && row.proteinMembers.every(member => isEnsembl(member[4])) ? row.name : "" });
     session.names = settled ? nameNoncodingIsoforms(gene, transcripts, names) : null;
     for (const link of list.querySelectorAll("[data-transcript]")) link.textContent = transcriptIsoformTitle(session, link.dataset.transcript);
     refreshIsoformNames();
@@ -5209,6 +5258,8 @@ function setDrawerTab(tab) {
     if (valid === "isoforms") { renderInclusionMatrix(gene, features, listed); renderProteinPane(gene, listed); }
     if (valid === "overview") renderGeneOverview(gene, features, transcripts);
     if (valid === "expression") void loadGeneExpression(gene);
+    if (valid === "regulation") void loadGeneRegulation(gene, listed);
+    if (valid === "sequence") renderSequencePane(gene, listed);
     if (valid === "protein") renderProteinPane(gene, listed);
     if (valid === "sequence" || valid === "protein") {
       const selected = transcripts.find(tx => tx[4] === state.selectedTranscript);

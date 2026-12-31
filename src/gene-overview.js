@@ -66,3 +66,23 @@ export function describeFromAnnotation(gene, kind, band, genes) {
   if (nearest.gene && !spanning.some(other => /^protein.coding$/i.test(other[6]))) sentences.push(`The nearest named protein-coding gene is ${nearest.gene[4]}, ${distance(nearest.gap)} away.`);
   return sentences.join(" ");
 }
+
+const evidenceNames = { genetic_association: "genetics", genetic_literature: "genetics", somatic_mutation: "tumor mutations", clinical: "drugs", known_drug: "drugs", affected_pathway: "pathways", animal_model: "mouse models", rna_expression: "expression", literature: "papers" };
+const stages = [["APPROV", 5, "Approved"], ["PHASE_4", 4, "Phase 4"], ["PHASE_3", 3, "Phase 3"], ["PHASE_2", 2, "Phase 2"], ["PHASE_1", 1, "Phase 1"]];
+/** Short facts from an Open Targets answer. */
+export function targetFacts(target) {
+  const loss = (target.geneticConstraint || []).find(item => item.constraintType === "lof"), classes = new Map();
+  for (const { label } of (target.mousePhenotypes || []).flatMap(item => item.modelPhenotypeClasses || [])) { const name = label.replace(/ phenotype$/, "").replace("growth/size/body region", "growth and size").replace("vision/eye", "eye").replace("behavior/neurological", "behavior").replaceAll("/", " and "); if (!/^(normal|cellular)$/.test(name)) classes.set(name, (classes.get(name) || 0) + 1); }
+  const drugs = new Map(); for (const { drug, maxClinicalStage } of target.drugAndClinicalCandidates?.rows || []) { if (!drug?.name) continue; const [, rank, stage] = stages.find(([key]) => String(maxClinicalStage).startsWith(key)) || ["", 0, "Early stage"]; if (!drugs.has(drug.id) || drugs.get(drug.id).rank < rank) drugs.set(drug.id, { id: drug.id, name: drug.name[0] + drug.name.slice(1).toLowerCase(), rank, stage }); }
+  return { type: (target.targetClass || []).map(item => item.label).findLast(label => !/unclassified/i.test(label)) || "", pathways: unique((target.pathways || []).map(item => item.pathway)).map(name => ({ name, id: target.pathways.find(item => item.pathway === name).pathwayId })),
+    // gnomAD advises LOEUF below 0.6 for its fourth version.
+    tolerance: loss && Number.isFinite(loss.oeUpper) ? { text: loss.oeUpper < .6 ? "Poorly tolerated in people" : loss.oeUpper < 1 ? "Partly tolerated in people" : "Tolerated in people", detail: `gnomAD finds ${Math.round(loss.oe * 100)}% of the gene-breaking variants expected by chance (LOEUF ${loss.oeUpper.toFixed(2)})` } : null,
+    drugs: [...drugs.values()].sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name)), mice: [...classes].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name]) => name) };
+}
+/** Curated genetic diseases, and what else Open Targets links to the gene by more than papers. Measurements such as height are not diseases. */
+export function diseaseFacts(curated, target) {
+  const plainName = text => text.toLowerCase().replace(/[^a-z0-9]/g, ""), known = new Set(curated.map(item => plainName(item.name)));
+  const linked = (target?.associatedDiseases?.rows || []).filter(row => !known.has(plainName(row.disease.name)) && !(row.disease.therapeuticAreas || []).every(area => /measurement|biological.process|phenotype/i.test(area.name)) && row.datatypeScores.some(item => item.id !== "literature"))
+    .map(row => ({ id: row.disease.id, name: row.disease.name[0].toUpperCase() + row.disease.name.slice(1), score: row.score, evidence: unique([...row.datatypeScores].sort((a, b) => b.score - a.score).map(item => evidenceNames[item.id])).slice(0, 3) }));
+  return { causes: curated, linked };
+}
