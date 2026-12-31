@@ -59,3 +59,26 @@ export function peptideMolecularWeight(sequence) {
   }
   return mass;
 }
+
+export function junctionCodon(codon, strand) {
+  if (codon.length !== 3) return null;
+  const direction = strand === "-" ? -1 : 1, runs = [[codon[0]]], junctions = [];
+  for (let i = 1; i < codon.length; i++) {
+    const before = codon[i - 1], after = codon[i];
+    if (after - before === direction) runs.at(-1).push(after);
+    else {
+      junctions.push({ donor: before + Number(direction > 0), acceptor: after + Number(direction < 0) });
+      runs.push([after]);
+    }
+  }
+  if (!junctions.length) return null;
+  // For three single-base exons, use the middle exon and expose both partners.
+  const anchor = runs.find(run => run.length === 2) || runs[1];
+  const center = anchor.reduce((sum, bp) => sum + bp, 0) / anchor.length + .5;
+  const partners = junctions.flatMap(({ donor, acceptor }) => {
+    const first = anchor.includes(donor - Number(direction > 0));
+    const second = anchor.includes(acceptor - Number(direction < 0));
+    return first ? [acceptor] : second ? [donor] : [];
+  });
+  return { codon, center, anchor, junctions, partners, key: codon.join(":") };
+}

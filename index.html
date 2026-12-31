@@ -8,6 +8,71 @@
 <style>
 :root{color-scheme:dark;--bg:#090d12;--ink:#e7edf2;--muted:#9ba8b2;--panel:#101820dd;--line:#34424b;--mint:#70d8bd}*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font:13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif}canvas{display:block}.stage{position:fixed;inset:0;width:100vw;height:100vh}.glass{border:1px solid #34424be0;border-radius:9px;background:var(--panel);box-shadow:0 8px 24px #0004;backdrop-filter:blur(12px)}.searchbox{width:min(330px,52vw);height:40px;display:flex;align-items:center;gap:8px;padding:0 11px}.searchbox span{font-size:15px;color:#99a6af}.searchbox input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:var(--ink);font:inherit}.searchbox input::placeholder{color:#87939c}.tool{height:40px;padding:0 10px;border:1px solid #34424be0;border-radius:9px;background:var(--panel);color:#dce4e9;font:inherit}.icon{width:40px;height:40px;padding:0;font-size:17px;cursor:pointer}.search-results{position:absolute;left:0;top:46px;width:min(400px,80vw);max-height:55vh;overflow:auto;display:none;padding:5px}.result{display:block;width:100%;text-align:left;border:0;border-radius:6px;background:transparent;color:var(--ink);padding:8px 9px;cursor:pointer}.result:hover,.result:focus{background:#26343e}.result small{display:block;color:var(--muted);margin-top:2px}.select{max-width:190px}.state{position:fixed;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 16px;border:1px solid var(--line);border-radius:9px;background:#111a22ee;color:#b9c4cb;box-shadow:0 14px 40px #0007;pointer-events:none}.state:empty{display:none}.minimap{position:fixed;z-index:3;right:16px;bottom:16px;width:184px;height:128px;padding:7px;border:1px solid #34424be0;border-radius:9px;background:#101820d9;box-shadow:0 8px 24px #0004;backdrop-filter:blur(10px);cursor:pointer}.minimap canvas{width:100%;height:100%}.context{position:fixed;z-index:4;left:16px;bottom:16px;max-width:min(360px,70vw);display:none;padding:11px 13px}.context.show{display:block}.context strong{display:block;font-size:14px;margin-bottom:3px}.context span{color:var(--muted)}.hidden{display:none!important}@media(max-width:680px){.searchbox{width:min(250px,58vw)}.tool{height:38px;padding:0 7px}.icon{width:38px;padding:0}.minimap{width:132px;height:96px;right:8px;bottom:8px}.context{left:8px;bottom:8px;max-width:58vw}}
 .context:has(.region-catalog){max-height:min(72vh,680px);max-width:min(440px,84vw);overflow:hidden}.context.molecular-context{top:126px;bottom:auto;left:auto;right:16px;max-height:min(250px,30vh);overflow:auto}.region-filter{width:100%;margin:8px 0 4px;padding:7px 9px;border:1px solid #34424b;border-radius:6px;background:#0b1117;color:#e7edf2;font:inherit}.region-catalog{max-height:min(48vh,440px);overflow:auto;overscroll-behavior:contain}.region-catalog .result{padding:6px 7px}.region-catalog small{font-size:10px}
+.isoform-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
+.matrix-key { display:flex; flex-wrap:wrap; gap:9px; color:var(--muted); font-size:10px; margin:4px 0; }
+.matrix-key span { display:inline-flex; align-items:center; gap:4px; }
+.matrix-key i { width:10px; height:10px; display:inline-block; }
+.isoform-toolbar .isoforms { flex:1; min-width:170px; max-width:390px; }
+[data-inclusion-matrix] { max-height:clamp(90px, calc(var(--drawer-height) - 150px), 360px); overflow:auto; border:1px solid var(--line); background:var(--panel); }
+.inclusion-table { position:relative; min-width:100%; font:10px system-ui; }
+.inclusion-header { display:flex; position:sticky; top:0; height:30px; z-index:3; background:var(--panel); }
+.inclusion-corner, .inclusion-accession { box-sizing:border-box; position:sticky; left:0; flex:0 0 160px; width:160px; background:var(--panel); color:var(--ink); border:0; border-right:1px solid var(--line); padding:6px; text-align:left; z-index:2; }
+.inclusion-corner { z-index:4; }
+.inclusion-column { flex:0 0 30px; width:30px; text-align:center; padding-top:8px; overflow:hidden; }
+.inclusion-body { position:relative; }
+.inclusion-row { display:flex; position:absolute; left:0; height:30px; width:100%; align-items:stretch; }
+.inclusion-accession { cursor:pointer; font:10px system-ui; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.inclusion-spacer { flex:none; }
+.inclusion-cell { position:relative; flex:0 0 30px; width:30px; height:30px; padding:0; border:1px solid var(--line); background:transparent; cursor:pointer; }
+.inclusion-part { position:absolute; top:5px; bottom:5px; }
+.inclusion-cell.retained::after { position:absolute; inset:5px 0; content:""; background:repeating-linear-gradient(135deg, transparent 0 4px, var(--ink) 4px 5px, transparent 5px 8px); opacity:.5; pointer-events:none; }
+.protein-groups { display:grid; gap:4px; margin:6px 0; }
+.protein-groups > button { display:grid; grid-template-columns:minmax(150px, 1fr) minmax(100px, 2fr); align-items:center; gap:8px; height:auto; min-height:34px; text-align:left; }
+.protein-copy-sequence { height:25px; margin:0 0 4px 8px; font-size:11px; }
+.protein-group { padding:5px; border:1px solid var(--line); border-radius:5px; }
+.protein-accession,.protein-copy { color:var(--ink); background:transparent; border:0; cursor:pointer; }
+.protein-copy { padding:2px 4px; color:var(--muted); }
+.protein-domain-scroll { overflow-x:auto; margin:5px 0; }
+.protein-domain-scroll svg { display:block; width:100%; min-width:620px; font:11px system-ui; fill:var(--ink); }
+.protein-domain-scroll svg.protein-diagram-interactive { min-width:0; cursor:grab; touch-action:pan-y; user-select:none; }
+.protein-domain-scroll svg.protein-diagram-interactive:active { cursor:grabbing; }
+.protein-zoom-controls { display:inline-flex; gap:3px; margin:3px 8px; }
+.protein-zoom-controls[hidden] { display:none; }
+.protein-zoom-controls button { height:25px; min-width:26px; padding:0 6px; font-size:12px; }
+.protein-row-heading, .protein-row-actions { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; }
+.protein-row-actions { justify-content:flex-start; }
+.protein-row-accession, .protein-excluded-summary { color:var(--muted); }
+.protein-transcript-details summary { cursor:pointer; font-size:11px; }
+.protein-exclusion { color:var(--ink); cursor:pointer; }
+.protein-exclusion:hover,.protein-exclusion:focus-visible { fill:var(--mint); color:var(--mint); }
+.protein-domain-backbone { stroke:var(--muted); stroke-width:2; }
+.protein-domain-leader { stroke:var(--muted); stroke-width:.8; }
+.protein-domain-label { fill:var(--bg); stroke:var(--muted); stroke-width:.7; }
+.protein-domain-block { stroke:var(--ink); stroke-width:.8; }
+.protein-domain-block.altered { stroke:var(--muted); stroke-dasharray:3 2; }
+.protein-group:has(.protein-domain-scroll) > .protein-architecture { display:none; }
+.protein-architecture { display:block; height:8px; background:var(--line); }
+.protein-architecture i { display:block; height:100%; background:#669be8; }
+.uniprot-architecture { position:relative; height:8px; margin:6px 0; background:var(--line); }
+.uniprot-architecture i { position:absolute; height:100%; background:#c69de0; }
+.expression-chart { max-height:45vh; overflow:auto; }
+.expression-group { display:inline-flex; gap:4px; align-items:center; margin:4px 8px; }
+.expression-legend { display:flex; align-items:center; gap:6px; font-size:10px; color:var(--muted); margin:4px 0; }
+.expression-legend i { width:100px; height:9px; background:linear-gradient(to right,rgba(39,158,151,.1),rgba(39,158,151,.95)); }
+.tissue-heatmap { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:4px; }
+.tissue-heatmap div { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; }
+.tissue-heatmap i { width:40px; height:16px; flex:none; }
+.transcript-heatmap { border-collapse:collapse; font-size:10px; }
+.transcript-heatmap th,.transcript-heatmap td { min-width:28px; height:22px; border:1px solid var(--line); }
+.transcript-heatmap thead th { min-width:100px; position:sticky; top:0; background:var(--panel); z-index:2; }
+.transcript-heatmap tbody th { position:sticky; left:0; background:var(--panel); z-index:1; }
+.expression-row { display:grid; cursor:pointer; list-style:none; grid-template-columns:minmax(130px, 230px) minmax(80px, 1fr) 100px; gap:8px; align-items:center; margin:4px 0; font-size:11px; }
+.expression-row div { background:var(--line); height:10px; }
+.expression-row i { display:block; height:100%; background:#63b7a9; }
+.expression-distribution { margin:4px 0 8px 8px; color:var(--muted); font-size:10px; }
+.expression-boxplot { position:relative; height:3px; margin:8px 4px; background:var(--muted); }
+.expression-boxplot i { position:absolute; top:-4px; height:11px; background:#63b7a9; }
+.expression-boxplot b { position:absolute; top:-5px; height:13px; width:2px; background:var(--ink); }
 </style>
 <style>.spatial-neighborhood{margin-top:7px;border-top:1px solid #34424b;padding-top:6px}.spatial-neighborhood>summary{cursor:pointer;color:#d4e0e5}.spatial-neighborhood-controls{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:6px 0}.spatial-neighborhood-controls label{display:flex;align-items:center;gap:5px;color:#aab7c0;font-size:10px}.spatial-neighborhood-controls .tool{height:28px}.spatial-neighborhood small{display:block;color:#8999a2;font-size:10px;margin-top:6px}.spatial-neighborhood-results{max-height:180px;overflow:auto;display:grid;gap:3px}.spatial-neighbor{height:auto;min-height:26px;text-align:left;padding:4px 7px;font-size:10px}.context.molecular-context{top:auto;bottom:154px;left:16px;right:auto;max-width:min(360px,42vw);max-height:min(220px,24vh)}@media(max-width:680px){.context.molecular-context{left:8px;right:auto;bottom:112px;max-width:62vw}}</style>
 <style>
@@ -66,6 +131,9 @@ html[data-theme="light"] .track-row{background:#fff8}
   transform: translateY(-10px);
 }
 #gene-drawer.open { transform: translateY(0); }
+#gene-drawer.maximized { top: 0; bottom: 0; height: 100dvh; border-radius: 0; z-index: 50; }
+#gene-drawer.maximized #gene-drawer-resize { display: none; }
+.gene-drawer .set-actions a.tool { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
 #gene-drawer-resize { top: auto; bottom: 0; }
 #atlas {
   --drawer-space: 0px;
@@ -203,7 +271,7 @@ html[data-theme="light"] .settings-search { background: #fff8; }
   </div>
   <div class="minimap"><canvas id="mini" aria-label="Genome navigator"></canvas></div>
 </div>
-<div class="context glass" id="context"></div><aside id="gene-drawer" class="gene-drawer glass" aria-hidden="true" aria-label="Gene information drawer"><header class="gene-drawer-header"><div id="gene-drawer-heading"></div><button type="button" class="tool drawer-close" id="gene-drawer-close" aria-label="Close gene information">×</button></header><nav class="drawer-tabs" role="tablist" aria-label="Gene information"><button class="drawer-tab active" role="tab" data-drawer-tab="overview">Overview</button><button class="drawer-tab" role="tab" data-drawer-tab="isoforms">Isoforms</button><button class="drawer-tab" role="tab" data-drawer-tab="protein">Protein</button><button class="drawer-tab" role="tab" data-drawer-tab="expression">Expression</button><button class="drawer-tab" role="tab" data-drawer-tab="regulation">Regulation</button><button class="drawer-tab" role="tab" data-drawer-tab="sequence">Sequence</button></nav><div class="gene-drawer-scroll"><div id="gene-drawer-content"></div></div><div id="gene-drawer-resize" class="gene-drawer-resize" role="separator" aria-orientation="horizontal" aria-label="Resize gene information drawer"></div></aside><div class="state" id="state">Loading T2T reference…</div><div class="glass" id="perf-overlay" hidden></div>
+<div class="context glass" id="context"></div><aside id="gene-drawer" class="gene-drawer glass" aria-hidden="true" aria-label="Gene information drawer"><header class="gene-drawer-header"><div id="gene-drawer-heading"></div><button type="button" class="tool drawer-close" id="gene-drawer-maximize" aria-label="Maximize gene information" title="Maximize gene information">□</button><button type="button" class="tool drawer-close" id="gene-drawer-close" aria-label="Close gene information">×</button></header><nav class="drawer-tabs" role="tablist" aria-label="Gene information"><button class="drawer-tab active" role="tab" data-drawer-tab="overview">Overview</button><button class="drawer-tab" role="tab" data-drawer-tab="isoforms">Isoforms</button><button class="drawer-tab" role="tab" data-drawer-tab="protein">Protein</button><button class="drawer-tab" role="tab" data-drawer-tab="expression">Expression</button><button class="drawer-tab" role="tab" data-drawer-tab="regulation">Regulation</button><button class="drawer-tab" role="tab" data-drawer-tab="sequence">Sequence</button></nav><div class="gene-drawer-scroll"><div id="gene-drawer-content"></div></div><div id="gene-drawer-resize" class="gene-drawer-resize" role="separator" aria-orientation="horizontal" aria-label="Resize gene information drawer"></div></aside><div class="state" id="state">Loading T2T reference…</div><div class="glass" id="perf-overlay" hidden></div>
 <section class="settings-panel glass" id="settings-panel" hidden aria-label="Genome Atlas settings">
   <header class="settings-header"><strong>Settings</strong><button type="button" class="tool" id="settings-close" aria-label="Close settings">×</button></header>
   <label class="settings-search"><span aria-hidden="true">⌕</span><input type="search" id="settings-search" autocomplete="off" placeholder="Search settings…" aria-label="Search settings"></label>
@@ -222,7 +290,6 @@ html[data-theme="light"] .settings-search { background: #fff8; }
         <div class="setting-row" data-setting-row data-search="splice diagrams genes visible selected disabled architecture"><label for="setting-splice-mode">Splice diagrams</label><select class="tool" id="setting-splice-mode"><option value="all">All visible genes</option><option value="selected">Selected gene only</option><option value="off">Disabled</option></select></div>
         <div class="setting-row" data-setting-row data-search="splice junction labels branches"><label for="setting-splice-labels">Splice junction labels</label><input type="checkbox" id="setting-splice-labels"></div>
         <div class="setting-row" data-setting-row data-search="exon intron feature labels"><label for="setting-feature-labels">Exon and intron labels</label><input type="checkbox" id="setting-feature-labels"></div>
-        <div class="setting-row" data-setting-row data-search="individual transcript isoform tracks"><label for="setting-individual-transcripts">Individual transcript tracks</label><input type="checkbox" id="setting-individual-transcripts"></div>
         <div class="setting-row" data-setting-row data-search="splice lane spacing junction density"><label for="setting-splice-spacing">Splice lane spacing</label><select class="tool" id="setting-splice-spacing"><option value="8">Compact · 8 px</option><option value="14">Standard · 14 px</option><option value="18">Spacious · 18 px</option></select></div>
         <div class="setting-row" data-setting-row data-search="six reading frames sequence translation protein">
           <h3 style="grid-column:1/-1;margin:6px 0 0;font-size:12px">Sequence and translation</h3>
@@ -291,6 +358,6 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </section>
 <section class="nucleus-hud glass" id="nucleus-hud" hidden aria-label="Reconstructed genome model information"><header><strong>GM12878 · single-cell Dip-C model</strong><button class="tool" id="nucleus-reset" title="Reset nuclear overview">Reset</button></header><p class="nucleus-status" id="nucleus-status">Loading public reconstruction…</p><p>GSM3314363 · hg19 / GRCh37 · 20 kb nominal beads · hickit 3DG coordinates</p><p>Inferred single-cell chromatin coordinates; XYZ units and nuclear boundary are not calibrated. Sibling labels a/b are model homolog labels, not assigned parent-of-origin.</p><div class="nucleus-actions"><button class="tool" id="nucleus-isolate" disabled>Isolate selected chr</button><button class="tool" id="nucleus-show-all" disabled>Show all chr</button><span id="nucleus-selection" class="nucleus-status"></span></div><details class="spatial-neighborhood"><summary>Spatial neighborhood</summary><div class="spatial-neighborhood-controls"><label>Radius · fraction of model span <select id="spatial-radius" class="tool"><option value="0.025">0.025</option><option value="0.05" selected>0.05</option><option value="0.1">0.1</option></select></label><label>Chromosomes <select id="spatial-scope" class="tool"><option value="all">All</option><option value="same">Same only</option></select></label><button id="spatial-neighborhood-run" class="tool" disabled>Find nearby beads</button></div><div id="spatial-neighborhood-results"></div><small>Distances are relative model-coordinate units. The 20 kb bead interval is the model resolution, not a precise gene point. No Hi-C contact dataset is loaded; proximity is not evidence of interaction.</small></details><div id="nucleus-chromosomes" class="nucleus-chromosomes" aria-label="Chromosome color key and isolation"></div></section>
 <div class="nucleus-hover glass" id="nucleus-hover" hidden></div>
-<script type="module" src="./src/main.js?v=sequence-selection-contrast-20261230"></script>
+<script type="module" src="./src/main.js?v=gene-drawer-redesign-20261230"></script>
 </body>
 </html>
