@@ -1,6 +1,8 @@
 import { annotateSpliceSites } from "./splice-sites.js";
 import { groupSequenceMembers, inFrameMembers, mergeSequenceIntervals } from "./sequence-selection.js?v=bracketed-dna-20261230";
 import { transcriptPalettes, transcriptStyle, transcriptGlyph, transcriptFeaturesStyle, noncodingFillAlpha } from "./transcript-style.js";
+import { addToBasket, basketKey, parseBasket, proteinFasta } from "./protein-basket.js?v=distinct-20261231";
+import { proteinChanges, residueMap } from "./protein-changes.js?v=residue-map-20261230";
 import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js";
@@ -397,6 +399,9 @@ window.genomeAtlas = Object.freeze({
   },
   getSpliceGraphState() { return Object.freeze(state.spliceGraphStates.map(graph => Object.freeze({ ...graph }))); },
   getProteinResidueHits(frame) {
+    if (frame === "alternate") return state.alternateProteinTracks.flatMap(track => track.hits.map(hit => ({ aa: hit.aa, amino: track.assembled.protein[hit.aa],
+      transcript: track.transcript[4], position: hitProteinPosition(hit), point: hit.box ? { x: (hit.box.left + hit.box.right) / 2, y: (hit.box.top + hit.box.bottom) / 2 } :
+        { x: track.origin.x + track.normal.y * (hit.left + hit.right) / 2 + track.normal.x * (hit.top + hit.bottom) / 2, y: track.origin.y - track.normal.x * (hit.left + hit.right) / 2 + track.normal.y * (hit.top + hit.bottom) / 2 } })));
     const track = frame ? state.sequenceGrid?.frames.find(row => row.frame === frame) : state.proteinTrack;
     return track ? track.hits.map(hit => {
       const along = (hit.left + hit.right) / 2, across = (hit.top + hit.bottom) / 2;
@@ -1747,7 +1752,7 @@ function spliceExclusionsText(junction) {
 
 function excludedExonCartoon(junction, project, y, transcript) {
   return junction.excludedExons.map(exon => {
-    const { start, end, complete } = exon, x = project(start), width = project(end) - x;
+    const { start, end, complete } = exon, x = Math.min(project(start), project(end)), width = Math.abs(project(end) - project(start));
     return `<rect x="${x}" y="${y - 4}" width="${width}" height="8" fill="none" stroke="${transcriptColors.junction}" stroke-dasharray="${complete ? "3 2" : "1 2"}" data-feature="excluded" data-start="${start}" data-end="${end}" data-tx="${transcript}"><title>${exon.exonId} ${complete ? "complete" : "partial"} exclusion · ${start + 1}–${end} · ${transcript}</title></rect>`;
   }).join("");
 }
@@ -2978,17 +2983,8 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
       const proteinSide = geneSide(transcript[7]), row = translation.proteinRow;
       const map = assembled.cdsMap;
       ctx.font = proteinFont; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-      const aaMode = step >= 4.5 ? "letters" : step >= 1.1 ? "codon-blocks" : "coding-region";
-      if (aaMode === "coding-region") {
-        const cds = features.filter(feature => ["c", "s", "z"].includes(feature[0]) && feature[4] === transcript[4]);
-        clearSequenceStrip(seq.length);
-        for (const feature of cds) if (feature[2] > start && feature[1] < end) {
-          const left = Math.max(start, feature[1]), right = Math.min(end, feature[2]);
-          sequenceStripContext.fillStyle = feature[0] === "s" ? bioColors.transcript.alternative : feature[0] === "z" ? "#f0c779" : bioColors.transcript.coding;
-          sequenceStripContext.fillRect(left - start, 0, right - left, 1);
-        }
-        drawSequenceStrip(screenA, normal, seq.length, step, proteinSide * (75 + frameClearance) + .5, 5);
-      } else if (row) {
+      const aaMode = step >= 4.5 ? "letters" : "codon-blocks";
+      if (row) {
         // Visit codons by genomic overlap so visible parts of split codons can
         // render even if another part is beyond the viewport.
         const blocks = aaMode === "codon-blocks";
@@ -3000,7 +2996,7 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
         const selected = hiddenDiagnosticLayers.has("selection") ? [] : selectedResidues(liveSelection, "protein", transcript[4]);
         const ink = blocks ? null : translationInkExtents(translationMetrics(proteinFont), normal);
         if (blocks) clearSequenceStrip(seq.length);
-        const isHovered = codon => state.proteinHover?.row === "annotated" && hoveredBases && codon.every(bp => hoveredBases.has(bp));
+        const isHovered = codon => ["annotated", "traced"].includes(state.proteinHover?.row) && hoveredBases && codon.every(bp => hoveredBases.has(bp));
         const selectedSlots = hiddenDiagnosticLayers.has("selection") ? null :
           liveSelection?.groups?.find(group => group.aggregateId === transcript[3])?.slots;
         const chosen = (aa, position) => hasSelectedResidue(selected, aa) || selectedSlots?.has(position);
@@ -3071,7 +3067,51 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
             paintResidueHover(track, hit, aminoAcidColor(assembled.protein[hit.aa]), false);
           }
         }
-        const stack = new Map(), glyphs = new Map();
+        const stack = new Map(), glyphs = new Map(), offFrameBoxes = [], framed = new Set();
+        for (const alternate of protein.alternates || []) {
+          const { tx, assembled } = alternate, baseline = row.baseline + proteinSide * alternate.level * 21;
+          const track = { transcript: tx, assembled, map: assembled.cdsMap, aggregate: false, blocks, alternate: true, chr: chr.name, origin: screenA, normal,
+            exons: state.transcriptRenderCache.get(`${chr.name}:${tx[4]}`)?.exons || [], hits: [], cells: [] };
+          const chosenResidues = hiddenDiagnosticLayers.has("selection") ? [] : selectedResidues(liveSelection, "protein", tx[4]);
+          const from = Math.max(start, alternate.start), to = Math.min(end, alternate.end), extent = ink || { before: 6, after: 6 };
+          const line = (a, b, depth, color, width) => { const p = sequenceOffset(project(a), depth), q = sequenceOffset(project(b), depth);
+            ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); };
+          ctx.save(); ctx.globalAlpha *= .8;
+          line(from, to, baseline + (extent.after - extent.before) / 2, themeName === "light" ? "#f8fafb" : "#090d12", extent.before + extent.after + 4);
+          ctx.restore();
+          if (blocks) clearSequenceStrip(seq.length);
+          for (const aa of track.map.aminoIndicesInInterval(from, to)) {
+            const codon = proteinTrackCodon(track, aa), amino = assembled.protein[aa];
+            if (codon.length !== 3 || !amino) continue;
+            const position = proteinTrackPosition(track, aa), split = Boolean(junctionCodon(codon, tx[7]));
+            if (position <= alternate.start || position >= alternate.end) continue;
+            framed.add(`${position}:${amino}`);
+            const visible = codon.filter(bp => bp >= from && bp < to), color = aminoAcidColor(amino);
+            for (const bp of visible) {
+              const left = (bp - start) * step, cell = { aa, bp, codon, left, right: left + step, top: baseline - 6, bottom: baseline + 6 };
+              track.cells.push(cell);
+              if (!blocks) continue;
+              sequenceStripContext.fillStyle = color; sequenceStripContext.fillRect(bp - start, 0, 1, 1);
+              if (amino !== "*") track.hits.push(cell);
+            }
+            if (blocks || 3 * step < row.width + 3 || !visible.length) continue;
+            const { x, y } = sequenceOffset(project(position), baseline), glyph = ctx.measureText(amino), center = (position - start) * step, half = Math.min(9, 1.5 * step);
+            const box = { left: x - glyph.actualBoundingBoxLeft - 3, right: x + glyph.actualBoundingBoxRight + 3, top: y - glyph.actualBoundingBoxAscent - 3, bottom: y + glyph.actualBoundingBoxDescent + 3 };
+            const hit = { aa, bp: Math.floor(position), codon, box, position, left: center - half, right: center + half, top: baseline - extent.before - 1, bottom: baseline + extent.after + 1 };
+            offFrameBoxes.push(box);
+            if (amino !== "*") track.hits.push(hit);
+            if (hasSelectedResidue(chosenResidues, aa)) paintProteinSelection(track, hit);
+            if (split) { ctx.strokeStyle = "#d6b568"; ctx.lineWidth = 1; ctx.strokeRect(box.left, box.top, box.right - box.left, box.bottom - box.top); legendArchitecture.add("split-codon"); }
+            if ([tx[4], "traced"].includes(state.proteinHover?.row) && hoveredBases && codon.every(bp => hoveredBases.has(bp))) paintResidueHover(track, hit, color, true);
+            ctx.fillStyle = color; ctx.fillText(amino, x, y);
+          }
+          if (blocks) {
+            drawSequenceStrip(screenA, normal, seq.length, step, baseline, 12);
+            for (const hit of track.hits) if (hasSelectedResidue(chosenResidues, hit.aa)) paintProteinSelection(track, hit);
+          }
+          track.hits.sort((a, b) => a.left - b.left);
+          if (track.hits.length) { state.alternateProteinTracks.push(track); drewAminoAcids = true; }
+        }
         for (const option of [...options, ...activeSplits]) {
           if (!option.amino) continue;
           const key = `${option.center}:${option.amino}`;
@@ -3089,18 +3129,23 @@ function drawSequence(chr, lo, hi, localSequence, geometry, frameClearance, fram
           }
         }
         for (const option of [...glyphs.values()].sort((a, b) => a.center - b.center || (a.aa === undefined) - (b.aa === undefined) || a.amino.localeCompare(b.amino))) {
-          const level = stack.get(option.center) || 0;
+          // A residue read in another frame shares bases with a drawn codon, so it moves outward to a free row.
+          const { position, overlaps } = junctionSlot(track, option), glyph = ctx.measureText(option.amino);
+          if (overlaps && framed.has(`${option.center}:${option.amino}`)) continue;
+          let level = Math.max(stack.get(option.center) || 0, Number(overlaps || false)), baseline, point, box;
+          for (;; level++) {
+            baseline = row.baseline + proteinSide * level * 21;
+            point = sequenceOffset(project(option.center), baseline);
+            box = blocks ? { left: point.x - step, right: point.x + step, top: point.y - 6, bottom: point.y + 6 } :
+              { left: point.x - glyph.actualBoundingBoxLeft - 3, right: point.x + glyph.actualBoundingBoxRight + 3,
+                top: point.y - glyph.actualBoundingBoxAscent - 3, bottom: point.y + glyph.actualBoundingBoxDescent + 3 };
+            if (!overlaps || !offFrameBoxes.some(other => other.left < box.right && other.right > box.left && other.top < box.bottom && other.bottom > box.top)) break;
+          }
           stack.set(option.center, level + 1);
-          const baseline = row.baseline + proteinSide * level * 21;
-          const point = sequenceOffset(project(option.center), baseline);
-          const glyph = ctx.measureText(option.amino);
-          const box = blocks ? { left: point.x - step, right: point.x + step, top: point.y - 6, bottom: point.y + 6 } :
-            { left: point.x - glyph.actualBoundingBoxLeft - 3, right: point.x + glyph.actualBoundingBoxRight + 3,
-              top: point.y - glyph.actualBoundingBoxAscent - 3, bottom: point.y + glyph.actualBoundingBoxDescent + 3 };
+          if (overlaps) offFrameBoxes.push(box);
           if (box.right < 0 || box.left > canvas.clientWidth || box.bottom < 0 || box.top > canvas.clientHeight) continue;
           const center = (option.center - start) * step;
           const contributing = [...new Set(option.variants.flatMap(variant => variant.codon))];
-          const position = junctionSlot(track, option).position;
           const hit = { aa: option.aa, codon: contributing, option, position, box,
             left: center - 8, right: center + 8, top: baseline - 9, bottom: baseline + 9 };
           track.hits.push(hit);
@@ -3173,7 +3218,7 @@ function draw() {
   if (scheduledDraw) { cancelAnimationFrame(scheduledDraw); scheduledDraw = 0; }
   const drawStarted = performance.now();
   screenPointCache.clear();
-  state.unifiedFeatureHits = []; state.geneLabelHits = []; state.geneSpanHits = []; state.sequenceSpliceHits = []; state.architectureSpliceHits = []; state.proteinTrack = null; state.sequenceGrid = null;
+  state.unifiedFeatureHits = []; state.geneLabelHits = []; state.geneSpanHits = []; state.sequenceSpliceHits = []; state.architectureSpliceHits = []; state.proteinTrack = null; state.alternateProteinTracks = []; state.sequenceGrid = null;
   if (!state.data) return;
   if (!state.focus || state.viewpoint === "genome") {
     // Whole-genome mode has no molecular geometry. Clear reporting/cache state
@@ -3455,6 +3500,7 @@ function selectedSequenceAnchor(gene, chr) {
 function animateSearch(gene) {
   state.selected = gene; state.selectedFeature = null; state.userSelectedTranscript = false; state.selectedTranscript = defaultTranscriptId(gene);
   if (state.sequenceSelection?.kind !== "multi-feature") clearMolecularSelection();
+  state.tracedProtein = null;
   const chr = state.data.chromosomes.find(item => item.name === gene[0]); if (chr) pinGeneFeatureAnnotations(chr, gene);
   ensureTranscriptCatalog(gene[0]);
   openGeneDrawer(gene);
@@ -3488,6 +3534,12 @@ function selectGeneTranscript(gene, accession) {
   }
 }
 let inclusionResizeObserver = null;
+// Same order as the Protein tab once names are known: proteins together, noncoding transcripts last.
+function isoformOrder(session, transcripts) {
+  if (!session.names) return transcripts;
+  const order = new Map([...session.names.keys()].map((id, index) => [id, index]));
+  return transcripts.toSorted((a, b) => (order.get(a[4]) ?? 1e6) - (order.get(b[4]) ?? 1e6));
+}
 function renderInclusionMatrix(gene, features, transcripts) {
   const panel = geneDrawerContent.querySelector("[data-inclusion-matrix]");
   if (!panel) return;
@@ -3504,8 +3556,16 @@ function renderInclusionMatrix(gene, features, transcripts) {
     });
   });
   if (gene[3] === "-") columns.reverse();
-  const rows = sortedTranscriptRows(new Map(transcripts.map(tx => [tx[4], tx]))).map(([, tx]) => tx);
+  const catalogRows = sortedTranscriptRows(new Map(transcripts.map(tx => [tx[4], tx]))).map(([, tx]) => tx);
+  let rows = catalogRows;
+  const session = proteinDiagramSession(gene), rowHeight = 32, labelWidth = 336;
+  let columnWidth = 30;
   const related = new Map(rows.map(tx => [tx[4], transcriptFeatures(gene[0], tx[4])]));
+  // First and last exon column of each transcript. Between them, an empty column is a skipped exon.
+  const extent = new Map(rows.map(tx => {
+    const exons = related.get(tx[4]).filter(f => f[0] === "e"), used = columns.flatMap((col, i) => exons.some(exon => exon[1] < col.end && exon[2] > col.start) ? [i] : []);
+    return [tx[4], [used[0], used.at(-1)]];
+  }));
   const make = (tag, className, text) => {
     const el = document.createElement(tag); el.className = className;
     if (text !== undefined) el.textContent = text;
@@ -3513,23 +3573,45 @@ function renderInclusionMatrix(gene, features, transcripts) {
   };
   const table = make("div", "inclusion-table");
   const header = make("div", "inclusion-header");
-  header.style.width = `${160 + columns.length * 30}px`;
-  header.append(make("div", "inclusion-corner", "Transcript"));
+  const corner = make("div", "inclusion-corner"); corner.append(make("span", "", "Isoform"), make("span", "", "Transcript"), make("span", "", "Protein"));
+  header.append(corner);
   for (const col of columns) {
     const cell = make("div", "inclusion-column", col.id + col.segment);
     cell.title = `chr${gene[0]}:${col.start + 1}–${col.end} · ${col.end - col.start} bp`;
     header.append(cell);
   }
   const body = make("div", "inclusion-body");
-  body.style.width = header.style.width;
-  body.style.height = `${rows.length * 30}px`;
+  body.style.height = `${rows.length * rowHeight}px`;
   table.append(header, body); panel.replaceChildren(table); panel.dataset.ready = "true";
+  panel.refreshNames = () => {
+    rows = isoformOrder(session, catalogRows);
+    for (const option of geneDrawerContent.querySelector(".isoforms")?.options || []) option.textContent = `${transcriptIsoformTitle(session, option.value)}${option.value === defaultTranscriptId(gene) ? " · default" : ""}`;
+    delete body.dataset.range; drawRows();
+  };
+  function rowLabel(tx) {
+    const id = tx[4], name = session.names?.get(id), isDefault = id === defaultTranscriptId(gene), coding = related.get(id).some(f => f[0] === "c");
+    const label = make("div", "inclusion-label"), pick = make("button", "inclusion-accession"); pick.type = "button";
+    const title = make("strong", "", name ? name.label : coding ? transcriptLoadErrors.has(id) ? "Unavailable" : session.names ? "Unmatched" : "Matching…" : "Noncoding");
+    if (name?.owner) title.append(make("small", "", ` ${name.owner}`));
+    pick.append(title, make("span", "", id + (isDefault ? " ★" : "")));
+    pick.title = [name ? `${name.label}${name.owner ? ` (${name.owner})` : ""}` : "", id, isDefault && "default transcript", name?.predicted && "computationally predicted",
+      name?.shared > 1 && `${name.shared} transcripts encode this protein and differ outside its coding sequence`].filter(Boolean).join(" · ");
+    pick.onclick = () => { selectGeneTranscript(gene, id); showGeneContext(gene); draw(); };
+    label.append(pick);
+    if (name) {
+      const protein = make("button", "inclusion-protein", `${name.sequence.length.toLocaleString()} aa`); protein.type = "button";
+      protein.title = `Show ${name.protein} (${name.accession}) in the Protein tab`;
+      protein.onclick = () => { session.show = name.sequence; setDrawerTab("protein"); };
+      label.append(protein);
+    } else label.append(make("span", "inclusion-protein", "–"));
+    return label;
+  }
   function drawRows() {
-    const start = Math.max(0, Math.floor((panel.scrollTop - 30) / 30) - 3);
-    const end = Math.min(rows.length, Math.ceil((panel.scrollTop + panel.clientHeight) / 30) + 3);
-    const firstColumn = Math.max(0, Math.floor(panel.scrollLeft / 30) - 2);
-    const lastColumn = Math.min(columns.length, Math.ceil((panel.scrollLeft + panel.clientWidth - 160) / 30) + 3);
-    const range = `${start}:${end}:${firstColumn}:${lastColumn}`;
+    const start = Math.max(0, Math.floor((panel.scrollTop - rowHeight) / rowHeight) - 3);
+    const end = Math.min(rows.length, Math.ceil((panel.scrollTop + panel.clientHeight) / rowHeight) + 3);
+    const firstColumn = Math.max(0, Math.floor(panel.scrollLeft / columnWidth) - 2);
+    const lastColumn = Math.min(columns.length, Math.ceil((panel.scrollLeft + panel.clientWidth - labelWidth) / columnWidth) + 3);
+    const range = `${start}:${end}:${firstColumn}:${lastColumn}:${columnWidth}`;
     if (body.dataset.range === range) return;
     body.dataset.range = range;
     const fragment = document.createDocumentFragment();
@@ -3541,15 +3623,21 @@ function renderInclusionMatrix(gene, features, transcripts) {
         intron.retained && intron.retentionTranscripts.includes(tx[4]));
       const first = coding.length ? Math.min(...coding.map(f => f[1])) : null;
       const last = coding.length ? Math.max(...coding.map(f => f[2])) : null;
-      const line = make("div", "inclusion-row"); line.style.top = `${row * 30}px`;
-      const label = make("button", "inclusion-accession", tx[4] + (tx[4] === defaultTranscriptId(gene) ? " ★" : ""));
-      label.type = "button"; label.title = tx[4] === defaultTranscriptId(gene) ? "Reference transcript" : tx[4];
-      label.onclick = () => { selectGeneTranscript(gene, tx[4]); showGeneContext(gene); draw(); };
-      line.append(label);
-      const spacer = make("div", "inclusion-spacer"); spacer.style.width = `${firstColumn * 30}px`; line.append(spacer);
-      for (const col of columns.slice(firstColumn, lastColumn)) {
+      const line = make("div", "inclusion-row"); line.style.top = `${row * rowHeight}px`;
+      const sequence = session.names?.get(tx[4])?.sequence, above = row && session.names?.get(rows[row - 1][4])?.sequence, below = row + 1 < rows.length && session.names?.get(rows[row + 1][4])?.sequence;
+      const joined = sequence && sequence === above, paired = joined || sequence && sequence === below;
+      if (tx[4] === state.selectedTranscript) line.classList.add("selected");
+      if (paired) line.classList.add("paired");
+      if (!joined && row) line.classList.add("starts");
+      line.append(rowLabel(tx));
+      const spacer = make("div", "inclusion-spacer"); spacer.style.width = `${firstColumn * columnWidth}px`; line.append(spacer);
+      for (const [offset, col] of columns.slice(firstColumn, lastColumn).entries()) {
         const overlaps = exons.filter(exon => exon[1] < col.end && exon[2] > col.start);
         const cell = make("button", "inclusion-cell"); cell.type = "button";
+        const index = firstColumn + offset, [from, to] = extent.get(tx[4]);
+        if (index >= from && index <= to) cell.classList.add(overlaps.length ? "used" : "skipped");
+        if (index === from) cell.classList.add("first");
+        if (index === to) cell.classList.add("last");
         const segments = [];
         for (const exon of overlaps) {
           const left = Math.max(col.start, exon[1]), right = Math.min(col.end, exon[2]);
@@ -3560,7 +3648,7 @@ function renderInclusionMatrix(gene, features, transcripts) {
               !coding.length ? (/mrna|protein.coding/i.test(tx[6]) ? "unknown" : "noncoding") :
               gene[3] === "+" ? b <= first ? "utr5" : a >= last ? "utr3" : "unknown" :
                 a >= last ? "utr5" : b <= first ? "utr3" : "unknown";
-            const part = make("span", "inclusion-part"); part.style.left = `${100 * (a - col.start) / (col.end - col.start)}%`;
+            const part = make("span", `inclusion-part ${kind}`); part.style.left = `${100 * (gene[3] === "-" ? col.end - b : a - col.start) / (col.end - col.start)}%`;
             part.style.width = `${100 * (b - a) / (col.end - col.start)}%`;
             part.style.background = transcriptColors[kind] || "#87939b"; cell.append(part); segments.push(kind);
           }
@@ -3569,7 +3657,7 @@ function renderInclusionMatrix(gene, features, transcripts) {
         if (retained) cell.classList.add("retained");
         const names = { coding: "CDS", utr5: "5′ UTR", utr3: "3′ UTR", noncoding: "noncoding exon", unknown: "unspecified exon" };
         const included = overlaps.map(exon => `${Math.max(col.start, exon[1]) + 1}–${Math.min(col.end, exon[2])}`).join(", ");
-        cell.title = `${col.id}${col.segment} · ${tx[4]} · chr${gene[0]}:${col.start + 1}–${col.end} · ${col.end-col.start} bp · ${segments.length ? [...new Set(segments)].map(kind => names[kind]).join(", ") : "excluded"}${included ? ` · included: ${included}` : ""}${retained ? " · retained intron" : ""}`;
+        cell.title = `${col.id}${col.segment} · ${tx[4]} · chr${gene[0]}:${col.start + 1}–${col.end} · ${col.end-col.start} bp · ${segments.length ? [...new Set(segments)].map(kind => names[kind]).join(", ") : index > from && index < to ? "skipped" : "not in this transcript"}${included ? ` · included: ${included}` : ""}${retained ? " · retained intron" : ""}`;
         cell.setAttribute("aria-label", cell.title);
         cell.onclick = () => {
           const start = Math.max(col.start, overlaps[0]?.[1] ?? col.start);
@@ -3588,8 +3676,12 @@ function renderInclusionMatrix(gene, features, transcripts) {
   panel.resizeMatrix = () => {
     if (!panel.isConnected || panel.closest("[hidden]")) return;
     const scrollArea = panel.closest(".gene-drawer-scroll");
-    const available = scrollArea.getBoundingClientRect().bottom - panel.getBoundingClientRect().top - 4;
-    panel.style.maxHeight = `${Math.max(60, Math.min(geneDrawerEl.classList.contains("maximized") ? innerHeight : 360, available))}px`;
+    // Leaves room for the splice structures heading below, however far the pane is scrolled.
+    const available = scrollArea.getBoundingClientRect().bottom - panel.getBoundingClientRect().top - scrollArea.scrollTop - 40;
+    panel.style.maxHeight = `${Math.max(60, Math.min(geneDrawerEl.classList.contains("maximized") ? scrollArea.clientHeight * .58 : 360, available))}px`;
+    columnWidth = clamp(Math.floor((panel.clientWidth - labelWidth) / columns.length), 32, 64);
+    table.style.setProperty("--column", `${columnWidth}px`);
+    header.style.width = body.style.width = `${labelWidth + columns.length * columnWidth}px`;
     drawRows();
   };
   inclusionResizeObserver?.disconnect();
@@ -3598,7 +3690,7 @@ function renderInclusionMatrix(gene, features, transcripts) {
     if (!matrixResizeFrame) matrixResizeFrame = requestAnimationFrame(() => { matrixResizeFrame = 0; panel.resizeMatrix(); });
   });
   inclusionResizeObserver.observe(geneDrawerEl);
-  panel.resizeMatrix();
+  panel.resizeMatrix(); panel.refreshNames();
 }
 
 let drawerRenderSnapshot = null;
@@ -3638,10 +3730,11 @@ function showGeneContext(gene) {
     <span class="tx-title" data-protein-count>${proteinCount} distinct protein sequences loaded${(knownProteins?.size || 0) === codingTotal && complete ? "" : " · partial"}</span>
     <small>${state.manifest?.annotation || "NCBI RefSeq"} · transcript catalog ${complete ? "complete" : catalog ? "partial" : "not verified"}</small>
     <div class="set-actions" data-gene-links><small>Resolving human database identifiers…</small></div><div data-overview-protein></div>`;
+  const swatch = (kind, label) => `<span><i class="${kind}" style="background:${transcriptColors[kind]}"></i>${label}</span>`;
   const isoformMarkup = features ? `<div class="isoform-toolbar"><select class="isoforms" aria-label="Transcript isoform"></select>
-    <button class="tool" data-toggle-isoforms>${individualShown ? "Collapse isoforms" : "Show all isoforms on map"}</button></div>
-    <div class="matrix-key"><span><i style="background:${transcriptColors.coding}"></i>CDS</span><span><i style="background:${transcriptColors.utr5}"></i>5′ UTR</span><span><i style="background:${transcriptColors.utr3}"></i>3′ UTR</span><span><i style="background:${transcriptColors.noncoding}"></i>Noncoding</span><span>Empty · excluded</span><span>Hatched · retained intron</span></div>
-    <div data-inclusion-matrix></div>${transcripts.length > 1 ? '<details class="splice-compare"><summary>Compare annotated splice structures</summary><div data-splice-graph></div></details>' : ""}` : "<span>Transcript annotations are still loading.</span>";
+    <button class="tool" data-toggle-isoforms>${individualShown ? "Collapse isoforms" : "Show all isoforms on map"}</button>
+    <div class="matrix-key">${swatch("coding", "CDS")}${swatch("utr5", "5′ UTR")}${swatch("utr3", "3′ UTR")}${swatch("noncoding", "Noncoding")}<span><i class="skipped"></i>Skipped</span><span><i class="retained"></i>Retained intron</span></div></div>
+    <div data-inclusion-matrix></div>${transcripts.length > 1 ? '<details class="splice-compare" open><summary>Splice structures<button class="tool" type="button" data-splice-scale></button></summary><div data-splice-graph></div></details>' : ""}` : "<span>Transcript annotations are still loading.</span>";
   const proteinSelection = state.sequenceSelection?.kind === "protein" ? state.sequenceSelection : null;
   const sequenceMarkup = state.sequenceSelection?.kind === "sequence-set" ? "<span>See the sequence selection panel for strand- and transcript-specific actions.</span>" : proteinSelection ? proteinSelection.geneId === gene[5] ? proteinSelectionMarkup(proteinSelection) :
     "<span>No sequence interval selected for this gene.</span>" : state.sequenceSelection ? `<span class="tx-title">${detail ? `${featureName} · ${detail[5] || detail[6] || detail[4]} · transcript ${detail[4]}${subfeature}` : state.sequenceSelection.kind === "gene-span" ? "Complete genomic gene interval" : "Selected genomic interval"}</span><span> T2T-CHM13v2.0 · chr${gene[0]}:${(state.sequenceSelection.start + 1).toLocaleString()}–${state.sequenceSelection.end.toLocaleString()} · ${(state.sequenceSelection.end - state.sequenceSelection.start).toLocaleString()} bases</span><div class="set-actions"><button class="tool" data-copy-selection>Copy genomic DNA</button><button class="tool" data-copy-selection-reverse>Copy reverse complement</button><button class="tool" data-copy-selection-coords>Copy coordinates</button>${efetch ? `<a class="tool" target="_blank" rel="noreferrer" href="${efetch}">NCBI FASTA ↗</a>` : ""}</div>${detail ? `<span data-feature-gc class="tx-title">GC: calculating · ${detail[7] || gene[3]} strand</span>${junction ? `${spliceJunctionDetail(junction, detail[4])}<button class="tool" data-copy-junction-flanks>Copy donor + acceptor flanks</button>` : ""}${detail[0] === "e" ? '<button class="tool" data-gc-junction style="margin-top:6px">Exon–intron GC</button><div data-gc-profile></div>' : ""}<div class="set-actions"><button class="tool" data-copy-feature>Copy feature sequence</button><button class="tool" data-copy-feature-reverse>Copy feature reverse complement</button></div>` : ""}` : "<span>No sequence interval selected.</span>";
@@ -3696,7 +3789,8 @@ function showGeneContext(gene) {
     });
     geneDrawerContent.querySelector("[data-gc-junction]")?.addEventListener("click", event => showExonGCProfile(gene, detail, event.currentTarget));
     const selected = transcripts.find(t => t[4] === state.selectedTranscript);
-    geneDrawerContent.querySelector(".splice-compare")?.addEventListener("toggle", event => { if (event.currentTarget.open) renderSpliceGraph(gene, event.currentTarget.querySelector("[data-splice-graph]")); });
+    const spliceGraph = geneDrawerContent.querySelector("[data-splice-graph]");
+    if (spliceGraph) setupSpliceGraph(gene, transcripts, spliceGraph);
     if (selected) {
       const cached = state.transcriptCache.get(selected[4]);
       const hasCds = features.some(f => (f[0] === "c" || f[0] === "z") && f[4] === selected[4]);
@@ -3801,7 +3895,7 @@ async function loadGeneCrossReferences(gene) {
     const domains = (record?.features || []).filter(f => f.type === "Domain" && Number.isFinite(Number(f.location?.start?.value)) && Number.isFinite(Number(f.location?.end?.value)));
     if (!length || !domains.length) return;
     const title = document.createElement("small"); title.textContent = `Reference protein domains · UniProt ${record.primaryAccession} · ${length} aa`;
-    const plot = referenceProteinDiagram(record, domains, length);
+    const plot = referenceProteinDiagram(record, length);
     const link = document.createElement("a"); link.href = `https://www.uniprot.org/uniprotkb/${encodeURIComponent(record.primaryAccession)}/entry`; link.target = "_blank"; link.rel = "noreferrer"; link.textContent = "UniProt source";
     diagram.replaceChildren(title, plot, link);
   } catch { /* Protein architecture is optional when UniProt is unavailable. */ }
@@ -3944,74 +4038,113 @@ async function loadGeneExpression(gene) {
     if (target.isConnected) target.textContent = "GTEx v8 expression is unavailable or the gene identifier could not be resolved.";
   }
 }
-async function loadProteinAnnotations(gene, target, selectedSequence, proteinRows) {
-  target.textContent = "Loading UniProt annotation…";
+const proteinIcons = {
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>',
+  download: '<path d="M8 2.5v7.5M4.8 7.2 8 10.3l3.2-3.1M2.5 11v2.5h11V11"/>',
+  check: '<path d="m3 8.5 3.2 3.2L13 4.8"/>',
+  expand: '<path d="m4 6 4 4 4-4"/>',
+  locate: '<circle cx="8" cy="8" r="4"/><path d="M8 1.5V4M8 12v2.5M1.5 8H4M12 8h2.5"/>',
+  close: '<path d="m4 4 8 8M12 4l-8 8"/>',
+  basket: '<path d="M2 6.5h12l-1.4 7H3.4zM5 6.5 7 2.5M11 6.5 9 2.5M6.2 9v2M8 9v2M9.8 9v2"/>',
+};
+const proteinIcon = name => `<svg viewBox="0 0 16 16" aria-hidden="true">${proteinIcons[name]}</svg>`;
+function proteinIconButton(name, label, action) {
+  const button = document.createElement("button");
+  button.type = "button"; button.className = "protein-icon"; button.innerHTML = proteinIcon(name);
+  button.title = button.ariaLabel = label;
+  button.onclick = () => action(button);
+  return button;
+}
+function copyProteinText(button, text) {
+  const label = button.title;
+  const show = (icon, title) => { button.innerHTML = proteinIcon(icon); button.title = button.ariaLabel = title; };
+  return writeSelectionClipboard(text).then(() => show("check", "Copied"), () => show("copy", "Clipboard unavailable"))
+    .then(() => setTimeout(() => show("copy", label), 1500));
+}
+function downloadProteinFasta(items, filename) {
+  const url = URL.createObjectURL(new Blob([proteinFasta(items)], { type: "text/plain" }));
+  const link = document.createElement("a"); link.href = url; link.download = filename;
+  link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const basketToggle = document.querySelector("#basket-toggle"), basketPanel = document.querySelector("#basket-panel");
+const readBasket = () => parseBasket(loadAtlasSetting("protein-basket", "[]"));
+function writeBasket(items) {
+  const status = basketPanel.querySelector("[data-basket-status]");
+  try { saveAtlasSetting("protein-basket", JSON.stringify(items)); status.textContent = ""; }
+  catch { status.textContent = "Browser storage is full. The last change was not saved."; basketPanel.hidden = false; }
+  renderBasket();
+}
+function renderBasket() {
+  const items = readBasket(), count = basketToggle.querySelector("span");
+  count.textContent = items.length; count.hidden = !items.length;
+  basketToggle.title = basketToggle.ariaLabel = `Sequence basket · ${items.length} protein${items.length === 1 ? "" : "s"}`;
+  for (const button of document.querySelectorAll("[data-basket-open]")) { button.hidden = !items.length; button.textContent = `${items.length} in basket`; }
+  basketPanel.querySelector("strong").textContent = `Sequence basket · ${items.length}`;
+  for (const id of ["basket-export", "basket-clear"]) basketPanel.querySelector(`#${id}`).disabled = !items.length;
+  const list = basketPanel.querySelector("[data-basket-list]");
+  list.replaceChildren(...items.map(item => {
+    const row = document.createElement("div"), label = document.createElement("span"), id = document.createElement("small");
+    row.className = "basket-row";
+    label.textContent = `${item.gene} · ${item.name} · ${item.sequence.length} aa`;
+    id.textContent = item.accessions[0]; id.title = item.accessions.join(", ");
+    row.append(label, id, proteinIconButton("close", `Remove ${item.gene} ${item.accessions[0]}`, () =>
+      writeBasket(readBasket().filter(other => basketKey(other) !== basketKey(item)))));
+    return row;
+  }));
+  if (!items.length) list.textContent = "Tick proteins in a gene's Protein tab, then choose Add selected.";
+}
+function toggleBasket(open) {
+  basketPanel.hidden = !open; basketToggle.setAttribute("aria-expanded", String(open));
+}
+basketToggle.onclick = () => toggleBasket(basketPanel.hidden);
+basketPanel.querySelector("#basket-close").onclick = () => toggleBasket(false);
+basketPanel.querySelector("#basket-clear").onclick = () => writeBasket([]);
+basketPanel.querySelector("#basket-export").onclick = () => downloadProteinFasta(readBasket(), "genome_atlas_proteins.fasta");
+window.addEventListener("storage", event => { if (event.key === "genome-atlas-protein-basket") renderBasket(); });
+renderBasket();
+
+function reviewedProteinLabel(record) {
+  const { recommendedName, alternativeNames = [] } = record.proteinDescription || {};
+  const names = [recommendedName, ...alternativeNames].filter(Boolean).flatMap(name => [name.fullName?.value, ...(name.shortNames || []).map(short => short.value)]).filter(Boolean);
+  return names.find(name => /^p\d+[A-Za-z-]/.test(name)) || recommendedName?.shortNames?.[0]?.value || names.toSorted((a, b) => a.length - b.length)[0] || record.primaryAccession;
+}
+// Reviewed records name the reference and curated isoforms, and supply domains for projection.
+async function loadProteinAnnotations(gene, pane) {
+  const { session, source } = pane;
   try {
     const records = await humanUniprotRecords(gene);
-    if (!target.isConnected || state.drawerGene?.[5] !== gene[5]) return;
-    target.replaceChildren();
-    if (!records.length) { target.textContent = "No reviewed UniProt record found for this gene."; return; }
-    for (const record of records) {
-      const row = proteinRows.get(record.sequence?.value);
-      if (row) row.renameProtein("Reference protein", record.primaryAccession);
+    if (!source.isConnected || state.drawerGene?.[5] !== gene[5]) return;
+    if (!records.length) { source.textContent = "No reviewed UniProt record found for this gene."; session.annotated = true; pane.arrange(); return; }
+    const curated = new Map();
+    for (const record of records) for (const comment of record.comments || []) {
+      if (comment.commentType !== "ALTERNATIVE PRODUCTS") continue;
+      for (const isoform of comment.isoforms || []) for (const accession of isoform.isoformIds || []) {
+        if (isoform.name?.value) curated.set(accession, isoform.name.value);
+      }
     }
-    if (records.length === 1) projectProteinArchitecture(gene, records[0], proteinRows, target);
-    for (const record of records) {
-      const section = document.createElement("div"); section.className = "protein-annotation";
-      const name = document.createElement("strong");
-      name.textContent = record.proteinDescription?.recommendedName?.fullName?.value ||
-        record.proteinDescription?.submissionNames?.[0]?.fullName?.value || "Reviewed protein";
+    // The reference takes its UniProt isoform number, or 1, so local numbers start after it.
+    const displayed = record => (record.comments || []).filter(comment => comment.commentType === "ALTERNATIVE PRODUCTS").flatMap(comment => comment.isoforms || [])
+      .find(isoform => isoform.isoformSequenceStatus === "Displayed")?.name?.value || "1";
+    const isoformName = name => /^\d+$/.test(name) ? `Isoform ${name}` : name;
+    session.officialCount = Math.max(1, ...[...curated.values()].map(Number).filter(Number.isInteger));
+    const official = (sequence, value) => { if (!session.official.has(sequence)) session.official.set(sequence, value); };
+    for (const record of records) if (record.sequence?.value) {
+      // A worded isoform name repeats the protein label when a gene has several proteins.
+      const label = records.length > 1 ? reviewedProteinLabel(record) : "", isoform = isoformName(displayed(record)), plain = label && !/^Isoform /.test(isoform);
+      official(record.sequence.value, { name: `Reference protein (${[label, !plain && isoform].filter(Boolean).join(", ")})`, short: plain ? label : isoform, owner: plain ? "" : label,
+        rank: 0, accession: record.primaryAccession, base: record.primaryAccession });
+    }
+    source.replaceChildren("Domains: ");
+    for (const [index, record] of records.entries()) {
       const link = document.createElement("a"); link.target = "_blank"; link.rel = "noreferrer";
       link.href = `https://www.uniprot.org/uniprotkb/${encodeURIComponent(record.primaryAccession)}`;
       link.textContent = `UniProt ${record.primaryAccession}`;
-      section.append(name, document.createTextNode(" · "), link);
-      const matches = selectedSequence && record.sequence?.value === selectedSequence.replace(/\*$/, "");
-      const status = document.createElement("small"); status.textContent = matches ?
-        " · canonical UniProt sequence matches the selected translation" :
-        " · sequence correspondence to the selected transcript has not been established";
-      section.append(status);
-      const refseq = (record.uniProtKBCrossReferences || []).filter(item => item.database === "RefSeq" && item.id);
-      if (refseq.length) {
-        const refs = document.createElement("details"), summary = document.createElement("summary");
-        summary.textContent = `${refseq.length} RefSeq protein cross-references`; refs.append(summary);
-        const links = document.createElement("div");
-        refseq.forEach((item, index) => {
-          if (index) links.append(document.createTextNode(", "));
-          const link = document.createElement("a"); link.target = "_blank"; link.rel = "noreferrer";
-          link.href = `https://www.ncbi.nlm.nih.gov/protein/${encodeURIComponent(item.id)}`;
-          link.textContent = item.id; links.append(link);
-          const matchingCopy = [...proteinRows.values()].flatMap(row => [...row.querySelectorAll("[data-protein-accession]")]).find(button => button.dataset.proteinAccession === item.id);
-          const copy = document.createElement("button"); copy.className = "protein-copy"; copy.textContent = "⧉"; copy.disabled = !matchingCopy;
-          copy.title = matchingCopy ? `Copy ${item.id} protein sequence` : "Exact transcript-to-protein sequence association is unavailable";
-          copy.setAttribute("aria-label", copy.title);
-          if (matchingCopy) copy.onclick = async () => { try { await navigator.clipboard.writeText(matchingCopy.proteinSequence); copy.textContent = "✓"; setTimeout(() => { if (copy.isConnected) copy.textContent = "⧉"; }, 1500); } catch { copy.title = "Clipboard access unavailable"; } };
-          links.append(copy);
-        });
-        refs.append(links); section.append(refs);
-      }
-      const functionText = (record.comments || []).filter(comment => comment.commentType === "FUNCTION")
-        .flatMap(comment => (comment.texts || []).map(text => text.value)).join(" ");
-      if (functionText) { const p = document.createElement("p"); p.textContent = functionText; section.append(p); }
-      const domains = (record.features || []).filter(feature => proteinDiagramFeatureTypes.includes(feature.type));
-      if (domains.length) {
-        const detail = document.createElement("details"), summary = document.createElement("summary");
-        summary.textContent = `${domains.length} annotated UniProt protein features`; detail.append(summary);
-        const list = document.createElement("ul");
-        for (const feature of domains) {
-          const item = document.createElement("li");
-          item.textContent = `${feature.type} · ${feature.location?.start?.value || "?"}–${feature.location?.end?.value || "?"}${feature.description ? ` · ${feature.description}` : ""}`;
-          list.append(item);
-        }
-        detail.append(list); section.append(detail);
-        const length = record.sequence?.length || record.sequence?.value?.length;
-        if (length) {
-          section.append(referenceProteinDiagram(record, domains, length, proteinDiagramView(proteinDiagramSession(gene), "aligned:" + record.primaryAccession)));
-        }
-      }
-      target.append(section);
+      source.append(index ? ", " : "", link);
     }
-    // UniProt's reviewed isoform FASTA can only be associated with a local
-    // transcript after an exact amino-acid sequence match.
+    source.append(" · projected by sequence alignment");
+    source.title = "Domain positions on isoforms are inferred by global amino acid alignment, not experimentally validated.";
+    // A reviewed isoform is linked to local transcripts only by an exact sequence match.
     try {
       const fasta = await drawerRequest(`uniprot-isoforms:${gene[4]}`, async () => {
         const query = encodeURIComponent(`(gene_exact:${gene[4]}) AND (organism_id:9606) AND (reviewed:true)`);
@@ -4020,69 +4153,24 @@ async function loadProteinAnnotations(gene, target, selectedSequence, proteinRow
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.text();
       });
-      if (!target.isConnected) return;
       const allowed = new Set(records.map(record => record.primaryAccession));
-      const matched = new Map(), unmatched = new Map();
       for (const entry of fasta.split(/^>/m).slice(1)) {
-        const [header, ...lines] = entry.split(/\r?\n/);
-        const accession = /^sp\|([^|]+)\|/.exec(header)?.[1];
+        const [header, ...lines] = entry.split(/\r?\n/), accession = /^sp\|([^|]+)\|/.exec(header)?.[1];
         if (!accession || !allowed.has(accession.split("-")[0]) || !/OX=9606(?:\s|$)/.test(header)) continue;
-        const sequence = lines.join("").trim();
-        if (!proteinRows.has(sequence)) {
-          if (!unmatched.has(sequence)) unmatched.set(sequence, []);
-          unmatched.get(sequence).push(accession);
-          continue;
-        }
-        if (!matched.has(sequence)) matched.set(sequence, []);
-        matched.get(sequence).push(accession);
+        const name = curated.get(accession), number = Number(name);
+        const base = accession.split("-")[0], owner = records.length > 1 ? ` (${reviewedProteinLabel(records.find(record => record.primaryAccession === base))})` : "";
+        official(lines.join("").trim(), { name: !name ? "Reviewed isoform" : Number.isInteger(number) ? `Isoform ${number}${owner}` : name,
+          short: name ? isoformName(name) : "Reviewed isoform", owner: owner.trim().slice(1, -1), rank: Number.isInteger(number) ? number : 500, accession, base });
       }
-      const curatedNames = new Map();
-      for (const record of records) for (const comment of record.comments || []) {
-        if (comment.commentType !== "ALTERNATIVE PRODUCTS") continue;
-        for (const isoform of comment.isoforms || []) for (const accession of isoform.isoformIds || []) {
-          if (isoform.name?.value) curatedNames.set(accession, isoform.name.value);
-        }
-      }
-      for (const [sequence, accessions] of matched) {
-        const row = proteinRows.get(sequence);
-        const canonical = records.find(record => record.sequence?.value === sequence);
-        const curated = accessions.find(accession => curatedNames.has(accession));
-        if (canonical) row.renameProtein("Reference protein", canonical.primaryAccession);
-        else if (curated) {
-          const name = curatedNames.get(curated);
-          row.renameProtein(/^\d+$/.test(name) ? `Isoform ${name}` : name, curated);
-        } else row.renameProtein(null, accessions[0]);
-        const label = document.createElement("small"); label.append(document.createTextNode(" · matches reviewed UniProt "));
-        for (const [index, accession] of accessions.entries()) {
-          if (index) label.append(document.createTextNode(", "));
-          label.append(document.createTextNode(accession));
-          const copy = document.createElement("button"); copy.className = "protein-copy"; copy.textContent = "⧉"; copy.title = `Copy ${accession} protein sequence`; copy.setAttribute("aria-label", copy.title);
-          copy.onclick = async () => { try { await navigator.clipboard.writeText(sequence); copy.textContent = "✓"; setTimeout(() => { if (copy.isConnected) copy.textContent = "⧉"; }, 1500); } catch { copy.title = "Clipboard access unavailable"; } }; label.append(copy);
-        }
-        row.querySelector(".protein-transcript-actions")?.append(label);
-      }
-      if (unmatched.size) {
-        const details = document.createElement("details"), summary = document.createElement("summary");
-        summary.textContent = `${unmatched.size} reviewed UniProt sequences without a match among loaded transcript translations`;
-        details.append(summary);
-        for (const [sequence, accessions] of unmatched) {
-          const isoform = document.createElement("details"), title = document.createElement("summary");
-          const canonical = records.some(record => record.sequence?.value === sequence);
-          const official = accessions.map(id => curatedNames.get(id)).find(Boolean);
-          const name = canonical ? "Reference protein" : official && /^\d+$/.test(official) ? `Isoform ${official}` : official || "Reviewed isoform";
-          title.textContent = `${name} · ${sequence.length} aa · ${accessions.join(", ")}`;
-          const pre = document.createElement("pre"); pre.className = "seq-preview"; pre.textContent = sequence;
-          const copy = document.createElement("button"); copy.className = "tool"; copy.textContent = "Copy protein";
-          copy.onclick = () => navigator.clipboard.writeText(sequence);
-          const exportButton = document.createElement("button"); exportButton.className = "tool"; exportButton.textContent = "Export protein FASTA";
-          exportButton.onclick = () => downloadSequenceFasta(`${gene[4]} UniProt ${accessions.join("_")}`, sequence);
-          isoform.append(title, pre, copy, exportButton); details.append(isoform);
-        }
-        target.append(details);
-      }
-    } catch { /* Reviewed isoform associations remain unavailable. */ }
+    } catch { /* Curated isoform names remain unavailable. */ }
+    if (!source.isConnected) return;
+    session.annotated = true;
+    pane.arrange();
+    projectProteinArchitecture(gene, records, pane);
   } catch {
-    if (target.isConnected) target.textContent = "UniProt protein annotation unavailable.";
+    if (source.isConnected) source.textContent = "UniProt domains and isoform names unavailable.";
+    session.annotated = true;
+    if (source.isConnected) pane.arrange();
   }
 }
 const proteinAlignmentCache = new Map();
@@ -4092,7 +4180,7 @@ function alignProteins(reference, isoform) {
   const key = `${reference}\0${isoform}`;
   if (proteinAlignmentCache.has(key)) return proteinAlignmentCache.get(key);
   if (!proteinAlignmentWorker) {
-    proteinAlignmentWorker = new Worker(new URL("./protein-alignment-worker.js", import.meta.url), { type: "module" });
+    proteinAlignmentWorker = new Worker(new URL("./protein-alignment-worker.js?v=10000aa-20261231", import.meta.url), { type: "module" });
     proteinAlignmentWorker.onmessage = ({ data }) => { const resolve = proteinAlignmentPending.get(data.id); proteinAlignmentPending.delete(data.id); resolve?.(data); };
     proteinAlignmentWorker.onerror = () => {
       for (const [id, resolve] of proteinAlignmentPending) resolve({ id, error: "Protein alignment unavailable." });
@@ -4133,240 +4221,245 @@ const proteinDiagramSessions = new Map();
 function proteinDiagramSession(gene) {
   const key = `${gene[0]}:${gene[5]}`;
   if (!proteinDiagramSessions.has(key)) {
-    proteinDiagramSessions.set(key, { views: new Map(), names: new Map(), mode: "reference" });
+    proteinDiagramSessions.set(key, { scale: 1, official: new Map(), officialCount: 0, annotated: false, checked: new Set(), expanded: new Set() });
     if (proteinDiagramSessions.size > 8) proteinDiagramSessions.delete(proteinDiagramSessions.keys().next().value);
   }
   return proteinDiagramSessions.get(key);
 }
-function proteinDiagramView(session, key) {
-  if (!session.views.has(key)) session.views.set(key, { start: 0, span: 1, diagrams: new Map(), frame: 0 });
-  return session.views.get(key);
+const proteinTextContext = document.createElement("canvas").getContext("2d"), proteinTextWidths = new Map();
+function proteinTextWidth(text) {
+  if (!proteinTextWidths.has(text)) { proteinTextContext.font = "10px system-ui"; proteinTextWidths.set(text, proteinTextContext.measureText(text).width); }
+  return proteinTextWidths.get(text);
 }
-function updateProteinDiagramView(view, start, span, length) {
-  view.span = clamp(span, Math.min(1, 1 / length), 1);
-  view.start = clamp(start, 0, 1 - view.span);
-  if (view.frame) return;
-  view.frame = requestAnimationFrame(() => {
-    view.frame = 0;
-    for (const [diagram, update] of view.diagrams) {
-      if (diagram.isConnected) update();
-      else view.diagrams.delete(diagram);
+const proteinTip = document.createElement("div"); proteinTip.className = "protein-tip glass"; proteinTip.hidden = true; document.body.append(proteinTip);
+function describeProteinPart(node, item, hint) {
+  node.setAttribute("aria-label", item.detail);
+  node.onpointerenter = node.onpointermove = event => {
+    if (proteinTip.item !== item) {
+      const [title, ...facts] = item.detail.split(" · "), name = document.createElement("strong"), meaning = document.createElement("p"), action = document.createElement("small");
+      name.textContent = title; meaning.textContent = item.meaning || ""; action.textContent = hint;
+      proteinTip.replaceChildren(name, ...(item.meaning ? [meaning] : []), ...facts.map(fact => Object.assign(document.createElement("div"), { textContent: fact })), action);
+      proteinTip.item = item;
     }
-  });
+    proteinTip.hidden = false;
+    const { offsetWidth: w, offsetHeight: h } = proteinTip;
+    proteinTip.style.left = `${clamp(event.clientX + 14, 6, innerWidth - w - 6)}px`;
+    proteinTip.style.top = `${event.clientY + 18 + h > innerHeight ? event.clientY - h - 12 : event.clientY + 18}px`;
+  };
+  node.onpointerleave = hideProteinTip;
 }
-function proteinZoomControls(view, length) {
-  const controls = document.createElement("div");
-  controls.className = "protein-zoom-controls";
-  for (const [label, symbol, factor] of [["Zoom in", "+", .65], ["Zoom out", "−", 1.55], ["Reset to fit", "Fit", 0]]) {
-    const button = document.createElement("button");
-    button.type = "button"; button.className = "tool"; button.textContent = symbol;
-    button.title = button.ariaLabel = label + " · protein diagrams";
-    button.onclick = () => {
-      const span = factor ? clamp(view.span * factor, 1 / length, 1) : 1;
-      updateProteinDiagramView(view, view.start + (view.span - span) / 2, span, length);
-    };
-    controls.append(button);
-  }
-  return controls;
-}
-// DomainMapper-style feature blocks, leader lines and boxed labels.
-function proteinDomainDiagram(length, features, description, view, markers = []) {
-  const container = document.createElement("div");
-  container.className = "protein-domain-scroll";
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", description);
-  container.append(svg);
-  const width = 840, inset = 36, trackWidth = width - 2 * inset;
-  const x = residue => inset + trackWidth * residue / length;
-  const projectedX = residue => inset + trackWidth * (residue / length - (view?.start || 0)) / (view?.span || 1);
-  const append = (tag, attributes, value, parent = svg) => {
-    const element = document.createElementNS(svg.namespaceURI, tag);
-    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
-    if (value) element.textContent = value;
-    parent.append(element);
-    return element;
+function hideProteinTip() { proteinTip.hidden = true; proteinTip.item = null; }
+geneDrawerEl.addEventListener("scroll", hideProteinTip, true);
+// Whole residues whose middle base lies in the annotated span.
+const proteinPartRange = item => [Math.ceil(item.start - 1 / 3 - 1e-6), Math.ceil(item.end - 1 / 3 - 1e-6)];
+const proteinDiagramElements = new WeakMap();
+const proteinResize = new ResizeObserver(entries => {
+  for (const { target } of entries) if (target.isConnected) proteinDiagramElements.get(target).draw(); else proteinResize.unobserve(target);
+});
+// Screen-pixel rows, top to bottom: domains, other features, differences from the
+// reference, callouts for narrow exons, coding exons, ticks and omission carets.
+// Width follows the drawer. One residue has the same width in every entry of a gene.
+function proteinDiagram(session) {
+  const element = document.createElement("div"); element.className = "protein-diagram";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); element.append(svg);
+  const inset = 14;
+  const add = (tag, attributes, text, parent = svg) => {
+    const node = document.createElementNS(svg.namespaceURI, tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (text) node.textContent = text;
+    parent.append(node);
+    return node;
   };
-  const featureLanes = [], labelLanes = [];
-  const place = (lanes, left, right) => {
-    let lane = lanes.findIndex(intervals => intervals.every(([a, b]) => right + 5 <= a || left >= b + 5));
-    if (lane < 0) { lane = lanes.length; lanes.push([]); }
-    lanes[lane].push([left, right]);
-    return lane;
-  };
-  const blocks = features.filter(f => f.start >= 1 && f.end >= f.start && f.end <= length)
-    .sort((a, b) => a.start - b.start || b.end - a.end)
-    .map(f => {
-      const left = x(f.start - 1), right = Math.max(left + 2, x(f.end));
-      const label = f.name + (f.status ? " · " + f.status : "");
-      const labelWidth = Math.min(trackWidth, label.length * 6.5 + 14);
-      const labelX = clamp((left + right - labelWidth) / 2, inset, width - inset - labelWidth);
-      return { ...f, left, right, label, labelWidth, labelX,
-        lane: place(featureLanes, left, right), labelLane: place(labelLanes, labelX, labelX + labelWidth) };
-    });
-  const labelRows = Math.min(3, labelLanes.length);
-  const baseline = 12 + labelRows * 24 + Math.max(0, featureLanes.length - 1) * 18;
-  const height = baseline + (markers.length ? 56 : 26);
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  const ticks = append("g", {});
-  append("line", { x1: inset, x2: width - inset, y1: baseline, y2: baseline, class: "protein-domain-backbone" });
-  const graphics = blocks.map(block => {
-    const group = append("g", {});
-    append("title", {}, block.detail, group);
-    const leader = append("line", { class: "protein-domain-leader" }, null, group);
-    const rectangle = append("rect", { y: baseline - block.lane * 18 - 7, height: 14, rx: 4,
-      fill: block.status === "absent" ? "none" : block.color,
-      class: block.status ? "protein-domain-block altered" : "protein-domain-block" }, null, group);
-    const label = append("rect", { y: 24 * block.labelLane + 3, width: block.labelWidth,
-      height: 18, rx: 3, class: "protein-domain-label" }, null, group);
-    const text = append("text", { y: 24 * block.labelLane + 16, "text-anchor": "middle" }, block.label, group);
-    return { block, group, leader, rectangle, label, text };
-  });
-  const exclusions = markers.map(marker => {
-    const group = append("g", { class: "protein-exclusion", role: "button", tabindex: 0, "aria-label": marker.detail });
-    append("title", {}, marker.detail, group);
-    append("rect", { x: -28, y: -4, width: 56, height: 24, fill: "transparent" }, null, group);
-    append("path", { d: "M-4 5L0 0L4 5", fill: "none", stroke: "currentColor" }, null, group);
-    append("text", { y: 17, "text-anchor": "middle", "text-decoration": "line-through" }, marker.name, group);
-    group.onclick = marker.navigate;
-    group.onkeydown = event => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); marker.navigate(); }
-    };
-    return { marker, group };
-  });
-  const position = (element, values) => {
-    for (const [key, value] of Object.entries(values)) element.setAttribute(key, value);
-  };
-  function render() {
-    ticks.replaceChildren();
-    const start = (view?.start || 0) * length, span = (view?.span || 1) * length, end = start + span;
-    const magnitude = 10 ** Math.floor(Math.log10(span / 8));
-    const interval = Math.max(1, [1, 2, 5, 10].map(n => n * magnitude).find(n => n >= span / 8) || 1);
-    const residues = new Set();
-    if (start < .001) residues.add(1);
-    for (let residue = Math.ceil((start + .5) / interval) * interval; residue <= end; residue += interval) {
-      if (residue >= 1 && (residue > interval / 2 || start > 0) && (end < length || length - residue > interval / 2)) residues.add(residue);
-    }
-    if (end >= length - .001) residues.add(length);
-    for (const residue of residues) {
-      const px = projectedX(residue - .5);
-      if (px < inset || px > width - inset) continue;
-      append("line", { x1: px, x2: px, y1: baseline + 8, y2: baseline + 12, class: "protein-domain-leader" }, null, ticks);
-      append("text", { x: px, y: baseline + 23, "text-anchor": "middle" }, String(residue), ticks);
-    }
-    if (start < .001) append("text", { x: inset - 7, y: baseline + 4, "text-anchor": "end" }, "N", ticks);
-    if (end >= length - .001) append("text", { x: width - inset + 7, y: baseline + 4 }, "C", ticks);
-    const availableLabels = Array.from({ length: labelRows }, () => -Infinity);
-    for (const { block, group, leader, rectangle, label, text } of graphics) {
-      const a = projectedX(block.start - 1), b = projectedX(block.end);
-      const visible = b > inset && a < width - inset;
-      group.style.display = visible ? "" : "none";
-      if (!visible) continue;
-      const left = Math.max(inset, a), right = Math.min(width - inset, b);
-      const center = (left + right) / 2;
-      const labelX = clamp(center - block.labelWidth / 2, inset, width - inset - block.labelWidth);
-      const labelLane = availableLabels.findIndex(edge => edge + 5 <= labelX);
-      const visibleLabel = labelLane >= 0 && (block.labelLane < 2 || (view?.span || 1) < .55 || right - left >= block.labelWidth);
-      for (const element of [leader, label, text]) element.style.display = visibleLabel ? "" : "none";
-      position(rectangle, { x: left, width: Math.max(0, right - left) });
-      if (visibleLabel) {
-        availableLabels[labelLane] = labelX + block.labelWidth;
-        position(label, { x: labelX, y: 24 * labelLane + 3 });
-        position(text, { x: labelX + block.labelWidth / 2, y: 24 * labelLane + 16 });
-        position(leader, { x1: labelX + block.labelWidth / 2, y1: 24 * labelLane + 21,
-          x2: center, y2: baseline - block.lane * 18 });
+  const diagram = { element, model: null,
+    set(model) { diagram.model = model; svg.setAttribute("role", "group"); svg.setAttribute("aria-label", model.description); diagram.draw(); },
+    draw() {
+      const width = element.clientWidth, { model } = diagram;
+      if (!width || !model) return;
+      svg.setAttribute("width", width); svg.replaceChildren();
+      const { length, domains = [], features = [], changes = [], exons = [], markers = [] } = model;
+      const right = width - inset, step = (right - inset) / Math.max(length, session?.scale || 0), x = residue => inset + step * residue;
+      const place = (item, minimum) => ({ item, left: x(item.start), width: Math.max(minimum, step * (item.end - item.start)), text: proteinTextWidth(item.name) });
+      const block = ({ item, left, width: w }, y, height, className = "") => {
+        const picked = session?.picked, chosen = picked && picked.sequence === model.sequence && picked.detail === item.detail;
+        const shape = `protein-block ${className} ${chosen ? "picked" : ""} ${item.unannotated ? "unannotated" : ""}`;
+        if (!item.cut) { activate(add("rect", { x: left, y, width: w, height, rx: 2, fill: item.color, class: shape }), item); return; }
+        // A cut domain has a torn edge where its sequence is missing.
+        const depth = Math.min(8, w / 3), tooth = height / 4, tear = (at, inward) => [0, 1, 2, 3, 4].map(i => [at + (i % 2 ? inward : 0), y + i * tooth]);
+        const near = item.cut.start ? tear(left, depth) : [[left, y], [left, y + height]], far = item.cut.end ? tear(left + w, -depth) : [[left + w, y], [left + w, y + height]];
+        const draw = points => points.map(([a, b], i) => `${i ? "L" : "M"}${a} ${b}`).join("");
+        activate(add("path", { d: `${draw([...near, ...far.toReversed()])}Z`, fill: item.color, class: `${shape} cut` }), item);
+        for (const seam of item.cut.seams) add("path", { d: draw(tear(x(seam) - 2, 4)), class: "protein-slit" });
+      };
+      const activate = (node, item) => {
+        const pick = diagram.pick && (item.removed || item.end > item.start);
+        describeProteinPart(node, item, item.navigate ? "Click to show in the genome map" : pick ? item.removed ? "Click to see the removed amino acids" : "Click to select this sequence" : "");
+        if (item.navigate || pick) { node.onclick = item.navigate || (() => diagram.pick(item)); node.classList.add("protein-link"); }
+      };
+      add("line", { x1: inset, x2: x(length), y1: 20, y2: 20, class: "protein-backbone" });
+      const main = domains.map(item => place(item, 2)).sort((a, b) => b.width - a.width);
+      for (const entry of main) block(entry, 13, 14, entry.item.status);
+      let edge = 0;
+      for (const { item, left, width: w, text } of main.sort((a, b) => a.left - b.left)) {
+        const at = clamp(left + w / 2 - text / 2, inset, Math.max(inset, right - text));
+        if (at < edge) continue;
+        add("text", { x: at + text / 2, y: 10, "text-anchor": "middle" }, item.name); edge = at + text + 6;
+        activate(svg.lastChild, item);
       }
-    }
-    let labelRight = 0;
-    for (const { marker, group } of exclusions) {
-      const px = projectedX(marker.position), labelWidth = marker.name.length * 6.5 + 12;
-      const visible = px >= inset && px <= width - inset;
-      group.style.display = visible ? "" : "none";
-      if (!visible) continue;
-      group.setAttribute("transform", `translate(${px} ${baseline + 29})`);
-      const labelX = clamp(Math.max(px - labelWidth / 2, labelRight + 3), inset - 8, width - inset + 8 - labelWidth);
-      group.querySelector("text").setAttribute("x", labelX + labelWidth / 2 - px);
-      const area = group.querySelector("rect");
-      position(area, { x: Math.min(-5, labelX - px), width: Math.max(10, labelX + labelWidth - px - Math.min(-5, labelX - px)) });
-      labelRight = labelX + labelWidth;
-    }
-  }
-  render();
-  if (view) {
-    svg.classList.add("protein-diagram-interactive");
-    svg.setAttribute("role", "group");
-    view.diagrams.set(container, render);
-    if (!view.cleanup) view.cleanup = requestAnimationFrame(() => {
-      view.cleanup = 0;
-      for (const old of view.diagrams.keys()) if (!old.isConnected) view.diagrams.delete(old);
-    });
-    const pointerFraction = event => {
-      const rect = svg.getBoundingClientRect();
-      return (width * (event.clientX - rect.left) / rect.width - inset) / trackWidth;
-    };
-    svg.addEventListener("wheel", event => {
-      if (event.deltaX && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
-        event.preventDefault();
-        updateProteinDiagramView(view, view.start + event.deltaX / svg.clientWidth * view.span, view.span, length);
-        return;
+      let y = 27;
+      // Labels sit inside a block, or beside it when it is too small. Small neighbors with
+      // the same name share one label. Lanes are added until nothing overlaps.
+      const lanes = items => {
+        const rows = [], groups = [];
+        for (const entry of items.map(item => place(item, 5)).sort((a, b) => a.left - b.left || b.width - a.width)) {
+          const small = entry.width < entry.text + 5, end = entry.left + entry.width;
+          const near = small && groups.findLast(group => group.small && group.name === entry.item.name);
+          if (near && entry.left - near.end < entry.text + 40) { near.entries.push(entry); near.end = Math.max(near.end, end); }
+          else groups.push({ name: entry.item.name, small, entries: [entry], left: entry.left, end });
+        }
+        for (const group of groups) {
+          const label = group.entries.length > 1 ? `${group.name} ×${group.entries.length}` : group.name, text = proteinTextWidth(label);
+          const after = group.end + 4 + text <= width;
+          const from = !group.small || after ? group.left : group.left - text - 4, to = !group.small || !after ? group.end : group.end + 4 + text;
+          let lane = rows.findIndex(last => last + 6 <= from);
+          if (lane < 0) lane = rows.length;
+          rows[lane] = to;
+          const top = y + 3 + lane * 14;
+          if (group.entries.length > 1) add("line", { x1: group.left, x2: group.end + 3, y1: top + 5.5, y2: top + 5.5, class: "protein-group-line" });
+          for (const entry of group.entries) block(entry, top, 11);
+          add("text", { x: !group.small ? (group.left + group.end) / 2 : after ? group.end + 4 : group.left - 4, y: top + 9,
+            "text-anchor": !group.small ? "middle" : after ? "start" : "end", class: group.small ? "" : "protein-block-label" }, label);
+          const charge = group.small && proteinCharge(group.name);
+          if (charge === "mixed") svg.lastChild.replaceChildren(...label.split(/\b(acidic|basic)\b/i).map(word => { const span = document.createElementNS(svg.namespaceURI, "tspan"); span.textContent = word; span.setAttribute("class", proteinCharge(word) && `protein-${proteinCharge(word)}`); return span; }));
+          else if (charge) svg.lastChild.classList.add(`protein-${charge}`);
+          if (group.small && group.entries.length === 1) activate(svg.lastChild, group.entries[0].item);
+        }
+        y += rows.length * 14;
+      };
+      lanes(features); lanes(changes);
+      const placed = exons.map(item => place(item, 1)), narrow = placed.filter(entry => entry.width < entry.text + 4);
+      const callouts = [];
+      for (const entry of narrow) {
+        const ideal = entry.left + entry.width / 2 - entry.text / 2, at = Math.max(ideal, callouts.length ? callouts.at(-1).at + callouts.at(-1).entry.text + 4 : 0);
+        if (at - ideal <= 60) callouts.push({ entry, at });
       }
-      event.preventDefault();
-      const fraction = clamp(pointerFraction(event), 0, 1);
-      const span = clamp(view.span * Math.exp(event.deltaY * .002), 1 / length, 1);
-      updateProteinDiagramView(view, view.start + fraction * (view.span - span), span, length);
-    }, { passive: false });
-    let drag;
-    svg.onpointerdown = event => {
-      if (event.button !== 0 || event.target.closest(".protein-exclusion")) return;
-      drag = { id: event.pointerId, fraction: pointerFraction(event), start: view.start };
-      svg.setPointerCapture(event.pointerId);
-    };
-    svg.onpointermove = event => {
-      if (drag?.id !== event.pointerId) return;
-      updateProteinDiagramView(view, drag.start + (drag.fraction - pointerFraction(event)) * view.span, view.span, length);
-    };
-    svg.onlostpointercapture = () => { drag = null; };
-  }
-  return container;
+      for (let i = callouts.length - 1, limit = width; i >= 0; i--) { callouts[i].at = Math.min(callouts[i].at, limit - callouts[i].entry.text); limit = callouts[i].at - 4; }
+      if (callouts.length) y += 14;
+      if (exons.length) {
+        y += 4;
+        for (const entry of placed) {
+          block(entry, y, 14, "protein-exon");
+          if (!narrow.includes(entry)) add("text", { x: entry.left + entry.width / 2, y: y + 10.5, "text-anchor": "middle", class: "protein-block-label" }, entry.item.name);
+        }
+        for (const { entry, at } of callouts) {
+          add("line", { x1: entry.left + entry.width / 2, x2: at + entry.text / 2, y1: y + 2, y2: y - 7, class: "protein-stick" });
+          const label = add("text", { x: at + entry.text / 2, y: y - 9, "text-anchor": "middle", class: "protein-callout" }, entry.item.name);
+          activate(label, entry.item);
+        }
+        y += 14;
+      }
+      const occupied = [];
+      edge = 0;
+      for (const marker of markers) {
+        const px = x(marker.position), lost = ` −${marker.residues} aa`, text = proteinTextWidth(marker.name + lost) + 4, left = clamp(Math.max(px - text / 2, edge), 0, width - text);
+        const group = add("g", { class: "protein-exclusion", role: "button", tabindex: 0, "aria-label": marker.detail });
+        describeProteinPart(group, marker, marker.removed && diagram.pick ? "Click to see the removed amino acids" : "Click to show in the genome map");
+        add("rect", { x: Math.min(left, px - 5), y, width: Math.max(text, px + 5 - left), height: 22, fill: "transparent" }, null, group);
+        add("path", { d: `M${px - 4} ${y + 7}L${px} ${y + 3}L${px + 4} ${y + 7}` }, null, group);
+        const caption = add("text", { x: left + text / 2, y: y + 18, "text-anchor": "middle" }, null, group);
+        add("tspan", { class: "protein-excluded" }, marker.name, caption); add("tspan", {}, lost, caption);
+        const act = () => marker.removed && diagram.pick ? diagram.pick(marker) : marker.navigate();
+        group.onclick = act;
+        group.onkeydown = event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); act(); } };
+        occupied.push([Math.min(left, px - 5), Math.max(left + text, px + 5)]); edge = left + text + 4;
+      }
+      const goal = 90 / step, magnitude = 10 ** Math.floor(Math.log10(goal));
+      const interval = Math.max(1, [1, 2, 5, 10].map(n => n * magnitude).find(n => n >= goal)), ticks = [length, 1];
+      for (let residue = interval; residue < length; residue += interval) ticks.push(residue);
+      for (const residue of ticks) {
+        const px = x(residue - .5), text = String(residue), half = text.length * 3 + 3, center = clamp(px, half, width - half);
+        if (occupied.some(([a, b]) => center + half > a && center - half < b)) continue;
+        occupied.push([center - half, center + half]);
+        add("line", { x1: px, x2: px, y1: y + 1, y2: y + 3, class: "protein-tick" });
+        add("text", { x: center, y: y + 12, "text-anchor": "middle", class: "protein-tick-label" }, text);
+      }
+      svg.setAttribute("height", y + (markers.length ? 23 : 14));
+    } };
+  proteinDiagramElements.set(element, diagram); proteinResize.observe(element);
+  return diagram;
 }
 const proteinDiagramFeatureTypes = ["Domain", "Region", "Repeat", "Zinc finger", "Coiled coil", "Transmembrane", "Signal", "Motif", "Binding site", "Active site", "DNA binding", "Nucleotide binding", "Metal binding", "Site", "Disulfide bond", "Compositional bias"];
 const proteinFeatureColors = { Domain: "#80bde1", Region: "#a998dc", Repeat: "#e9b975",
-  "Zinc finger": "#86c8a2", "Coiled coil": "#d7a6cc", Transmembrane: "#e79e87", Signal: "#dad386" };
+  "Zinc finger": "#86c8a2", "Coiled coil": "#d7a6cc", Transmembrane: "#e79e87", Signal: "#dad386",
+  "Binding site": "#c8f04d", "Metal binding": "#c8f04d", "Active site": "#ff7ac8", Site: "#ff7ac8" };
 const proteinFeatureColor = type => proteinFeatureColors[type] || "#9eb7bb";
-function referenceProteinDiagram(record, features, length, view) {
-  return proteinDomainDiagram(length, features.map(f => ({
-    start: Number(f.location?.start?.value), end: Number(f.location?.end?.value),
-    name: f.description || f.type, color: proteinFeatureColor(f.type),
-    detail: `${f.description || f.type} · residues ${f.location?.start?.value}–${f.location?.end?.value} · UniProt ${record.primaryAccession}`
-  })), `UniProt ${record.primaryAccession} reference protein, ${length} residues`, view);
+// Charged stretches: acidic rose, basic blue, both a split block.
+const proteinCharge = name => { const acidic = /\bacidic\b/i.test(name), basic = /\bbasic\b/i.test(name); return acidic && basic ? "mixed" : acidic ? "acidic" : basic ? "basic" : ""; };
+const proteinChargeColors = { acidic: "#e8628c", basic: "#6197f5", mixed: "url(#protein-charge)" };
+const proteinMainFeatureTypes = new Set(["Domain", "Zinc finger", "Repeat", "Coiled coil", "Transmembrane", "Signal", "DNA binding"]);
+const proteinFeatureMeanings = { Domain: "A part of the protein that folds and works as a unit.", "Zinc finger": "A small fold held together by zinc, often used to grip DNA or RNA.",
+  Repeat: "A sequence motif that occurs several times in the protein.", "Coiled coil": "Helices wound around each other, often joining two protein chains.",
+  Transmembrane: "Crosses a cell membrane.", Signal: "Directs the new protein into the secretory pathway, then is usually cut off.", "DNA binding": "Contacts DNA.",
+  "Active site": "Takes part directly in the chemical reaction.", "Disulfide bond": "Two cysteines linked to each other, which stabilizes the fold.",
+  Motif: "A short sequence with a known role.", "Compositional bias": "Unusually rich in the named amino acids.", Site: "A single position of functional interest.",
+  Region: "A stretch with the named role or property." };
+function proteinLigandName(name) {
+  if (/phosphatidylinositol-4,5-bisphosphate|1D-myo-inositol-4,5-bisphosphate/.test(name)) return "PI(4,5)P₂";
+  const plain = name.replace(/\((\d*)([+-])\)/g, (_, n, sign) => [...n].map(d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join("") + (sign === "+" ? "⁺" : "⁻"));
+  return plain.length > 26 ? plain.slice(0, 24) + "…" : plain;
 }
-function proteinCodingExonBlocks(gene, transcript, sequenceLength, alignment, native) {
+function proteinFeatureList(record) {
+  let finger = 0;
+  return (record.features || []).filter(f => proteinDiagramFeatureTypes.includes(f.type)).map(f => {
+    const start = Number(f.location?.start?.value), end = Number(f.location?.end?.value), description = f.description || "", ligand = f.ligand?.name;
+    const name = f.type === "Zinc finger" ? `ZnF${/type (\d+)/.exec(description)?.[1] || ++finger}` : f.type === "Transmembrane" ? "TM" :
+      ["Signal", "Coiled coil", "Disulfide bond"].includes(f.type) ? f.type : ligand ? `Binds ${proteinLigandName(ligand)}` : description || f.type;
+    const short = name.length > 40 ? name.split(";")[0].length <= 40 ? name.split(";")[0] : name.slice(0, 38) + "…" : name;
+    const label = [f.ligand?.label && `site ${f.ligand.label}`, f.ligand?.note].filter(Boolean).join(", ");
+    return { start, end, name: short, main: proteinMainFeatureTypes.has(f.type), color: f.type === "Compositional bias" && proteinChargeColors[proteinCharge(description)] || proteinFeatureColor(f.type),
+      full: ligand ? `Binding site for ${ligand}${label ? ` (${label})` : ""}` : description && description !== f.type ? `${description} (${f.type.toLowerCase()})` : f.type,
+      meaning: ligand ? `These amino acids touch ${ligand} when it is attached to the protein.` : description === "Disordered" ? "Predicted to have no fixed 3D shape." :
+        proteinFeatureMeanings[f.type] || "" };
+  }).filter(f => Number.isFinite(f.start) && Number.isFinite(f.end) && f.start >= 1 && f.end >= f.start);
+}
+const proteinFeatureBlocks = record => proteinFeatureList(record).filter(f => f.main).map(f => ({ ...f, start: f.start - 1,
+  detail: `${f.full} · residues ${f.start}–${f.end} · UniProt ${record.primaryAccession}` }));
+function referenceProteinDiagram(record, length) {
+  const diagram = proteinDiagram();
+  diagram.set({ length, domains: proteinFeatureBlocks(record), description: `UniProt ${record.primaryAccession} reference protein, ${length} residues` });
+  return diagram.element;
+}
+// Native blocks end on exact codon thirds, so neighbors sharing a split codon still abut.
+// Each exon keeps one shade in every protein. Shades alternate along the reference;
+// an exon the reference lacks takes the opposite shade of the exon before it.
+function proteinExonShades(gene, reference) {
+  const session = proteinDiagramSession(gene), key = reference?.[4] || "";
+  if (session.shades?.key === key) return session.shades.byName;
+  const combined = displayedGeneIntervals(geneExonModel(gene[0], gene[5], state.featuresByChr.get(gene[0]) || [])).blocks;
+  const coding = id => new Set((id ? transcriptFeatures(gene[0], id) : []).filter(f => f[0] === "c")
+    .map(f => combined.find(item => item.start <= f[1] && item.end >= f[2])?.id).filter(Boolean));
+  const used = coding(reference?.[4]), byName = new Map();
+  const ordered = [...combined].sort((a, b) => gene[3] === "-" ? b.start - a.start : a.start - b.start).map(item => item.id);
+  ordered.filter(id => used.has(id)).forEach((id, index) => byName.set(id, index % 2));
+  let previous = 1;
+  for (const id of ordered) { if (!byName.has(id)) byName.set(id, 1 - previous); previous = byName.get(id); }
+  session.shades = { key, byName };
+  return byName;
+}
+function proteinCodingExonBlocks(gene, transcript, sequenceLength, shades) {
   if (!transcript) return [];
-  const features = state.featuresByChr.get(gene[0]) || [];
-  const model = geneExonModel(gene[0], gene[5], features);
-  const combined = displayedGeneIntervals(model).blocks;
+  const combined = displayedGeneIntervals(geneExonModel(gene[0], gene[5], state.featuresByChr.get(gene[0]) || [])).blocks;
   const cds = cdsCoordinateMap(transcript[4], transcript[7], transcriptFeatures(gene[0], transcript[4]));
-  const referenceByIsoform = new Map();
-  if (!native) alignment.map.forEach((position, index) => { if (position >= 0) referenceByIsoform.set(position, index); });
+  const annotated = transcriptFeatures(gene[0], transcript[4]).filter(feature => feature[0] === "e");
   return cds.blocks.filter(block => block.feature[0] === "c").flatMap(block => {
-    const first = Math.floor(block.offset / 3), end = Math.min(sequenceLength, Math.ceil((block.offset + block.length) / 3));
-    if (end <= first) return [];
-    const exon = combined.find(exon => exon.start <= block.feature[1] && exon.end >= block.feature[2]);
-    if (!exon) return [];
-    const positions = [];
-    for (let i = first; i < end; i++) {
-      const position = native ? i : referenceByIsoform.get(i);
-      if (position !== undefined) positions.push(position);
-    }
-    const detail = `${exon.id} · ${transcript[4]} · coding bases chr${gene[0]}:${block.feature[1] + 1}–${block.feature[2]} · isoform residues ${first + 1}–${end}`;
-    const segments = [];
-    for (const position of positions) {
-      const last = segments.at(-1);
-      if (last && last.end === position) last.end = position + 1;
-      else segments.push({ start: position + 1, end: position + 1, name: exon.id,
-        color: Number(exon.id.slice(1)) % 2 ? "#80bde1" : "#86c8a2", detail });
-    }
-    return segments;
+    const start = block.offset / 3, end = Math.min(sequenceLength, (block.offset + block.length) / 3);
+    const exon = combined.find(item => item.start <= block.feature[1] && item.end >= block.feature[2]);
+    if (end <= start || !exon) return [];
+    return [{ name: exon.id, color: shades.get(exon.id) ? "#8995a1" : "#dde2e6", start, end,
+      navigate() {
+        const [, from, to] = annotated.find(feature => feature[1] <= block.feature[1] && feature[2] >= block.feature[2]) || block.feature;
+        showExonInMap(gene, { start: from, end: to, name: exon.id }, transcript[4]);
+      },
+      detail: `${exon.id} · ${transcript[4]} · chr${gene[0]}:${(block.feature[1] + 1).toLocaleString()}–${block.feature[2].toLocaleString()} · ${block.length} coding bases · residues ${Math.floor(start) + 1}–${Math.ceil(end)}` }];
   });
 }
 function excludedCodingExons(gene, reference, isoform) {
@@ -4400,152 +4493,183 @@ function excludedCodingExons(gene, reference, isoform) {
     first: exons[0].first, last: exons.at(-1).last, reference: reference[4], isoform: isoform[4],
   }));
 }
-function excludedExonMarkers(gene, excluded, result, native, length) {
+function showIntervalInMap(gene, start, end) {
+  const chr = state.data.chromosomes.find(chromosome => chromosome.name === gene[0]);
+  if (!chr) return false;
+  hideProteinTip();
+  const center = (start + end) / 2, scale = Math.min(MAX_BASE_PIXELS, canvas.clientWidth / (1.4 * (end - start)));
+  cancelCameraAnimation();
+  if (geneDrawerEl.classList.contains("maximized")) setDrawerMaximized(false);
+  if (state.focus?.name !== chr.name) focusAt(chr, center, undefined, 1, false);
+  const view = state.view;
+  view.setOrientationLock(0);
+  if (!state.locked) state.geneNavigationOrientation = true;
+  view.setZoomLevel(Math.max(1, view.zoomLevel * scale / view.scale));
+  view.centerOn({ x: center, y: 0 }).constrainToAxis(chr.length);
+  state.zoom = view.zoomLevel; syncViewpointFromCamera(); scheduleDraw();
+  return true;
+}
+function showExonInMap(gene, { start, end, name }, transcriptId) {
+  const session = proteinDiagramSession(gene); session.picked = null; session.showPicked?.();
+  if (showIntervalInMap(gene, start, end)) activateFeature(["e", start, end, gene[5], transcriptId, name, "exon", gene[3]]);
+}
+function excludedExonMarkers(gene, excluded) {
   return excluded.map(group => {
-    let position = group.first;
-    if (native) {
-      // Place the caret at the seam, preferring the next retained reference residue.
-      position = result.map.slice(group.last).find(value => value >= 0);
-      if (position === undefined) {
-        const preceding = result.map.slice(0, group.first).findLast(value => value >= 0);
-        position = preceding === undefined ? 0 : preceding + 1;
-      }
-    }
+    // The caret marks the splice seam: every coding base retained before the exon.
+    const position = cdsCoordinateMap(group.isoform, gene[3], transcriptFeatures(gene[0], group.isoform)).blocks
+      .filter(({ feature }) => feature[0] === "c" && (gene[3] === "-" ? feature[1] >= group.exons[0].end : feature[2] <= group.exons[0].start))
+      .reduce((sum, block) => sum + block.length, 0) / 3;
     const detail = group.exons.map(exon => `${exon.name} chr${gene[0]}:${(exon.start + 1).toLocaleString()}–${exon.end.toLocaleString()} · ${exon.coding.reduce((sum, block) => sum + block.length, 0)} coding bases (reference aa ${exon.first + 1}–${exon.last})`).join(" · ");
     return {
-      name: group.name, position: clamp(position, 0, length),
-      detail: `Excluded in ${group.isoform} relative to ${group.reference} · ${detail}`,
-      navigate() {
-        const chr = state.data.chromosomes.find(chromosome => chromosome.name === gene[0]);
-        if (!chr) return;
-        const exon = group.exons[0];
-        const center = (exon.start + exon.end) / 2;
-        const scale = Math.min(MAX_BASE_PIXELS, canvas.clientWidth / (1.4 * (exon.end - exon.start)));
-        cancelCameraAnimation();
-        if (geneDrawerEl.classList.contains("maximized")) setDrawerMaximized(false);
-        if (state.focus?.name !== chr.name) focusAt(chr, center, undefined, 1, false);
-        const view = state.view;
-        view.setOrientationLock(0);
-        if (!state.locked) state.geneNavigationOrientation = true;
-        view.setZoomLevel(Math.max(1, view.zoomLevel * scale / view.scale));
-        view.centerOn({ x: center, y: 0 }).constrainToAxis(chr.length);
-        state.zoom = view.zoomLevel; syncViewpointFromCamera();
-        activateFeature(["e", exon.start, exon.end, gene[5], group.reference, exon.name, "exon", gene[3]]);
-        scheduleDraw();
-      },
+      name: group.name, position, spans: group.exons.flatMap(exon => exon.coding).map(block => ({ start: block.offset / 3, end: (block.offset + block.length) / 3 })), residues: Math.max(1, Math.round(group.exons.flatMap(exon => exon.coding).reduce((sum, block) => sum + block.length, 0) / 3)),
+      detail: `${group.name} excluded · In ${group.isoform} relative to ${group.reference} · ${detail}`,
+      navigate: () => showExonInMap(gene, group.exons[0], group.reference),
     };
   });
 }
-function projectProteinArchitecture(gene, record, proteinRows, host) {
-  const reference = record.sequence?.value;
-  if (!reference || !proteinRows.size) return;
-  const session = proteinDiagramSession(gene);
-  const sharedView = proteinDiagramView(session, "aligned:" + record.primaryAccession);
-  const features = (record.features || []).filter(f => proteinDiagramFeatureTypes.includes(f.type) && Number.isFinite(Number(f.location?.start?.value)) && Number.isFinite(Number(f.location?.end?.value)));
-  const controls = document.createElement("div"), selector = document.createElement("select"); selector.className = "tool"; selector.setAttribute("aria-label", "Protein architecture coordinates");
-  selector.innerHTML = '<option value="reference">Reference-aligned coordinates</option><option value="native">Native isoform coordinates</option>';
-  const note = document.createElement("small"); note.textContent = ` UniProt ${record.primaryAccession} reference · domains projected by global amino-acid alignment; projections are inferred, not experimentally validated.`;
-  selector.value = session.mode;
-  controls.className = "protein-comparison-controls";
-  controls.append(selector, note); host.append(controls);
-  const sharedControls = proteinZoomControls(sharedView, reference.length);
-  sharedControls.hidden = selector.value === "native";
-  controls.append(sharedControls);
-  const referenceMembers = proteinRows.get(reference)?.proteinMembers || [];
-  const referenceTranscript = referenceMembers.find(tx => tx[4] === defaultTranscriptId(gene)) || referenceMembers[0];
-  const plots = [];
-  for (const [sequence, row] of proteinRows) {
-    const plot = document.createElement("div"); plot.className = "projected-protein"; row.append(plot);
-    const transcript = row.proteinDiagramTranscript;
-    plots.push({ sequence, plot, result: null, transcript,
-      excluded: excludedCodingExons(gene, referenceTranscript, transcript),
-      processing: compareProteinTranscriptStructure(gene, referenceTranscript, transcript) });
-    plot.textContent = "Aligning…";
-  }
-  function render(item) {
-    const { result, sequence, plot, processing, transcript, excluded } = item;
-    if (!result) return; if (result.error) { plot.textContent = result.error; return; }
-    plot.replaceChildren();
-    const native = selector.value === "native", denominator = native ? sequence.length : reference.length;
-    const view = native ? proteinDiagramView(session, sequence) : sharedView;
-    if (native) plot.append(proteinZoomControls(view, denominator));
-    let projectionByAlignment = proteinProjectionCache.get(record);
-    if (!projectionByAlignment) proteinProjectionCache.set(record, projectionByAlignment = new WeakMap());
-    let projected = projectionByAlignment.get(result);
-    if (!projected) {
-      projected = features.map(f => { const start = Number(f.location.start.value), end = Number(f.location.end.value);
-        return { f, start, end, mapped: result.map.slice(start - 1, end).filter(v => v >= 0) }; });
-      projectionByAlignment.set(result, projected);
+const proteinDifferenceColors = { added: "#2fd6b5", missing: "#ee7a6d", frame: "#e8b93f" };
+// Finds a peptide in the gene's own DNA, on the coding strand, allowing two variant residues.
+async function locatePeptide(gene, peptide, accept) {
+  if (!state.sequenceReader || gene[2] - gene[1] > 2_500_000) return null;
+  const dna = await drawerRequest(`gene-dna:${gene[0]}:${gene[1]}-${gene[2]}`, () => fetchTranscriptRange(gene[0], gene[1], gene[2]));
+  const minus = gene[3] === "-", coding = minus ? reverseComplement(dna) : dna, half = peptide.length >> 1;
+  for (let frame = 0; frame < 3; frame++) {
+    const protein = translateDNA(coding.slice(frame));
+    for (const [seed, shift] of [[peptide.slice(0, half), 0], [peptide.slice(half), half]]) for (let at = protein.indexOf(seed); at >= 0; at = protein.indexOf(seed, at + 1)) {
+      const from = at - shift;
+      if (from < 0 || [...peptide].filter((amino, i) => protein[from + i] !== amino).length > 2) continue;
+      const offset = frame + from * 3, end = offset + peptide.length * 3;
+      const span = minus ? { start: gene[2] - end, end: gene[2] - offset } : { start: gene[1] + offset, end: gene[1] + end };
+      if (accept(span)) return { ...span, acceptor: [0, 1, 2].some(shift => coding.slice(offset - shift - 2, offset - shift) === "AG"), stop: protein[from + peptide.length] === "*" };
     }
-    const blocks = projected.flatMap(({ f, start, end, mapped }) => {
-      if (start < 1 || end > reference.length || end < start || native && !mapped.length) return [];
-      return [{
-        start: native ? mapped[0] + 1 : start, end: native ? mapped.at(-1) + 1 : end,
-        name: f.description || f.type, color: proteinFeatureColor(f.type),
-        status: !mapped.length ? "absent" : mapped.length < end - start + 1 ? "partial" : "",
-        detail: `${f.description || f.type} · reference ${start}–${end} · isoform ${mapped.length ? `${mapped[0] + 1}–${mapped.at(-1) + 1}` : "absent"} · ${mapped.length}/${end - start + 1} aligned residues · projected from UniProt ${record.primaryAccession}`
-      }];
+  }
+  return null;
+}
+// A reviewed isoform without an annotated transcript still shares exons with the reference.
+function inferredExonBlocks(gene, context, aligned, shades) {
+  const reference = proteinCodingExonBlocks(gene, context.transcript, context.local.length, shades);
+  return reference.flatMap(exon => {
+    const [from, to] = proteinPartRange(exon), mapped = aligned.slice(from, to).filter(value => value >= 0);
+    return mapped.length ? [{ ...exon, start: mapped[0], end: mapped.at(-1) + 1, detail: `${exon.detail.split(" · ").slice(0, 3).join(" · ")} · Inferred: this isoform shares ${mapped.length} aa with the exon` }] : [];
+  });
+}
+async function addUnannotatedExons(gene, context, row, differences, model) {
+  const plus = gene[3] !== "-", blocks = cdsCoordinateMap(context.transcript[4], context.transcript[7], transcriptFeatures(gene[0], context.transcript[4])).blocks.filter(block => block.feature[0] === "c");
+  for (const change of differences) {
+    const peptide = model.sequence.slice(change.isoStart, change.isoEnd);
+    if (peptide.length < 8) continue;
+    const before = blocks.findLast(block => block.offset < change.refStart * 3), after = blocks.find(block => block.offset >= change.refEnd * 3);
+    const accept = span => plus ? (!before || span.start >= before.feature[1]) && (!after || span.end <= after.feature[2]) :
+      (!before || span.end <= before.feature[2]) && (!after || span.start >= after.feature[1]);
+    const found = await locatePeptide(gene, peptide, accept).catch(() => null);
+    if (!found || !row.isConnected) continue;
+    model.exons = [...model.exons, { name: "New exon", unannotated: true, color: "#f3e3b3", start: change.isoStart, end: change.isoEnd,
+      detail: `Exon missing from this annotation · chr${gene[0]}:${(found.start + 1).toLocaleString()}–${found.end.toLocaleString()} · found by matching these ${peptide.length} aa to the gene's DNA${found.acceptor ? " · starts at an AG splice site" : ""}${found.stop ? " · ends at a stop codon" : ""}`,
+      meaning: "RefSeq on T2T has no transcript with this exon. UniProt's sequence shows that it exists.",
+      navigate() { if (!showIntervalInMap(gene, found.start, found.end)) return; state.selectedFeature = null;
+        state.sequenceSelection = { chr: gene[0], assembly: state.data.assembly, strand: gene[3], start: found.start, end: found.end, kind: "dna" }; showSequenceActions(); } }].sort((a, b) => a.start - b.start);
+    row.note = "Exon map inferred; includes an exon missing from this annotation";
+    row.change.textContent = row.change.textContent.replace("Exon map inferred from shared sequence", row.note);
+    row.diagram.set(model);
+  }
+}
+function projectProteinArchitecture(gene, records, pane) {
+  const { rows, session } = pane;
+  if (!rows.size) return;
+  const contexts = records.filter(record => record.sequence?.value).map(record => {
+    const [local, referenceRow] = [...rows].find(([sequence]) => { const info = session.official.get(sequence); return info?.rank === 0 && info.base === record.primaryAccession; }) || [];
+    const members = referenceRow?.proteinMembers || [];
+    // Removed residues are quoted from this genome's own reference translation when it has one.
+    return { record, reference: record.sequence.value, local: local || record.sequence.value, row: referenceRow, label: records.length > 1 ? reviewedProteinLabel(record) : "reference",
+      transcript: members.find(tx => tx[4] === defaultTranscriptId(gene)) || members[0], annotated: proteinFeatureList(record).filter(f => f.end <= record.sequence.value.length) };
+  });
+  if (!contexts.length) return;
+  // One reference sets the exon shades for every protein of the gene.
+  const shades = proteinExonShades(gene, (contexts.find(context => context.transcript?.[4] === defaultTranscriptId(gene)) || contexts.find(context => context.transcript))?.transcript || { 4: defaultTranscriptId(gene) });
+  const matches = result => result.error ? -1 : result.operations.filter(op => op.type === "match").length;
+  for (const [sequence, row] of rows) (async () => {
+    // A gene can encode unrelated proteins, so each isoform is compared with its closest reference.
+    const base = session.official.get(sequence)?.base, own = contexts.find(context => context.record.primaryAccession === base);
+    const candidates = await Promise.all((own ? [own] : contexts).map(async context => ({ context, result: await alignProteins(context.reference, sequence) })));
+    const { context, result } = candidates.reduce((best, item) => matches(item.result) > matches(best.result) ? item : best);
+    if (!row.isConnected) return;
+    if (result.error) { row.change.textContent = [result.error, row.note].filter(Boolean).join(" · "); return; }
+    const { record, reference, annotated, local: referenceLocal, row: referenceRow, transcript: referenceTranscript } = context;
+    const removedPart = (start, end) => ({ start, end, part: referenceLocal.slice(start, end), sequence: referenceLocal, transcript: referenceTranscript,
+      accession: referenceRow?.accession || record.primaryAccession });
+    const transcript = row.proteinDiagramTranscript, length = sequence.length, domains = [], features = [], changes = [];
+    const differences = proteinChanges(result.operations, reference, sequence);
+    // Taken from the grouped changes, so chance matches inside a replaced stretch carry no annotation.
+    const aligned = residueMap(differences, reference.length);
+    for (const f of annotated) {
+      const size = f.end - f.start + 1, pairs = [];
+      for (let i = f.start - 1; i < f.end; i++) if (aligned[i] >= 0) pairs.push([i, aligned[i]]);
+      if (pairs.length < Math.min(size, Math.max(3, size * .05))) continue;
+      const start = pairs[0][1], end = pairs.at(-1)[1] + 1, inserted = end - start - pairs.length;
+      const before = pairs[0][0] - f.start + 1, after = f.end - pairs.at(-1)[0] - 1, seams = [];
+      for (let i = 1; i < pairs.length; i++) if (pairs[i][0] - pairs[i - 1][0] > 2) seams.push({ at: pairs[i][1], size: pairs[i][0] - pairs[i - 1][0] - 1 });
+      const cut = { start: before > 1, end: after > 1, seams: seams.map(seam => seam.at) };
+      const missing = [before > 1 && `first ${before} aa cut off`, ...seams.map(seam => `${seam.size} aa missing inside`), after > 1 && `last ${after} aa cut off`].filter(Boolean);
+      (f.main ? domains : features).push({ meaning: f.meaning, name: f.name, color: f.color, start, end, ...(missing.length ? { cut } : {}), status: inserted > 1 ? "partial" : "",
+        detail: `${f.full}${missing.length ? ` · Incomplete: ${missing.join(", ")}` : ""} · residues ${start + 1}–${end} · reference ${f.start}–${f.end} · ${pairs.length}/${size} residues aligned${inserted > 1 ? ` · interrupted by ${inserted} inserted aa` : ""} · UniProt ${record.primaryAccession}` });
+    }
+    const markers = excludedExonMarkers(gene, excludedCodingExons(gene, referenceTranscript, transcript));
+    for (const marker of markers) {
+      const from = proteinPartRange(marker.spans[0])[0], to = Math.min(referenceLocal.length, proteinPartRange(marker.spans.at(-1))[1]);
+      if (to > from) { marker.removed = { ...removedPart(from, to), navigate: marker.navigate }; marker.residues = to - from; }
+    }
+    const inferred = !row.proteinMembers.length && referenceTranscript;
+    if (inferred) row.note = "Exon map inferred from shared sequence";
+    const exons = inferred ? inferredExonBlocks(gene, context, aligned, shades) : proteinCodingExonBlocks(gene, transcript, length, shades);
+    // Exons absent from the reference are whole inclusions, however the alignment splits them.
+    const included = excludedCodingExons(gene, transcript, referenceTranscript).map(group => {
+      const names = new Set(group.exons.map(exon => exon.name)), blocks = exons.filter(exon => names.has(exon.name));
+      const start = blocks[0].start, end = blocks.at(-1).end, count = Math.max(1, Math.round(end - start));
+      return { start, end, color: proteinDifferenceColors.added, name: `+${count} aa inserted`,
+        detail: `Inserted relative to the reference · ${group.exons.map(exon => `${exon.name} chr${gene[0]}:${(exon.start + 1).toLocaleString()}–${exon.end.toLocaleString()}`).join(", ")} · about ${count} aa` };
     });
-    const differences = result.operations.filter(op => op.type === "insertion" || op.type === "deletion");
-    for (let i = 0; i < result.operations.length; i++) {
-      const first = result.operations[i];
-      if (first.type !== "insertion" && first.type !== "deletion") continue;
-      const start = i;
-      while (result.operations[i + 1]?.type === first.type) i++;
-      const size = i - start + 1;
-      const position = clamp((native ? first.iso : first.ref) + 1, 1, denominator);
-      const hasSpan = native ? first.type === "insertion" : first.type === "deletion";
-      const end = hasSpan ? Math.min(denominator, position + size - 1) : position;
-      if (native && first.type === "deletion") continue;
-      blocks.push({ start: position, end, name: `${size} aa ${first.type}`,
-        color: first.type === "insertion" ? "#61d5bd" : "#ef9b91",
-        detail: `${size} residues · ${first.type} · reference position ${first.ref + 1} · isoform position ${first.iso + 1}` });
+    changes.push(...included);
+    const processing = compareProteinTranscriptStructure(gene, referenceTranscript, transcript);
+    const frames = (processing?.frameDifferences || []).filter(region => region.isoStart < length);
+    const totals = { insertion: 0, deletion: 0 }, replaced = [];
+    for (const { type } of result.operations) if (type in totals) totals[type]++;
+    for (const change of differences) {
+      const near = (start, end) => change.isoStart < end + 8 && change.isoEnd > start - 8;
+      // Exon and frame marks already explain neighboring residue differences.
+      if (included.some(item => near(item.start, item.end)) || frames.some(region => near(region.isoStart, region.isoEnd)) ||
+          change.type !== "insertion" && markers.some(marker => near(marker.position, marker.position))) continue;
+      const lost = change.refEnd - change.refStart, gained = change.isoEnd - change.isoStart, added = change.type === "insertion";
+      const name = added ? `+${gained} aa inserted` : gained ? `${lost} aa replaced by ${gained}` : `−${lost} aa`;
+      if (lost && gained) replaced.push(name);
+      changes.push({ start: change.isoStart, end: change.isoEnd, name, color: proteinDifferenceColors[added ? "added" : "missing"],
+        ...(added ? {} : { removed: { ...removedPart(change.refStart, change.refEnd), replacement: sequence.slice(change.isoStart, change.isoEnd) } }),
+        detail: `${added ? `${gained} aa inserted relative to the reference` : gained ? `${lost} reference aa replaced by ${gained} different aa` : `${lost} aa missing relative to the reference`} · ${gained ? `residues ${change.isoStart + 1}–${change.isoEnd}` : `between residues ${change.isoStart} and ${change.isoStart + 1}`}${lost ? ` · reference ${change.refStart + 1}–${change.refEnd}` : ""}` });
     }
-    for (const region of processing?.frameDifferences || []) {
-      const start = (native ? region.isoStart : region.refStart) + 1, end = Math.min(denominator, native ? region.isoEnd : region.refEnd);
-      blocks.push({ start, end, name: "Different CDS frame", color: "#d894e1",
-        detail: `Different annotated CDS frame at shared genomic sequence · reference residues ${region.refStart + 1}–${region.refEnd}, isoform residues ${region.isoStart + 1}–${region.isoEnd}` });
-    }
-    plot.append(proteinDomainDiagram(denominator, blocks, "Projected protein domains and residue coordinates", view));
-    plot.parentElement.querySelector(".protein-native-exons")?.remove();
-    const exonBlocks = proteinCodingExonBlocks(gene, transcript, sequence.length, result, native);
-    if (exonBlocks.length || excluded.length) {
-      const exonLabel = document.createElement("small");
-      exonLabel.textContent = `Coding exon contributions · ${transcript[4]}`;
-      const markers = excludedExonMarkers(gene, excluded, result, native, denominator);
-      plot.append(exonLabel, proteinDomainDiagram(denominator, exonBlocks, "Coding exons mapped onto the protein residue scale", view, markers));
-      if (markers.length) {
-        const excludedSummary = document.createElement("small");
-        excludedSummary.className = "protein-excluded-summary";
-        excludedSummary.textContent = `Excluded coding exons: ${markers.map(marker => marker.name).join(", ")}`;
-        plot.append(excludedSummary);
-      }
-    }
-    const summary = document.createElement("small"); summary.textContent = `${differences.filter(op => op.type === "insertion").length} inserted · ${differences.filter(op => op.type === "deletion").length} deleted residues versus reference; processing events and frameshifts are not inferred from sequence alignment alone.`;
-    plot.append(summary);
-    if (processing) {
-      const structure = document.createElement("small");
-      structure.textContent = ` · ${processing.referenceOnly} reference-only and ${processing.isoformOnly} isoform-only annotated exon intervals${processing.frameDifferences.length ? ` · ${processing.frameDifferences.length} shared coding regions in a different frame` : ""}`;
-      structure.title = `Transcript comparison: ${processing.referenceId} versus ${processing.isoformId}. Different coding frames may also reflect alternative initiation; splice-event mechanisms require further validation.`;
-      plot.append(structure);
-    }
-  }
-  selector.onchange = () => {
-    session.mode = selector.value;
-    sharedControls.hidden = selector.value === "native";
-    plots.forEach(render);
-  };
-  for (const item of plots) alignProteins(reference, item.sequence).then(result => { item.result = result; if (item.plot.isConnected) render(item); });
+    for (const region of frames) changes.push({ color: proteinDifferenceColors.frame, name: "Different frame",
+      start: region.isoStart, end: Math.min(length, region.isoEnd),
+      detail: `Shared genomic sequence read in another frame · residues ${region.isoStart + 1}–${region.isoEnd}, reference residues ${region.refStart + 1}–${region.refEnd}` });
+    const model = { sequence, length, domains, features, changes, exons, markers, description: `Domains and coding exons, ${length} residues` };
+    row.diagram.set(model);
+    const counts = [totals.insertion && `+${totals.insertion} aa`, totals.deletion && `−${totals.deletion} aa`].filter(Boolean).join(" / ");
+    row.change.textContent = [markers.length && `${markers.map(marker => `${marker.name} (−${marker.residues} aa)`).join(", ")} excluded`, ...replaced, counts && `${counts} vs ${context.label}`, row.note].filter(Boolean).join(" · ");
+    row.projected = true;
+    row.change.title = [row.noteDetail, counts && "Residue differences come from global sequence alignment.",
+      processing && processing.referenceId !== processing.isoformId && `${processing.isoformId} versus ${processing.referenceId}: ${processing.referenceOnly} reference-only and ${processing.isoformOnly} isoform-only annotated exon intervals.`].filter(Boolean).join(" ");
+    if (inferred) await addUnannotatedExons(gene, context, row, differences, model);
+  })();
 }
 const proteinBatches = new Map();
 const proteinSequenceCatalog = new Map();
 const proteinRenderTimers = new Map();
+// The Isoforms tab names transcripts after the proteins that the Protein tab lists.
+const usesProteins = tab => tab === "protein" || tab === "isoforms";
 function scheduleProteinPaneRender(gene) {
   const key = `${gene[0]}:${gene[5]}`;
   if (proteinRenderTimers.has(key)) return;
   proteinRenderTimers.set(key, setTimeout(() => {
     proteinRenderTimers.delete(key);
-    if (!state.drawerOpen || state.drawerGene?.[5] !== gene[5] || state.drawerTab !== "protein") return;
+    if (!state.drawerOpen || state.drawerGene?.[5] !== gene[5] || !usesProteins(state.drawerTab)) return;
+    if (geneDrawerContent.querySelector("[data-protein-detail] :active")) { scheduleProteinPaneRender(gene); return; }
     const transcripts = (state.featuresByChr.get(gene[0]) || []).filter(feature => feature[0] === "t" && feature[3] === gene[5]);
     renderProteinPane(gene, transcripts);
   }, 250));
@@ -4557,7 +4681,7 @@ function startProteinBatch(gene, coding) {
   const remaining = coding.filter(tx => !known?.has(tx[4]) && !state.transcriptCache.has(tx[4]) && !state.transcriptLoading.has(tx[4]) && !transcriptLoadErrors.has(tx[4]));
   if (!remaining.length) return;
   const work = async () => {
-    while (remaining.length && state.drawerOpen && state.drawerGene?.[5] === gene[5] && state.drawerTab === "protein") {
+    while (remaining.length && state.drawerOpen && state.drawerGene?.[5] === gene[5] && usesProteins(state.drawerTab)) {
       const tx = remaining.shift();
       await loadTranscriptData(gene, tx);
       scheduleProteinPaneRender(gene);
@@ -4566,143 +4690,221 @@ function startProteinBatch(gene, coding) {
   const task = work().finally(() => proteinBatches.delete(key));
   proteinBatches.set(key, task);
 }
+// A part chosen in the drawer becomes the ordinary protein selection, so Copy and the map agree.
+function proteinSelectionTrack(gene, transcript, sequence) {
+  const assembled = transcript && state.transcriptCache.get(transcript[4]);
+  return assembled?.protein?.replace(/\*$/, "") === sequence ? { transcript, assembled, map: assembled.cdsMap, chr: gene[0] } : null;
+}
+function selectProteinRange(gene, transcript, sequence, picked) {
+  if (!picked) { clearMolecularSelection(); scheduleDraw(); return; }
+  const track = state.focus?.name === gene[0] && proteinSelectionTrack(gene, transcript, sequence);
+  const selection = track && makeProteinSelection(track, picked.start, picked.end - 1);
+  if (selection) commitSelectionMembers([proteinMember(selection)]);
+  else clearMolecularSelection();
+}
+const transcriptIsoformTitle = (session, id) => { const name = session.names?.get(id); return name ? `${name.label} · ${id}` : id; };
+const isPredicted = transcript => /^XM_/.test(transcript[4]);
 function renderProteinPane(gene, transcripts) {
   const target = geneDrawerContent.querySelector("[data-protein-detail]");
   if (!target) return;
   const coding = transcripts.filter(tx => (transcriptFeatures(gene[0], tx[4]) || []).some(feature => feature[0] === "c"));
   const known = proteinSequenceCatalog.get(`${gene[0]}:${gene[5]}`) || new Map();
-  const groups = new Map();
+  const sequenceOf = tx => known.get(tx[4]) || state.transcriptCache.get(tx[4])?.protein?.replace(/\*$/, "");
+  const groups = new Map(), pending = [], failed = [];
   for (const tx of coding) {
-    const sequence = known.get(tx[4]) || state.transcriptCache.get(tx[4])?.protein?.replace(/\*$/, "");
-    if (!sequence) continue;
+    const sequence = sequenceOf(tx);
+    if (!sequence) { (transcriptLoadErrors.has(tx[4]) ? failed : pending).push(tx); continue; }
     if (!groups.has(sequence)) groups.set(sequence, []);
     groups.get(sequence).push(tx);
   }
-  target.replaceChildren();
-  const notice = document.createElement("small");
-  notice.textContent = `${groups.size} distinct translated sequences from ${coding.filter(tx => known.has(tx[4]) || state.transcriptCache.get(tx[4])?.protein).length} of ${coding.length} coding accessions loaded · RefSeq / T2T reference. XM_ accessions are predicted.`;
-  target.append(notice);
   const countLabel = geneDrawerContent.querySelector("[data-protein-count]");
-  if (countLabel) countLabel.textContent = `${groups.size} distinct protein sequences loaded${known.size >= coding.length ? "" : " · partial"}`;
-  if (!coding.length) {
-    const p = document.createElement("p"); p.textContent = "No annotated coding transcripts."; target.append(p); return;
+  if (countLabel) countLabel.textContent = `${groups.size} distinct protein sequences loaded${pending.length ? " · partial" : ""}`;
+  if (!coding.length) { target.textContent = "No annotated coding transcripts."; return; }
+
+  const scroller = target.closest(".gene-drawer-scroll"), scrollTop = scroller?.scrollTop;
+  const session = proteinDiagramSession(gene), rows = new Map();
+  const toolbar = document.createElement("div"); toolbar.className = "protein-toolbar";
+  const selectAll = document.createElement("label"), all = document.createElement("input");
+  all.type = "checkbox"; selectAll.append(all, "Select all");
+  const status = document.createElement("small");
+  // Several transcripts can encode one protein, and UniProt can add isoforms without a transcript.
+  const showCount = () => status.textContent = `${rows.size} protein${rows.size === 1 ? "" : "s"} · ${coding.length} coding transcript${coding.length === 1 ? "" : "s"}${pending.length ? ` · loading ${coding.length - pending.length}/${coding.length}` : ""}${failed.length ? ` · ${failed.length} unavailable` : ""}`;
+  status.title = `${coding.length} coding accessions in RefSeq on T2T-CHM13v2.0. XM_ accessions are predicted.${failed.length ? ` Unavailable: ${failed.map(tx => `${tx[4]} (${transcriptLoadErrors.get(tx[4])})`).join(", ")}` : ""}`;
+  const add = document.createElement("button"); add.type = "button"; add.className = "tool protein-add";
+  const list = document.createElement("div"); list.className = "protein-list";
+  const source = document.createElement("small"); source.className = "protein-source"; source.textContent = "Loading UniProt domains…";
+  const pane = { session, rows, source, arrange };
+  // The maximized drawer covers the main toolbar, so the basket also opens from here.
+  const open = document.createElement("button"); open.type = "button"; open.className = "protein-icon"; open.dataset.basketOpen = "";
+  open.title = "Open sequence basket"; open.onclick = () => toggleBasket(basketPanel.hidden);
+  const key = document.createElement("small"); key.className = "protein-key";
+  key.innerHTML = [["Inserted", "added"], ["Missing or excluded", "missing"], ["Different frame", "frame"]]
+    .map(([label, kind]) => `<i style="background:${proteinDifferenceColors[kind]}"></i>${label}`).join("");
+  toolbar.append(selectAll, status, key, add, open);
+
+  function updateSelection() {
+    const boxes = [...rows.values()].map(row => row.checkbox), count = boxes.filter(box => box.checked).length;
+    all.checked = count > 0 && count === boxes.length; all.indeterminate = count > 0 && count < boxes.length;
+    add.disabled = !count; add.innerHTML = `${proteinIcon("basket")}Add selected${count ? ` (${count})` : ""}`;
   }
-  const current = transcripts.find(tx => tx[4] === state.selectedTranscript);
-  const cached = current && state.transcriptCache.get(current[4]);
-  const selectedProtein = cached?.protein?.replace(/\*$/, "");
-  if (!cached) {
-    const p = document.createElement("p"), error = current && transcriptLoadErrors.get(current[4]);
-    p.textContent = error ? `Translation unavailable: ${error}` : `Loading ${current?.[4] || "selected transcript"} translation…`;
-    target.append(p);
-  } else if (!selectedProtein) {
-    const p = document.createElement("p"); p.textContent = "The selected transcript has no annotated protein."; target.append(p);
-  } else {
-    const heading = document.createElement("span"); heading.className = "tx-title";
-    heading.textContent = `${current[4]} · ${selectedProtein.length} aa · ${/^XM_/.test(current[4]) ? "predicted transcript" : "RefSeq transcript"}`;
-    target.append(heading);
-    const pre = document.createElement("pre"); pre.className = "seq-preview"; pre.textContent = selectedProtein; target.append(pre);
-    const copy = document.createElement("button"); copy.className = "tool"; copy.textContent = "Copy protein";
-    copy.onclick = () => navigator.clipboard.writeText(selectedProtein); target.append(copy);
-    const exportButton = document.createElement("button"); exportButton.className = "tool"; exportButton.textContent = "Export protein FASTA";
-    exportButton.onclick = () => {
-      const accession = transcriptRecordFor(gene, current[4])?.proteinAccession;
-      downloadSequenceFasta([gene[4], accession, current[4], "protein"].filter(Boolean).join(" "), selectedProtein);
-    };
-    target.append(exportButton);
-  }
-  const info = document.createElement("div"); target.append(info);
-  const maximumLength = Math.max(1, ...[...groups.keys()].map(sequence => sequence.length));
-  if (groups.size) {
-    const scaleLabel = document.createElement("small"); scaleLabel.textContent = `Sequence lengths on a shared 0–${maximumLength} residue scale`;
-    target.append(scaleLabel);
-  }
-  const list = document.createElement("div"); list.className = "protein-groups"; target.append(list);
-  const proteinRows = new Map(), session = proteinDiagramSession(gene);
-  for (const [sequence, members] of groups) {
-    const row = document.createElement("div"); row.className = "protein-group"; row.proteinMembers = members;
-    const diagramTranscript = members.find(tx => tx[4] === state.selectedTranscript) || members[0];
-    row.proteinDiagramTranscript = diagramTranscript;
-    const header = document.createElement("div"); header.className = "protein-row-heading";
-    const title = document.createElement("strong");
-    const accessionLabel = document.createElement("small"); accessionLabel.className = "protein-row-accession";
-    const accessions = [...new Set(members.map(tx => transcriptRecordFor(gene, tx[4])?.proteinAccession).filter(Boolean))];
-    if (!session.names.has(sequence)) session.names.set(sequence, session.names.size + 1);
-    let name = `Isoform ${session.names.get(sequence)}`;
-    let primaryAccession = accessions[0] || members[0][4];
-    row.renameProtein = (nextName, accession) => {
-      if (nextName) name = nextName;
-      if (accession) primaryAccession = accession;
+  const predictedHeading = document.createElement("div"); predictedHeading.className = "protein-heading"; predictedHeading.textContent = "Computationally predicted isoforms";
+  predictedHeading.title = "RefSeq model transcripts (XM_) and proteins (XP_), predicted by NCBI's annotation pipeline. No UniProt entry is linked to them here.";
+  // One row per distinct protein. Transcripts that differ only outside the coding sequence share it.
+  function addRow(sequence, members) {
+    const row = document.createElement("div"); row.className = "protein-entry";
+    // Curated accessions lead; XM_ and XP_ records are predictions.
+    const first = defaultTranscriptId(gene);
+    members = members.toSorted((a, b) => isPredicted(a) - isPredicted(b) || (b[4] === first) - (a[4] === first));
+    row.proteinMembers = members;
+    row.proteinDiagramTranscript = members.find(tx => tx[4] === state.selectedTranscript) || members[0];
+    row.classList.toggle("current", members.some(tx => tx[4] === state.selectedTranscript));
+    const refseq = [...members.map(tx => transcriptRecordFor(gene, tx[4])?.proteinAccession), ...members.map(tx => tx[4])].filter(Boolean);
+    const head = document.createElement("div"); head.className = "protein-entry-head";
+    const checkbox = row.checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = session.checked.has(sequence);
+    checkbox.onchange = () => { session.checked[checkbox.checked ? "add" : "delete"](sequence); updateSelection(); };
+    const title = document.createElement("strong"); row.change = document.createElement("small"); row.change.className = "protein-change";
+    const accession = document.createElement("small"); accession.className = "protein-entry-accession";
+    const shared = document.createElement("button"); shared.type = "button"; shared.className = "protein-shared"; shared.hidden = members.length < 2;
+    shared.textContent = `${members.length} transcripts`; shared.title = `${members.map(tx => tx[4]).join(", ")} all encode exactly this protein. Click to list them.`;
+    shared.onclick = () => expand.click();
+    row.item = () => ({ gene: gene[4], geneId: gene[5], chromosome: gene[0], name: row.name, sequence, accessions: [...new Set([row.accession, ...refseq])] });
+    row.rename = (name, id) => {
+      row.name = name; row.accession = id || refseq[0];
       title.textContent = `${name} · ${sequence.length} aa`;
-      accessionLabel.textContent = primaryAccession + (accessions.length > 1 ? ` +${accessions.length - 1}` : "");
-      accessionLabel.title = [...new Set([primaryAccession, ...accessions])].join(", ");
-      title.title = nextName ? "" : "Genome Atlas isoform numbering";
+      const official = session.official.get(sequence);
+      row.note = official?.near ? `${official.variants.length} aa differ${official.variants.length === 1 ? "s" : ""} from ${official.near}` :
+        members.length ? "" : "No matching transcript in this annotation, so no exon map";
+      row.noteDetail = official?.near ? `T2T-CHM13 variants versus UniProt ${official.near}: ${official.variants.join(", ")}. The sequence shown and copied is the T2T translation.` : "";
+      if (!row.projected) { row.change.textContent = row.note; row.change.title = row.noteDetail; }
+      title.title = official ? "Name from UniProt" : row.predicted ? predictedHeading.title : "Genome Atlas numbering, not an official isoform name";
+      accession.textContent = row.accession; accession.title = [...new Set([row.accession, ...refseq])].join(", ");
+      checkbox.ariaLabel = `Select ${name}, ${row.accession}`;
     };
-    row.renameProtein();
-    header.append(title, accessionLabel);
-    const transcriptDetails = document.createElement("details"); transcriptDetails.className = "protein-transcript-details";
-    const transcriptSummary = document.createElement("summary");
-    transcriptSummary.textContent = `${members.length} associated transcript${members.length === 1 ? "" : "s"}`;
-    transcriptSummary.title = members.map(tx => tx[4]).join(", ");
-    const label = document.createElement("div"); label.className = "protein-transcript-actions";
-    transcriptDetails.append(transcriptSummary, label);
-    for (const [index, tx] of members.entries()) {
-      if (index) label.append(document.createTextNode(", "));
-      const select = document.createElement("button"); select.className = "protein-accession"; select.textContent = tx[4];
-      select.onclick = () => { selectGeneTranscript(gene, tx[4]); showGeneContext(gene); draw(); };
-      const copy = document.createElement("button"); copy.className = "protein-copy"; copy.textContent = "⧉"; copy.title = `Copy ${tx[4]} protein sequence`; copy.setAttribute("aria-label", copy.title);
-      copy.onclick = async () => { try { await navigator.clipboard.writeText(sequence); copy.textContent = "✓"; setTimeout(() => { if (copy.isConnected) copy.textContent = "⧉"; }, 1500); } catch { copy.title = "Clipboard access unavailable"; } };
-      label.append(select, copy);
-      const proteinId = transcriptRecordFor(gene, tx[4])?.proteinAccession;
-      if (proteinId) {
-        const proteinLabel = document.createElement("span"); proteinLabel.textContent = ` / ${proteinId}`;
-        const proteinCopy = document.createElement("button"); proteinCopy.className = "protein-copy"; proteinCopy.textContent = "⧉";
-        proteinCopy.title = `Copy ${proteinId} protein sequence`; proteinCopy.dataset.proteinAccession = proteinId; proteinCopy.proteinSequence = sequence; proteinCopy.setAttribute("aria-label", proteinCopy.title);
-        proteinCopy.onclick = async () => { try { await navigator.clipboard.writeText(sequence); proteinCopy.textContent = "✓"; setTimeout(() => { if (proteinCopy.isConnected) proteinCopy.textContent = "⧉"; }, 1500); } catch { proteinCopy.title = "Clipboard access unavailable"; } };
-        label.append(proteinLabel, proteinCopy);
+    const detail = document.createElement("div"); detail.className = "protein-entry-detail";
+    const expand = proteinIconButton("expand", "Show sequence and transcripts", () => {
+      session.expanded[session.expanded.has(sequence) ? "delete" : "add"](sequence); showDetail();
+    });
+    function showDetail() {
+      const open = session.expanded.has(sequence);
+      detail.hidden = !open; expand.setAttribute("aria-expanded", String(open));
+      if (!open || detail.childElementCount) return;
+      const pre = document.createElement("pre"); pre.className = "seq-preview"; pre.textContent = sequence;
+      const links = document.createElement("div"); links.className = "protein-transcripts";
+      links.append(members.length ? "Transcripts: " : "No matching annotated transcript in this reference.");
+      for (const tx of members) {
+        const select = document.createElement("button"); select.type = "button"; select.dataset.transcript = tx[4]; select.textContent = transcriptIsoformTitle(session, tx[4]); select.title = `Show ${tx[4]} in the genome map`;
+        select.onclick = () => { selectGeneTranscript(gene, tx[4]); showGeneContext(gene); draw(); };
+        links.append(select, " ");
+      }
+      detail.append(pre, links);
+    }
+    head.append(checkbox, title, shared, row.change, accession,
+      proteinIconButton("copy", "Copy protein sequence", button => copyProteinText(button, sequence)),
+      proteinIconButton("download", "Download FASTA", () => downloadProteinFasta([row.item()], `${gene[4]}_${row.accession}.fasta`)), expand);
+    row.diagram = proteinDiagram(session);
+    row.diagram.pick = item => {
+      const { removed } = item, [start, end] = removed ? [removed.start, removed.end] : proteinPartRange(item), same = session.picked?.sequence === sequence && session.picked.detail === item.detail;
+      session.picked = same ? null : { sequence, start, end, detail: item.detail, name: item.name, title: item.detail.split(" · ")[0], removed };
+      session.showPicked();
+      selectProteinRange(gene, removed ? removed.transcript : row.proteinDiagramTranscript, removed ? removed.sequence : sequence, session.picked);
+    };
+    row.pick = document.createElement("div"); row.pick.className = "protein-pick"; row.pick.hidden = true;
+    row.diagram.set({ sequence, length: sequence.length, exons: proteinCodingExonBlocks(gene, row.proteinDiagramTranscript, sequence.length,
+      session.shades?.byName || proteinExonShades(gene, { 4: defaultTranscriptId(gene) })),
+      description: `Coding exons, ${sequence.length} residues` });
+    row.append(head, row.diagram.element, row.pick, detail); showDetail();
+    rows.set(sequence, row);
+  }
+  function arrange() {
+    // This genome carries its own variants. A reviewed isoform is the same protein when one local
+    // translation has equal length and at most 1% substitutions; otherwise it is listed by itself.
+    if (!pending.length) for (const [sequence, info] of [...session.official]) {
+      if (rows.has(sequence) || info.merged) continue;
+      let best = null;
+      for (const [local, row] of rows) {
+        if (local.length !== sequence.length || !row.proteinMembers.length || session.official.has(local)) continue;
+        const variants = [];
+        for (let i = 0; i < local.length && variants.length <= local.length / 100; i++) if (local[i] !== sequence[i]) variants.push(`${sequence[i]}${i + 1}${local[i]}`);
+        if (variants.length <= local.length / 100 && (!best || variants.length < best.variants.length)) best = { local, variants };
+      }
+      if (best) { info.merged = true; session.official.set(best.local, { name: info.name, short: info.short, owner: info.owner, rank: info.rank, base: info.base, near: info.accession, variants: best.variants }); }
+      else addRow(sequence, []);
+    }
+    const order = new Map([...groups.keys()].map((sequence, index) => [sequence, index]));
+    for (const [sequence, row] of rows) row.predicted = !session.official.has(sequence) && row.proteinMembers.length > 0 && row.proteinMembers.every(isPredicted);
+    const rank = ([sequence, row]) => session.official.get(sequence)?.rank ?? 1000 + (row.predicted ? 1000 : 0) + order.get(sequence);
+    let number = session.officialCount, predicted = 0;
+    const settled = session.annotated && !pending.length, names = new Map();
+    predictedHeading.remove();
+    for (const [sequence, row] of [...rows].sort((a, b) => rank(a) - rank(b))) {
+      const official = session.official.get(sequence);
+      // Local numbers continue after curated ones, and wait until the set is complete.
+      row.rename(official?.name || (row.predicted ? `Predicted isoform${settled ? ` ${++predicted}` : ""}` : settled ? `Isoform ${++number}` : "Isoform"), official?.accession);
+      // Transcripts of one protein differ only in their untranslated regions and take letters: 1a, 1b.
+      row.proteinMembers.forEach((tx, index, all) => {
+        const short = official?.short || row.name.replace("Predicted isoform", "Predicted"), letter = all.length < 2 ? "" : (index >= 26 ? String.fromCharCode(96 + Math.floor(index / 26)) : "") + String.fromCharCode(97 + index % 26);
+        names.set(tx[4], { label: short + (letter && !/\d$/.test(short) ? " " : "") + letter, owner: official?.owner || "", sequence, shared: all.length, protein: row.name, accession: row.accession, predicted: isPredicted(tx) });
+      });
+      if (row.predicted && !predictedHeading.parentNode) list.append(predictedHeading);
+      list.append(row);
+    }
+    const scale = Math.max(1, ...[...rows.keys()].map(sequence => sequence.length));
+    if (scale !== session.scale) { session.scale = scale; for (const row of rows.values()) row.diagram.draw(); }
+    showCount(); updateSelection();
+    session.names = settled ? names : null;
+    for (const link of list.querySelectorAll("[data-transcript]")) link.textContent = transcriptIsoformTitle(session, link.dataset.transcript);
+    geneDrawerContent.querySelector("[data-inclusion-matrix]")?.refreshNames?.();
+    geneDrawerContent.querySelector("[data-splice-graph]")?.refresh?.();
+  }
+  session.showPicked = () => {
+    for (const [sequence, row] of rows) {
+      const picked = session.picked?.sequence === sequence ? session.picked : null;
+      if (picked || !row.pick.hidden) row.diagram.draw();
+      row.pick.hidden = !picked;
+      if (!picked) { row.pick.replaceChildren(); continue; }
+      const { removed } = picked, part = removed ? removed.part : sequence.slice(picked.start, picked.end), title = document.createElement("strong"), range = document.createElement("span"), pre = document.createElement("pre");
+      title.textContent = picked.title; pre.className = "seq-preview"; pre.textContent = part;
+      const count = part.length, where = `${picked.start + 1}–${picked.end}`;
+      row.pick.classList.toggle("removed", Boolean(removed));
+      range.textContent = removed ? `Removed from ${row.name} · reference residues ${where} · ${count} aa` : `${row.name} · residues ${where} · ${count} aa`;
+      const items = removed ? [{ gene: gene[4], accessions: [removed.accession], sequence: part, name: `reference residues ${where} absent from ${row.accession}` }] :
+        [{ ...row.item(), name: `${row.name} ${picked.title} residues ${picked.start + 1}-${picked.end}`, sequence: part }];
+      const bar = document.createElement("div");
+      bar.append(title, range, proteinIconButton("copy", "Copy selected sequence (Ctrl+C)", button => copyProteinText(button, part)),
+        proteinIconButton("download", "Download selected sequence as FASTA", () => downloadProteinFasta(items, `${gene[4]}_${removed ? "removed_from_" : ""}${row.accession}_${picked.start + 1}-${picked.end}.fasta`)));
+      const source = removed ? removed.transcript : row.proteinMembers.length && row.proteinDiagramTranscript, from = removed ? removed.sequence : sequence;
+      if (source) bar.append(proteinIconButton("locate", "Show in the genome map", () => {
+        const track = proteinSelectionTrack(gene, source, from), selection = track && makeProteinSelection(track, picked.start, picked.end - 1);
+        if (selection && showIntervalInMap(gene, selection.start, selection.end)) selectProteinRange(gene, source, from, picked);
+      }));
+      bar.append(proteinIconButton("close", "Clear selection", () => { session.picked = null; session.showPicked(); selectProteinRange(gene, null, sequence, null); }));
+      row.pick.replaceChildren(bar, pre);
+      if (removed?.replacement) {
+        const note = document.createElement("span"), other = document.createElement("pre");
+        note.textContent = `Replaced in ${row.name} by · ${removed.replacement.length} aa`; other.className = "seq-preview"; other.textContent = removed.replacement;
+        row.pick.append(note, other);
       }
     }
-    const scale = document.createElement("span"); scale.className = "protein-architecture";
-    const bar = document.createElement("i"); bar.style.width = `${100 * sequence.length / maximumLength}%`;
-    const copySequence = document.createElement("button");
-    copySequence.className = "tool protein-copy-sequence";
-    copySequence.textContent = "Copy sequence";
-    copySequence.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(sequence);
-        copySequence.textContent = `Copied ${sequence.length} aa`;
-      } catch {
-        copySequence.textContent = "Clipboard unavailable";
-      }
-      setTimeout(() => { copySequence.textContent = "Copy sequence"; }, 1800);
-    };
-    const fasta = document.createElement("button"); fasta.className = "tool protein-copy-sequence"; fasta.textContent = "FASTA";
-    fasta.title = "Export protein FASTA";
-    fasta.onclick = () => downloadSequenceFasta([gene[4], primaryAccession, ...accessions, ...members.map(tx => tx[4])]
-      .filter((id, index, all) => all.indexOf(id) === index).join(" "), sequence);
-    const actions = document.createElement("div"); actions.className = "protein-row-actions";
-    actions.append(copySequence, fasta, transcriptDetails);
-    scale.append(bar); row.append(header, actions, scale);
-    const nativeExons = proteinCodingExonBlocks(gene, diagramTranscript, sequence.length, null, true);
-    if (nativeExons.length) {
-      const exonTrack = document.createElement("div"); exonTrack.className = "protein-native-exons";
-      const caption = document.createElement("small"); caption.textContent = `Coding exon contributions · ${diagramTranscript[4]}`;
-      const view = proteinDiagramView(session, sequence);
-      exonTrack.append(caption, proteinZoomControls(view, sequence.length),
-        proteinDomainDiagram(sequence.length, nativeExons, "Coding exons in native protein coordinates", view));
-      row.append(exonTrack);
-    }
-    list.append(row); proteinRows.set(sequence, row);
+  };
+  all.onchange = () => {
+    for (const [sequence, row] of rows) { row.checkbox.checked = all.checked; session.checked[all.checked ? "add" : "delete"](sequence); }
+    updateSelection();
+  };
+  add.onclick = () => {
+    writeBasket(addToBasket(readBasket(), [...rows.values()].filter(row => row.checkbox.checked).map(row => row.item())));
+    for (const row of rows.values()) row.checkbox.checked = false;
+    session.checked.clear(); updateSelection();
+  };
+  for (const [sequence, members] of groups) addRow(sequence, members);
+  arrange();
+  target.replaceChildren(toolbar, list, source);
+  hideProteinTip(); session.showPicked(); renderBasket();
+  if (scroller) scroller.scrollTop = scrollTop;
+  if (session.show && rows.has(session.show) && state.drawerTab === "protein") {
+    const row = rows.get(session.show); session.show = null;
+    row.scrollIntoView({ block: "center" }); row.animate([{ background: "color-mix(in srgb, var(--mint) 22%, transparent)" }, { background: "transparent" }], 1400);
   }
-  for (const tx of coding) {
-    if (known.has(tx[4]) || state.transcriptCache.get(tx[4])?.protein) continue;
-    const row = document.createElement("div"); row.className = "protein-group";
-    const status = transcriptLoadErrors.get(tx[4]);
-    const label = document.createElement("span"); label.textContent = `${tx[4]} · ${status ? "translation unavailable" : "translation loading"}`;
-    const copy = document.createElement("button"); copy.className = "protein-copy"; copy.textContent = "⧉"; copy.disabled = true;
-    copy.title = status ? `Protein sequence unavailable: ${status}` : "Protein sequence is not loaded yet"; copy.setAttribute("aria-label", copy.title);
-    row.append(label, copy); list.append(row);
-  }
-  void loadProteinAnnotations(gene, info, selectedProtein, proteinRows);
+  void loadProteinAnnotations(gene, pane);
   startProteinBatch(gene, coding);
 }
 
@@ -4714,7 +4916,7 @@ function setDrawerTab(tab) {
   if (state.drawerOpen && state.drawerGene) {
     const gene = state.drawerGene, features = state.featuresByChr.get(gene[0]) || [];
     const transcripts = features.filter(feature => feature[0] === "t" && feature[3] === gene[5]);
-    if (valid === "isoforms") renderInclusionMatrix(gene, features, transcripts);
+    if (valid === "isoforms") { renderInclusionMatrix(gene, features, transcripts); renderProteinPane(gene, transcripts); }
     if (valid === "overview") { void loadGeneOverview(gene); void loadGeneCrossReferences(gene); }
     if (valid === "expression") void loadGeneExpression(gene);
     if (valid === "protein") renderProteinPane(gene, transcripts);
@@ -4775,40 +4977,86 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
   });
 }
 
+let spliceGraphObservers = [];
+const spliceRowHeight = 46, spliceHeaderHeight = 44;
+// Draws only while on screen. The height is reserved, so a redraw never moves the scroll position.
+function setupSpliceGraph(gene, transcripts, container) {
+  for (const observer of spliceGraphObservers) observer.disconnect();
+  let visible = false, dirty = true, width = 0;
+  const update = () => { if (visible && dirty && container.clientWidth) { dirty = false; width = container.clientWidth; renderSpliceGraph(gene, container); } };
+  container.style.minHeight = `${transcripts.length * spliceRowHeight + spliceHeaderHeight + 24}px`;
+  container.refresh = () => { dirty = true; update(); };
+  const appear = new IntersectionObserver(entries => { visible = entries.at(-1).isIntersecting; update(); }), resize = new ResizeObserver(() => { if (container.clientWidth !== width) container.refresh(); });
+  appear.observe(container); resize.observe(container); spliceGraphObservers = [appear, resize];
+  const scale = container.closest(".splice-compare").querySelector("[data-splice-scale]");
+  const label = () => { scale.textContent = state.spliceTrueScale ? "Shorten introns" : "True scale"; scale.title = state.spliceTrueScale ? "Give exons more room by shortening long introns" : "Draw exons and introns at their real genomic lengths"; };
+  scale.onclick = event => { event.preventDefault(); state.spliceTrueScale = !state.spliceTrueScale; label(); container.refresh(); };
+  label();
+}
+// Transcript direction, 5' to 3'. Unless true scale is on, long exons and introns are shortened.
+function spliceProjection(gene, blocks, left, right) {
+  const minus = gene[3] === "-", turn = value => minus ? left + right - value : value;
+  if (state.spliceTrueScale || !blocks.length) return bp => turn(left + (bp - gene[1]) * (right - left) / Math.max(1, gene[2] - gene[1]));
+  const pieces = blocks.flatMap((block, i) => [...(i ? [{ start: blocks[i - 1].end, end: block.start, gap: true }] : []), { start: block.start, end: block.end }]);
+  for (const piece of pieces) piece.weight = Math.max(1, piece.end - piece.start) ** (piece.gap ? .3 : .55);
+  const total = gap => pieces.reduce((sum, piece) => sum + (Boolean(piece.gap) === gap ? piece.weight : 0), 0), share = blocks.length > 1 ? .62 : 1;
+  let at = left;
+  for (const piece of pieces) { piece.x = at; piece.width = (right - left) * (piece.gap ? (1 - share) / total(true) : share / total(false)) * piece.weight; at += piece.width; }
+  return bp => {
+    const piece = pieces.find(item => bp <= item.end) || pieces.at(-1);
+    return turn(piece.x + clamp((bp - piece.start) / Math.max(1, piece.end - piece.start), 0, 1) * piece.width);
+  };
+}
 function renderSpliceGraph(gene, container) {
-  const features = state.featuresByChr.get(gene[0]) || [], transcripts = features.filter(feature => feature[0] === "t" && feature[3] === gene[5]);
-  transcripts.sort((a, b) => Number(b[4] === state.selectedTranscript) - Number(a[4] === state.selectedTranscript) || Number(/^NM_/.test(b[4])) - Number(/^NM_/.test(a[4])) || a[4].localeCompare(b[4]));
-  const rows = transcripts.slice(0, 6), model = geneExonModel(gene[0], gene[5], features), width = 620, top = 22, rowGap = 42, height = top + rows.length * rowGap + 8, x0 = 110, x1 = width - 8, scale = (x1 - x0) / Math.max(1, gene[2] - gene[1]);
+  const features = state.featuresByChr.get(gene[0]) || [], transcripts = features.filter(feature => feature[0] === "t" && feature[3] === gene[5]), session = proteinDiagramSession(gene);
+  const rows = isoformOrder(session, sortedTranscriptRows(new Map(transcripts.map(tx => [tx[4], tx]))).map(([, tx]) => tx)), model = geneExonModel(gene[0], gene[5], features), { blocks } = displayedGeneIntervals(model);
+  const width = container.clientWidth || 1100, x0 = Math.min(250, width * .3), x1 = width - 14, height = spliceHeaderHeight + rows.length * spliceRowHeight;
+  const x = spliceProjection(gene, blocks, x0, x1), minus = gene[3] === "-";
   const eventSkips = model.junctions.filter(j => j.skipped.length).length;
   const eventPartial = model.junctions.filter(j => j.excludedExons.some(exon => !exon.complete)).length;
   const retainedIntrons = [...model.introns.values()].filter(intron => intron.retained);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", `0 0 ${width} ${height}`); svg.setAttribute("width", "100%"); svg.setAttribute("height", String(Math.min(height, 300))); svg.style.display = "block"; svg.style.minWidth = "560px";
+  const byTranscript = Map.groupBy(features.filter(feature => feature[0] === "e" && feature[3] === gene[5]), feature => feature[4]);
+  const box = (start, end, y, half) => { const a = Math.min(x(start), x(end)), size = Math.abs(x(end) - x(start)); return `x="${(a - Math.max(0, 1.5 - size) / 2).toFixed(2)}" y="${y - half}" width="${Math.max(1.5, size).toFixed(2)}" height="${2 * half}"`; };
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("width", width); svg.setAttribute("height", height);
   const rowsMarkup = rows.map((transcript, row) => {
-    const y = top + row * rowGap, exons = features.filter(feature => feature[0] === "e" && feature[4] === transcript[4]);
-    const x = bp => x0 + (bp - gene[1]) * scale;
-    const introns = (model.intronsByTranscript.get(transcript[4]) || []).map(intron =>
-      model.introns.get(`${intron.start}:${intron.end}`));
+    const id = transcript[4], y = spliceHeaderHeight + row * spliceRowHeight + 29, top = spliceHeaderHeight + row * spliceRowHeight, exons = byTranscript.get(id) || [];
+    const name = session.names?.get(id), sequence = name?.sequence, neighbor = offset => sequence && rows[row + offset] && session.names.get(rows[row + offset][4])?.sequence === sequence;
+    const introns = (model.intronsByTranscript.get(id) || []).map(intron => model.introns.get(`${intron.start}:${intron.end}`));
     const junctions = introns.map(intron => {
-      const a = x(intron.start), b = x(intron.end), mid = (a + b) / 2;
-      return `<path d="M${a},${y} Q${mid},${y - 8} ${b},${y}" fill="none" stroke="#8997a1" stroke-width="1" data-feature="intron" data-start="${intron.start}" data-end="${intron.end}" data-tx="${transcript[4]}"><title>${splicePairLabel(intron)} · ${spliceJunctionDescription(intron)} · ${transcript[4]}</title></path>`;
+      const a = x(intron.start), b = x(intron.end), rise = Math.min(26, 8 + Math.abs(b - a) * .2);
+      return `<path class="splice-arc${intron.excludedExons?.length ? " skips" : ""}" d="M${a.toFixed(2)},${y} Q${((a + b) / 2).toFixed(2)},${(y - 2 * rise).toFixed(2)} ${b.toFixed(2)},${y}" data-feature="intron" data-start="${intron.start}" data-end="${intron.end}" data-tx="${id}"><title>${splicePairLabel(intron)} · ${spliceJunctionDescription(intron)} · ${id}</title></path>`;
     }).join("");
     const actual = exons.map(exon => {
-      const id = transcriptExonLabel(model, transcript[4], exon), shared = model.exons.get(`${exon[1]}:${exon[2]}`);
+      const label = transcriptExonLabel(model, id, exon), shared = model.exons.get(`${exon[1]}:${exon[2]}`);
       return (shared?.annotationSegments || []).map(part => {
-        const kind = part.classByTranscript.get(transcript[4]);
-        const half = kind === "utr5" || kind === "utr3" ? 2.5 : 5;
-        return `<rect x="${x(part.start)}" y="${y - half}" width="${x(part.end) - x(part.start)}" height="${2 * half}" fill="${transcriptColors[kind] || "#9AA8B2"}" data-feature="exon" data-start="${exon[1]}" data-end="${exon[2]}" data-tx="${transcript[4]}"><title>Transcript exon ${id} · ${transcript[4]} · chr${gene[0]}:${exon[1] + 1}-${exon[2]}</title></rect>`;
+        const kind = part.classByTranscript.get(id), half = kind === "utr5" || kind === "utr3" ? 4.5 : 9;
+        return `<rect ${box(part.start, part.end, y, half)} fill="${transcriptColors[kind] || "#9AA8B2"}" data-feature="exon" data-start="${exon[1]}" data-end="${exon[2]}" data-tx="${id}"><title>Transcript exon ${label} · ${id} · chr${gene[0]}:${(exon[1] + 1).toLocaleString()}–${exon[2].toLocaleString()} · ${(exon[2] - exon[1]).toLocaleString()} bp</title></rect>`;
       }).join("");
     }).join("");
-    const ghosts = introns.map(intron => excludedExonCartoon(intron, x, y, transcript[4])).join("");
-    const retained = retainedIntrons.filter(intron => intron.retentionTranscripts.includes(transcript[4])).map(intron =>
-      `<rect x="${x(intron.start)}" y="${y - 5}" width="${x(intron.end) - x(intron.start)}" height="10" fill="url(#retained-splice-hatch)"><title>Annotated intron retained · ${intron.start + 1}–${intron.end}</title></rect>`).join("");
-    return `<text x="4" y="${y + 3}" fill="${transcript[4] === state.selectedTranscript ? "#f0cf7d" : "#c7d1d6"}" font-size="9">${transcript[4]} · ${transcript[7]}</text><line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="#35434d" stroke-width="1"/>${junctions}${actual}${retained}${ghosts}`;
+    const ghosts = introns.map(intron => excludedExonCartoon(intron, x, y, id)).join("");
+    const retained = retainedIntrons.filter(intron => intron.retentionTranscripts.includes(id)).map(intron =>
+      `<rect ${box(intron.start, intron.end, y, 9)} fill="url(#retained-splice-hatch)"><title>Annotated intron retained · ${intron.start + 1}–${intron.end}</title></rect>`).join("");
+    const ends = [x(transcript[1]), x(transcript[2])].sort((a, b) => a - b);
+    return `<g class="splice-row${id === state.selectedTranscript ? " selected" : ""}"><rect class="splice-band" x="0" y="${top}" width="${width}" height="${spliceRowHeight}"/>
+      ${row && !neighbor(-1) ? `<line class="splice-divider" x1="0" x2="${width}" y1="${top}" y2="${top}"/>` : ""}${neighbor(-1) || neighbor(1) ? `<rect class="splice-pair" x="4" y="${top + (neighbor(-1) ? 0 : 6)}" width="2" height="${spliceRowHeight - (neighbor(-1) ? 0 : 6)}"/>` : ""}
+      <g class="splice-name" data-pick="${id}"><rect x="8" y="${top}" width="${x0 - 20}" height="${spliceRowHeight}" fill="transparent"/><text x="13" y="${top + 21}" class="splice-title">${name ? name.label : byTranscript.has(id) && !session.names ? "Transcript" : "Noncoding"}${name?.owner ? `<tspan class="splice-small" dx="5">${name.owner}</tspan>` : ""}</text><text x="13" y="${top + 36}" class="splice-small">${id}${id === defaultTranscriptId(gene) ? " ★" : ""}</text></g>
+      <line class="splice-base" x1="${ends[0]}" x2="${ends[1]}" y1="${y}" y2="${y}"/>${ghosts}${junctions}${actual}${retained}</g>`;
   }).join("");
-  svg.innerHTML = `<defs><pattern id="retained-splice-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V5" stroke="${transcriptColors.retained}" stroke-width="2"/></pattern></defs><text x="${x0}" y="12" fill="#98a8b1" font-size="9">${(gene[1] + 1).toLocaleString()}</text><text x="${x1}" y="12" text-anchor="end" fill="#98a8b1" font-size="9">${gene[2].toLocaleString()}</text>${rowsMarkup}`;
-  const summary = document.createElement("div"); summary.style.cssText = "color:#9eacb4;font-size:10px;margin:3px 0"; summary.textContent = `${rows.length} aligned isoforms · ${eventSkips} exon-skipping junctions · ${eventPartial} junctions excluding part of a combined exon · ${retainedIntrons.length} retained introns across annotated isoforms. Dashed intervals mark excluded exonic sequence.`;
-  container.replaceChildren(summary, svg); container.style.overflowX = "auto"; container.style.maxHeight = "320px"; container.style.overflowY = "auto";
+  let edge = 0;
+  const exonLabels = (minus ? blocks.toReversed() : blocks).map(block => {
+    const center = (x(block.start) + x(block.end)) / 2;
+    if (center - 11 < edge) return "";
+    edge = center + 15;
+    return `<text x="${center.toFixed(1)}" y="34" text-anchor="middle" class="splice-small">${block.id}</text>`;
+  }).join("");
+  const ends = minus ? [gene[2], gene[1] + 1] : [gene[1] + 1, gene[2]];
+  svg.innerHTML = `<defs><pattern id="retained-splice-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V5" stroke="${transcriptColors.retained}" stroke-width="2"/></pattern></defs><text x="${x0}" y="14" class="splice-small">5′ · ${ends[0].toLocaleString()}</text><text x="${x1}" y="14" text-anchor="end" class="splice-small">${ends[1].toLocaleString()} · 3′</text>${exonLabels}${rowsMarkup}`;
+  const summary = document.createElement("div"); summary.className = "splice-summary";
+  summary.textContent = `${rows.length} transcript${rows.length === 1 ? "" : "s"} · ${eventSkips} exon-skipping junctions · ${eventPartial} junctions skipping part of an exon · ${retainedIntrons.length} retained intron${retainedIntrons.length === 1 ? "" : "s"}. Gold arcs skip the dashed exons.${state.spliceTrueScale ? "" : " Long exons and introns are shortened."}`;
+  container.replaceChildren(summary, svg);
   svg.addEventListener("click", event => {
+    const pick = event.target.closest("[data-pick]");
+    if (pick) { selectGeneTranscript(gene, pick.dataset.pick); showGeneContext(gene); draw(); return; }
     const target = event.target.closest("[data-feature]"); if (!target) return;
     const start = Number(target.dataset.start), end = Number(target.dataset.end), transcriptId = target.dataset.tx, transcript = transcripts.find(item => item[4] === transcriptId); if (!transcript) return;
     let feature;
@@ -4880,6 +5128,59 @@ async function showExonGCProfile(gene, exon, button) {
     container.querySelector("[data-window]").onclick = event => showExonGCProfile(gene, exon, event.currentTarget);
   } catch (error) { container.textContent = `GC profile unavailable: ${error.message}`; }
 }
+// Coding blocks of every isoform with a frame number that is constant within a block.
+const codingFrameCatalog = new WeakMap();
+function codingFrameBlocks(chr, gene) {
+  const features = state.featuresByChr.get(chr.name);
+  if (!features || !geneAnnotationTilesReady(chr, gene)) return [];
+  let byGene = codingFrameCatalog.get(features);
+  if (!byGene) codingFrameCatalog.set(features, byGene = new Map());
+  if (!byGene.has(gene[5])) {
+    const blocks = [];
+    for (const tx of features) {
+      if (tx[0] !== "t" || tx[3] !== gene[5]) continue;
+      const entry = state.transcriptRenderCache.get(`${chr.name}:${tx[4]}`), minus = tx[7] === "-";
+      if (!entry) continue;
+      let offset = 0;
+      for (const cds of entry.cds.filter(f => f[0] === "c" || f[0] === "z").sort((a, b) => minus ? b[1] - a[1] : a[1] - b[1])) {
+        const last = blocks.at(-1);
+        if (cds[0] === "z" && last?.tx[4] === tx[4] && (minus ? cds[2] === last.start : cds[1] === last.end)) {
+          if (minus) last.start = cds[1]; else last.end = cds[2];
+          offset += cds[2] - cds[1]; continue;
+        }
+        // The annotated phase also covers partial CDS records that do not begin on a codon.
+        const phase = cds[0] === "c" && /^[012]$/.test(String(cds[8])) ? Number(cds[8]) : (3 - offset % 3) % 3;
+        blocks.push({ tx: entry.transcript || tx, start: cds[1], end: cds[2], frame: (minus ? cds[2] - phase : cds[1] + phase) % 3 });
+        offset += cds[2] - cds[1];
+      }
+    }
+    byGene.set(gene[5], blocks);
+  }
+  return byGene.get(gene[5]);
+}
+// One representative isoform per differing frame, so its real spliced protein can be drawn and selected.
+function alternateFrameRows(chr, gene, transcript, lo, hi) {
+  if (state.userSelectedTranscript) return [];
+  const blocks = codingFrameBlocks(chr, gene), overlaps = (a, b) => a.start < b.end && a.end > b.start;
+  const active = blocks.filter(block => block.tx[4] === transcript[4]), rows = [];
+  // A traced isoform keeps its own row, also in exons the displayed isoform lacks.
+  const traced = block => state.tracedProtein === block.tx[4];
+  const candidates = blocks.filter(block => block.start < hi && block.end > lo && !transcriptLoadErrors.has(block.tx[4]) &&
+    (traced(block) || active.some(own => overlaps(own, block) && own.frame !== block.frame)) && !active.some(own => overlaps(own, block) && own.frame === block.frame))
+    .sort((a, b) => traced(b) - traced(a) || b.end - b.start - a.end + a.start || transcriptTier(a.tx[4]) - transcriptTier(b.tx[4]) || a.tx[4].localeCompare(b.tx[4]));
+  for (const block of candidates) {
+    const covered = rows.filter(row => overlaps(row, block));
+    if (covered.some(row => row.frame === block.frame)) continue;
+    let level = 1;
+    while (covered.some(row => row.level === level)) level++;
+    rows.push({ ...block, level });
+  }
+  return rows.map(row => {
+    const assembled = state.transcriptCache.get(row.tx[4]);
+    if (!assembled) loadTranscriptData(gene, row.tx);
+    return { ...row, assembled };
+  }).filter(row => row.assembled?.protein);
+}
 function activeProteinTranslation(chr, lo, hi) {
   const gene = state.selected;
   if (!gene || gene[0] !== chr.name) return {};
@@ -4903,7 +5204,7 @@ function activeProteinTranslation(chr, lo, hi) {
   const transcript = entry?.transcript;
   if (transcript && transcript[3] !== gene[5]) return {};
   const assembled = id && state.transcriptCache.get(id);
-  if (assembled?.protein && transcript) return { transcript, assembled };
+  if (assembled?.protein && transcript) return { transcript, assembled, alternates: alternateFrameRows(chr, gene, transcript, lo, hi) };
   const error = transcriptLoadErrors.get(id);
   if (error) return { transcript, message: `Annotated translation unavailable · ${error}` };
   if (!geneAnnotationTilesReady(chr, gene)) {
@@ -5096,7 +5397,7 @@ function junctionSlot(track, option) {
       return { position: proteinTrackPosition(track, aa), inFrame: true };
     }
   }
-  return { position: option.center, inFrame: false };
+  return { position: option.center, inFrame: false, overlaps: aa !== undefined };
 }
 function hitProteinPosition(hit) {
   return hit?.position ?? hit?.option?.center ?? (hit?.codon ? hit.codon[1] + .5 : null);
@@ -5163,8 +5464,30 @@ function focusSequenceCanvas() {
   canvas.focus({ preventScroll: true });
   window.getSelection()?.removeAllRanges();
 }
+// From a residue near one end of an exon, the neighboring exon's residue in the same protein.
+function proteinTraceTarget(track, hit, flip = false) {
+  if (!Number.isInteger(hit?.aa)) return null;
+  const position = hitProteinPosition(hit), exon = track.exons.find(feature => position > feature[1] && position < feature[2]);
+  if (!exon) return null;
+  const inside = track.map.aminoIndicesInInterval(exon[1], exon[2]).filter(aa => {
+    if (proteinTrackCodon(track, aa).length !== 3) return false;
+    const center = proteinTrackPosition(track, aa);
+    return center > exon[1] && center < exon[2];
+  });
+  const first = inside[0], last = inside.at(-1), forward = (last - hit.aa <= hit.aa - first) !== flip, aa = forward ? last + 1 : first - 1;
+  return track.assembled.protein[aa] && proteinTrackCodon(track, aa).length === 3 ? { aa, forward, codon: proteinTrackCodon(track, aa), position: proteinTrackPosition(track, aa) } : { end: true, forward };
+}
+function traceProtein(track, target) {
+  if (!target || target.end || !state.view) return;
+  cancelCameraAnimation(); showTooltip(null);
+  state.tracedProtein = track.transcript[4];
+  state.view.centerOn({ x: target.position, y: state.view.centerY }).constrainToAxis(state.focus.length);
+  // Both rows are marked because the landing residue may be on the main row.
+  state.proteinHover = { key: target.codon.join(":"), row: "traced", chr: state.focus.name, bases: new Set(target.codon) };
+  scheduleDraw();
+}
 function proteinPointerTarget(screen, touch) {
-  const tracks = [state.proteinTrack, ...(state.sequenceGrid?.frames || [])].filter(Boolean);
+  const tracks = [state.proteinTrack, ...(state.alternateProteinTracks || []), ...(state.sequenceGrid?.frames || [])].filter(Boolean);
   for (const track of tracks) {
     const hit = proteinHitAt(screen, track, false, touch);
     if (hit) return { track, hit };
@@ -5738,6 +6061,45 @@ async function showEndpointMagnifier(endpoint, coordinate = null, moveEndpoint =
     panel.querySelector(".magnifier-annotations").textContent = [...annotations].slice(0, 8).join(" · ") || "No selected-transcript boundary in this 41 bp window";
   } catch (error) { if (token === state.magnifierToken) panel.querySelector(".magnifier-bases").textContent = `Reference sequence unavailable: ${error.message}`; }
 }
+function matchGenes(q, limit) {
+  const matches = state.data.genes.filter(g => g[4].toLowerCase().includes(q) || g[5].toLowerCase().includes(q));
+  matches.sort((a, b) => {
+    const score = gene => gene[4].toLowerCase() === q ? 0 : gene[5].toLowerCase() === q ? 1 : 2;
+    return score(a) - score(b) || a[4].localeCompare(b[4]) || a[0].localeCompare(b[0]) || a[1] - b[1];
+  });
+  return matches.slice(0, limit);
+}
+const drawerSearch = document.querySelector("#drawer-search"), drawerSearchResults = document.querySelector("#drawer-search-results");
+let drawerSearchIndex = 0;
+function openDrawerGene(gene) {
+  const maximized = geneDrawerEl.classList.contains("maximized");
+  drawerSearch.value = ""; drawerSearchResults.hidden = true; drawerSearch.blur();
+  void navigateGene(gene); setDrawerMaximized(maximized);
+}
+function updateDrawerSearch() {
+  const q = drawerSearch.value.trim().toLowerCase(), matches = q && state.data ? matchGenes(q, 8) : [];
+  drawerSearchIndex = 0; drawerSearchResults.hidden = !q;
+  drawerSearchResults.replaceChildren(...matches.map((gene, index) => {
+    const button = document.createElement("button"), place = document.createElement("small");
+    button.type = "button"; button.classList.toggle("active", !index); place.textContent = `chr${gene[0]} · ${geneBiotypeLabel(gene)}`;
+    button.append(gene[4], place); button.onclick = () => openDrawerGene(gene);
+    return button;
+  }));
+  if (q && !matches.length) drawerSearchResults.textContent = "No matching gene";
+}
+drawerSearch.oninput = updateDrawerSearch;
+drawerSearch.onfocus = updateDrawerSearch;
+drawerSearch.onkeydown = event => {
+  const buttons = [...drawerSearchResults.querySelectorAll("button")];
+  if (event.key === "Escape") { event.stopPropagation(); drawerSearch.value = ""; drawerSearchResults.hidden = true; drawerSearch.blur(); }
+  else if (event.key === "Enter") buttons[drawerSearchIndex]?.click();
+  else if (["ArrowDown", "ArrowUp"].includes(event.key) && buttons.length) {
+    event.preventDefault(); buttons[drawerSearchIndex].classList.remove("active");
+    drawerSearchIndex = (drawerSearchIndex + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
+    buttons[drawerSearchIndex].classList.add("active");
+  }
+};
+document.addEventListener("pointerdown", event => { if (!event.target.closest(".drawer-search")) drawerSearchResults.hidden = true; });
 function updateResults(query) {
   const q = query.trim().toLowerCase(); resultsEl.replaceChildren(); if (!q || !state.data) { resultsEl.style.display = "none"; return; }
   const tokens = splitGeneTokens(query), coordinateInput = /^(?:chr)?(?:[0-9]{1,2}|x|y):[0-9,]+(?:-[0-9,]+)?$/i.test(query.trim());
@@ -5758,12 +6120,7 @@ function updateResults(query) {
       syncViewpointFromCamera(); showLegend(); draw();
     }; resultsEl.append(b); resultsEl.style.display = "block"; return; }
   }
-  const matches = state.data.genes.filter(g => g[4].toLowerCase().includes(q) || g[5].toLowerCase().includes(q));
-  matches.sort((a, b) => {
-    const score = gene => gene[4].toLowerCase() === q ? 0 : gene[5].toLowerCase() === q ? 1 : 2;
-    return score(a) - score(b) || a[4].localeCompare(b[4]) || a[0].localeCompare(b[0]) || a[1] - b[1];
-  });
-  matches.splice(12);
+  const matches = matchGenes(q, 12);
   if (!matches.length) {
     const note = document.createElement("div"); note.className = "result"; note.textContent = "No local symbol match. Try HGNC alias resolution.";
     const resolve = document.createElement("button"); resolve.className = "result"; resolve.textContent = `Resolve “${query.trim()}” with HGNC`; resolve.onclick = () => resolveSingleIdentifier(query.trim());
@@ -6510,8 +6867,8 @@ function sequenceMarqueeGeometry(grid, exonic) {
       residueStart: cell.residue, start: cell.bp, end: cell.bp + 3, key: `frame:${track.frame}:${cell.residue}`,
     } });
   }
-  const track = state.proteinTrack;
-  if (track) {
+  for (const track of [state.proteinTrack, ...(state.alternateProteinTracks || [])]) {
+    if (!track) continue;
     const targets = new Map();
     const targetKey = hit => track.aggregate ? hitProteinPosition(hit) : hit.aa;
     for (const hit of track.hits) {
@@ -6532,7 +6889,7 @@ function sequenceMarqueeGeometry(grid, exonic) {
     }
     for (const [key, target] of targets) {
       const selection = track.aggregate ? null : makeProteinSelection(track, key, key);
-      target.member = track.aggregate ? aggregateProteinMember(track, key) : selection && proteinMember(selection);
+      target.member = track.aggregate ? aggregateProteinMember(track, key) : selection && { ...proteinMember(selection), alternateRow: track.alternate };
       if (target.member) geometry.push(target);
     }
   }
@@ -6548,7 +6905,9 @@ function marqueeMatches(drag) {
     if (exonic && hit.feature && hit.feature[0] !== "e") continue;
     if (hit.polygons.some(polygon => marqueeIntersects(polygon, box))) matches.push(hit);
   }
-  const members = new Set(inFrameMembers(matches.map(hit => hit.member).filter(Boolean)));
+  // A box over both rows takes the main row. Another frame is selected on its own row.
+  const main = matches.some(hit => hit.member?.aggregateId);
+  const members = new Set(inFrameMembers(matches.map(hit => hit.member).filter(member => member && !(main && member.alternateRow))));
   return { box, matches: matches.filter(hit => !hit.member || members.has(hit.member)) };
 }
 function renderMarquee() {
@@ -6690,7 +7049,7 @@ canvas.addEventListener("pointerdown", e => {
       state.drag = { kind: track.frame ? "frame" : "protein", pointerId: e.pointerId, track, hit, dragOnly,
         anchor: extend ? previousAnchor.aa : hit.aa, residue: hit.aa, extend: extend || canExtendAggregate,
         aggregateAnchor, originX: e.clientX, originY: e.clientY, moved: false, additive: e.shiftKey,
-        navigate: hit.option && e.altKey };
+        navigate: !track.frame && e.altKey };
       showTooltip(null);
       canvas.style.cursor = "text";
       return;
@@ -6822,9 +7181,9 @@ canvas.addEventListener("pointermove", e => {
   state.hoveredAt = { x: e.clientX, y: e.clientY };
   const currentBounds = state.view?.visibleBounds(), sequenceAxis = state.view && state.viewpoint === "sequence" && currentBounds.maxX - currentBounds.minX <= 2500 ? worldPoint(state.view.centerX) : null;
   const endpoint = state.viewpoint === "chromosome" ? null : selectionEndpointAt(screen);
-  const annotatedHit = proteinHitAt(screen);
+  const hoverTrack = [state.proteinTrack, ...(state.alternateProteinTracks || [])].find(track => track && proteinHitAt(screen, track)), annotatedHit = proteinHitAt(screen, hoverTrack || null);
   const frameHit = annotatedHit ? null : state.sequenceGrid?.frames.map(track => proteinHitAt(screen, track)).find(Boolean);
-  const proteinHit = annotatedHit ? { ...annotatedHit, hoverRow: "annotated" } : (frameHit && { ...frameHit, codon: [frameHit.bp, frameHit.bp + 1, frameHit.bp + 2] });
+  const proteinHit = annotatedHit ? { ...annotatedHit, hoverRow: hoverTrack.alternate ? hoverTrack.transcript[4] : "annotated" } : (frameHit && { ...frameHit, codon: [frameHit.bp, frameHit.bp + 1, frameHit.bp + 2] });
   const residue = proteinHit?.aa ?? null;
   setProteinHover(proteinHit);
   canvas.style.cursor = proteinHit?.option ? "pointer" : residue !== null ? "text" : endpoint ? "crosshair" : hit ? "pointer" : sequenceAxis && Math.abs(screen.y - sequenceAxis.y) <= 28 ? "text" : "grab";
@@ -6834,9 +7193,10 @@ canvas.addEventListener("pointermove", e => {
   const gene = isDetailFeature(hit) ? state.genesById.get(String(hit[3]).toLowerCase()) || null : hit?.geneSpan ? hit.gene : Array.isArray(hit) ? hit : null;
   const previous = state.hoveredGene?.[5], previousFeature = state.hoveredFeature && `${state.hoveredFeature[0]}:${state.hoveredFeature[1]}:${state.hoveredFeature[2]}:${state.hoveredFeature[4]}:${state.hoveredFeature.spliceType || ""}`;
   state.hoveredHit = hit; state.hoveredGene = gene || null; state.hoveredFeature = isDetailFeature(hit) ? hit : null;
-  const protein = state.proteinTrack;
-  const option = proteinHit?.option;
-  showTooltip(option ? { proteinResidue: `${option.amino} · ${[...new Set(option.variants.map(variant => variant.sequence))].join("/")} · ${option.junctions.map(j => `donor ${j.donor.toLocaleString()} → acceptor ${j.acceptor.toLocaleString()}`).join(" · ")} (genomic boundaries) · Click to select · Alt-click for splice partner · ${[...option.support.keys()].sort().join(", ")}${option.partners.length > 1 ? " · Alt+Shift-click for second partner" : ""}` } : frameHit ? { proteinResidue: `${frameHit.sequence} · Genomic reading frame` } : residue !== null ? { proteinResidue: `${protein.assembled.protein[residue]} · Residue ${residue + 1} · ${protein.transcript[4]}` } : hit, e.clientX, e.clientY);
+  const protein = hoverTrack;
+  const option = proteinHit?.option, trace = hoverTrack && proteinTraceTarget(hoverTrack, annotatedHit);
+  const traceHint = !trace ? "" : trace.end ? ` · ${trace.forward ? "Last" : "First"} coding exon` : ` · Alt-click for the ${trace.forward ? "next" : "previous"} exon`;
+  showTooltip(option ? { proteinResidue: `${option.amino} · ${[...new Set(option.variants.map(variant => variant.sequence))].join("/")} · ${option.junctions.map(j => `donor ${j.donor.toLocaleString()} → acceptor ${j.acceptor.toLocaleString()}`).join(" · ")} (genomic boundaries) · Click to select${traceHint || " · Alt-click for splice partner"} · ${[...option.support.keys()].sort().join(", ")}${option.partners.length > 1 ? " · Alt+Shift-click for second partner" : ""}` } : frameHit ? { proteinResidue: `${frameHit.sequence} · Genomic reading frame` } : residue !== null ? { proteinResidue: `${protein.assembled.protein[residue]} · Residue ${residue + 1} · ${protein.transcript[4]}${protein.alternate ? " · Different reading frame from the row beside the exon" : ""}${traceHint}` } : hit, e.clientX, e.clientY);
   const currentFeature = state.hoveredFeature && `${state.hoveredFeature[0]}:${state.hoveredFeature[1]}:${state.hoveredFeature[2]}:${state.hoveredFeature[4]}:${state.hoveredFeature.spliceType || ""}`;
   if (previous !== state.hoveredGene?.[5] || previousFeature !== currentFeature || previousChromosome !== overviewChr) scheduleDraw();
 });
@@ -6852,6 +7212,10 @@ canvas.addEventListener("pointerup", e => {
     if (drag.kind === "frame") {
       const endHit = drag.moved ? proteinHitAt(point, drag.track, true) : drag.hit;
       if (endHit) mergeMarqueeMembers(frameRangeMembers(drag.track, drag.hit, endHit), drag.additive);
+      return;
+    }
+    if (drag.kind === "protein" && drag.navigate && !drag.moved && Number.isInteger(drag.hit.aa)) {
+      traceProtein(drag.track, proteinTraceTarget(drag.track, drag.hit, e.shiftKey));
       return;
     }
     if (drag.kind === "protein" && drag.navigate && !drag.moved) {
