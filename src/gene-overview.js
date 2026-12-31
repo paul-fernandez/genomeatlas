@@ -5,7 +5,7 @@ export function hgncFacts(answer, symbol) {
   const rows = (answer?.response?.docs || []).filter(row => row.status === "Approved" && row.symbol?.toUpperCase() === symbol.toUpperCase());
   if (rows.length !== 1) return null;
   const [row] = rows;
-  return { name: row.name || "", aliases: unique([...(row.prev_symbol || []), ...(row.alias_symbol || [])]), groups: row.gene_group || [], location: row.location || "",
+  return { name: row.name || "", aliases: unique([...(row.prev_symbol || []), ...(row.alias_symbol || [])]), groups: row.gene_group || [], groupIds: row.gene_group_id || [], location: row.location || "",
     mane: (row.mane_select || []).find(id => /^N[MR]_/.test(id)) || "", entrez: row.entrez_id || "", hgnc: row.hgnc_id || "", ensembl: row.ensembl_gene_id || "", omim: row.omim_id?.[0] || "", uniprot: row.uniprot_ids || [] };
 }
 

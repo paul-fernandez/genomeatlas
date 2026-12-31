@@ -32,6 +32,7 @@
 .inclusion-row.paired.starts .inclusion-label::before { top:6px; }
 .inclusion-accession { grid-column:span 2; display:grid; grid-template-columns:subgrid; align-items:center; height:100%; min-width:0; padding:0; border:0; background:none; color:var(--muted); font:11px system-ui; text-align:left; white-space:nowrap; cursor:pointer; }
 .inclusion-accession strong { margin:0; overflow:hidden; text-overflow:ellipsis; color:var(--ink); font-size:12px; font-weight:600; padding-right:6px; }
+.source-badge { display:inline-block; margin-left:6px; padding:0 5px; border:1px solid var(--muted); border-radius:4px; color:var(--muted); font:600 9px/14px system-ui; }
 .inclusion-accession strong small { color:var(--muted); font-weight:400; font-size:10px; }
 .inclusion-row.selected strong { color:var(--mint); }
 .inclusion-length { color:var(--ink); text-align:right; white-space:nowrap; }
@@ -160,6 +161,7 @@ text.protein-link:hover { fill:var(--mint); }
 .protein-pick span { color:var(--muted); font-size:11px; }
 .protein-pick pre { max-height:90px; margin:3px 0 2px; user-select:text; }
 .protein-tip { position:fixed; z-index:100; max-width:min(340px, 90vw); padding:8px 10px; font-size:11px; line-height:1.45; pointer-events:none; overflow-wrap:anywhere; background:linear-gradient(var(--panel),var(--panel)),var(--bg); }
+.protein-tip[popover] { inset:auto; margin:0; color:var(--ink); }
 .protein-tip[hidden] { display:none; }
 .protein-tip strong { display:block; font-size:12px; }
 .protein-tip p { margin:2px 0 4px; }
@@ -184,24 +186,37 @@ text.protein-link:hover { fill:var(--mint); }
 .basket-row small { color:var(--muted); white-space:nowrap; }
 .uniprot-architecture { position:relative; height:8px; margin:6px 0; background:var(--line); }
 .uniprot-architecture i { position:absolute; height:100%; background:#c69de0; }
-.expression-chart { max-height:45vh; overflow:auto; }
-.expression-group { display:inline-flex; gap:4px; align-items:center; margin:4px 8px; }
-.expression-legend { display:flex; align-items:center; gap:6px; font-size:10px; color:var(--muted); margin:4px 0; }
-.expression-legend i { width:100px; height:9px; background:linear-gradient(to right,rgba(39,158,151,.1),rgba(39,158,151,.95)); }
-.tissue-heatmap { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:4px; }
-.tissue-heatmap div { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; }
-.tissue-heatmap i { width:40px; height:16px; flex:none; }
-.transcript-heatmap { border-collapse:collapse; font-size:10px; }
-.transcript-heatmap th,.transcript-heatmap td { min-width:28px; height:22px; border:1px solid var(--line); }
-.transcript-heatmap thead th { min-width:100px; position:sticky; top:0; background:var(--panel); z-index:2; }
-.transcript-heatmap tbody th { position:sticky; left:0; background:var(--panel); z-index:1; }
-.expression-row { display:grid; cursor:pointer; list-style:none; grid-template-columns:minmax(130px, 230px) minmax(80px, 1fr) 100px; gap:8px; align-items:center; margin:4px 0; font-size:11px; }
-.expression-row div { background:var(--line); height:10px; }
-.expression-row i { display:block; height:100%; background:#63b7a9; }
-.expression-distribution { margin:4px 0 8px 8px; color:var(--muted); font-size:10px; }
-.expression-boxplot { position:relative; height:3px; margin:8px 4px; background:var(--muted); }
-.expression-boxplot i { position:absolute; top:-4px; height:11px; background:#63b7a9; }
-.expression-boxplot b { position:absolute; top:-5px; height:13px; width:2px; background:var(--ink); }
+.xp { --x0:#8a98a2; --x1:#338ced; --x2:#e76624; --x3:#00a888; --x4:#d28e05; --x5:#e24d8b; --x6:#0aac23; --x7:#9887ef; --x8:#eb6263; font-size:12px; }
+html[data-theme="light"] .xp { --x0:#7d8a93; --x1:#257de0; --x2:#f47230; --x3:#00b894; --x4:#f2a600; --x5:#ee7fac; --x6:#008a17; --x7:#6a4ce2; --x8:#ec4647; }
+.xp-s0 { fill:var(--x0); background:var(--x0); } .xp-s1 { fill:var(--x1); background:var(--x1); } .xp-s2 { fill:var(--x2); background:var(--x2); } .xp-s3 { fill:var(--x3); background:var(--x3); } .xp-s4 { fill:var(--x4); background:var(--x4); } .xp-s5 { fill:var(--x5); background:var(--x5); } .xp-s6 { fill:var(--x6); background:var(--x6); } .xp-s7 { fill:var(--x7); background:var(--x7); } .xp-s8 { fill:var(--x8); background:var(--x8); } 
+.xp-bar { position:sticky; top:0; z-index:3; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 16px; padding:6px 0; background:linear-gradient(var(--panel),var(--panel)),var(--bg); }
+.xp-seg { display:inline-flex; align-items:center; } .xp-seg span { margin-right:8px; color:var(--muted); font-size:11px; }
+.xp-seg button { height:26px; padding:0 10px; border:1px solid var(--line); background:none; color:var(--muted); font:11.5px system-ui; cursor:pointer; } .xp-seg button + button { border-left:0; }
+.xp-seg button:first-of-type { border-radius:7px 0 0 7px; } .xp-seg button:last-of-type { border-radius:0 7px 7px 0; }
+.xp-seg button:hover { color:var(--ink); } .xp-seg button[aria-pressed="true"] { background:color-mix(in srgb, var(--mint) 18%, transparent); color:var(--ink); }
+.xp-link { padding:0; border:0; background:none; color:var(--mint); font:11.5px system-ui; cursor:pointer; white-space:nowrap; } .xp-link:hover { text-decoration:underline; }
+.xp-facts { display:flex; flex-wrap:wrap; gap:2px 22px; margin:4px 0 0; color:var(--muted); font-size:12.5px; } .xp-facts b { color:var(--ink); font-weight:600; }
+.xp section { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); } .xp section:first-of-type { margin-top:8px; border-top:0; padding-top:4px; }
+.xp section > header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; margin-bottom:10px; } .xp h3 { margin:0; color:var(--ink); font-size:14px; font-weight:600; } .xp header small { color:var(--muted); font-size:11.5px; }
+.xp-tools { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; margin-left:auto; } .xp-plot { overflow-x:auto; overflow-y:hidden; } .xp-plot svg { display:block; }
+.xp-legend { display:flex; flex-wrap:wrap; gap:2px 14px; margin:0 0 6px; padding:0; list-style:none; color:var(--muted); font-size:11px; } .xp-legend i, .xp h4 i { display:inline-block; width:9px; height:9px; margin-right:5px; border-radius:2px; }
+.xp-key { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:11px; } .xp-key i { width:90px; height:9px; border-radius:2px; }
+.xp text { font:10.5px system-ui; fill:var(--muted); } .xp text.xp-tissue.on { fill:var(--ink); font-weight:600; } .xp text.xp-row { font-size:11.5px; } .xp text.xp-row.current { fill:var(--ink); font-weight:700; } .xp text.xp-system { fill:var(--ink); }
+.xp-grid { stroke:var(--line); stroke-width:1; opacity:.6; } .xp-range { fill:none; stroke:var(--ink); stroke-width:1.2; opacity:.75; } .xp-tree { fill:none; stroke:var(--muted); stroke-width:1; opacity:.8; }
+.xp-column { fill:var(--ink); opacity:.12; } .xp-missing { fill:none; stroke:var(--line); }
+.xp-open { cursor:pointer; outline-offset:-2px; } .xp-open:hover text.xp-row, .xp-open:focus-visible text.xp-row { fill:var(--mint); text-decoration:underline; }
+.xp-cells { display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:16px 28px; } .xp h4 { margin:0 0 5px; font-size:12px; font-weight:600; }
+.xp-cell { display:grid; grid-template-columns:minmax(0, 150px) 1fr 30px; align-items:center; gap:8px; height:18px; color:var(--muted); font-size:11px; } .xp-cell span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .xp-cell b { height:9px; } .xp-cell b i { display:block; height:100%; min-width:1px; border-radius:0 3px 3px 0; } .xp-cell em { font-style:normal; text-align:right; font-variant-numeric:tabular-nums; }
+html[data-theme] .xp .xp-iso { fill:var(--ink); font-weight:600; } .xp-jump { display:flex; flex-wrap:wrap; gap:4px 16px; } .xp-foot { margin:4px 0 0; color:var(--muted); font-size:11px; }
+.xp-sx { fill:var(--x0); background:var(--x0); opacity:.38; }
+.xp-help { width:17px; height:17px; margin:0 2px 0 -8px; padding:0; border:1px solid var(--muted); border-radius:50%; background:none; color:var(--muted); font:600 11px/15px system-ui; cursor:help; } .xp-help:hover, .xp-help:focus-visible { border-color:var(--mint); color:var(--mint); }
+.xp-explain { max-width:min(380px, 90vw); padding:10px 13px; font-size:12px; } .xp-explain div { margin-top:5px; color:var(--ink); }
+.xp-dev { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:12px 18px; } .xp-line { fill:none; stroke-width:2; stroke-linejoin:round; } .xp-birth { stroke:var(--muted); stroke-dasharray:3 3; opacity:.7; } .xp-cross { stroke:var(--ink); opacity:.35; }
+.xp-l0 { stroke:var(--x0); } .xp-l1 { stroke:var(--x1); } .xp-l2 { stroke:var(--x2); } .xp-l3 { stroke:var(--x3); } .xp-l4 { stroke:var(--x4); } .xp-l5 { stroke:var(--x5); } .xp-l6 { stroke:var(--x6); } .xp-l7 { stroke:var(--x7); } .xp-l8 { stroke:var(--x8); }
+.xp-notice { margin:8px 0 0; padding:7px 11px; border-left:3px solid #d28e05; border-radius:0 7px 7px 0; background:color-mix(in srgb, #d28e05 12%, transparent); font-size:12px; line-height:1.45; }
+.xp-chips { display:flex; flex-wrap:wrap; align-items:center; gap:5px 7px; margin:0 0 9px; padding:1px; color:var(--muted); font-size:11.5px; } .xp-chips button { padding:3px 10px; border:1px solid var(--line); border-radius:99px; background:none; color:var(--muted); font:11.5px system-ui; cursor:pointer; } .xp-chips button:hover { color:var(--ink); } .xp-chips button[aria-pressed="true"] { border-color:var(--mint); background:color-mix(in srgb, var(--mint) 16%, transparent); color:var(--ink); } .xp-chips small { opacity:.7; }
+.xp-two { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap:12px 40px; } .xp-two > div { min-width:0; overflow-x:auto; overflow-y:hidden; } .xp-cell.wide { grid-template-columns:minmax(0, 270px) 1fr 40px; } .xp-cell small { opacity:.75; font-size:10.5px; }
+.xp-source a { color:var(--mint); } .xp-wait { margin:6px 0; color:var(--muted); } .xp-source { margin:6px 0 0; color:var(--muted); font-size:11px; }
 </style>
 <style>.spatial-neighborhood{margin-top:7px;border-top:1px solid #34424b;padding-top:6px}.spatial-neighborhood>summary{cursor:pointer;color:#d4e0e5}.spatial-neighborhood-controls{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:6px 0}.spatial-neighborhood-controls label{display:flex;align-items:center;gap:5px;color:#aab7c0;font-size:10px}.spatial-neighborhood-controls .tool{height:28px}.spatial-neighborhood small{display:block;color:#8999a2;font-size:10px;margin-top:6px}.spatial-neighborhood-results{max-height:180px;overflow:auto;display:grid;gap:3px}.spatial-neighbor{height:auto;min-height:26px;text-align:left;padding:4px 7px;font-size:10px}.context.molecular-context{top:auto;bottom:154px;left:16px;right:auto;max-width:min(360px,42vw);max-height:min(220px,24vh)}@media(max-width:680px){.context.molecular-context{left:8px;right:auto;bottom:112px;max-width:62vw}}</style>
 <style>
@@ -419,6 +434,7 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </div>
 <div class="settings-group"><h3>Isoforms</h3>
 <div class="setting-row" data-setting-row data-search="predicted computational xm xr model isoforms"><label for="setting-predicted"><span>Include predicted transcripts</span><small>RefSeq models (XM_, XR_) in the isoform and protein lists</small></label><input type="checkbox" role="switch" id="setting-predicted"></div>
+<div class="setting-row" data-setting-row data-search="ensembl gencode missing isoforms refseq gtex"><label for="setting-ensembl-isoforms"><span>Add missing isoforms from Ensembl</span><small>Isoforms that RefSeq lacks and GTEx finds expressed, marked Ensembl</small></label><input type="checkbox" role="switch" id="setting-ensembl-isoforms"></div>
 <div class="setting-row" data-setting-row data-search="show all isoforms map every gene automatic"><label for="setting-all-isoforms"><span>Show all isoforms for every gene</span><small>At gene zoom, opens every gene on screen without overlaps</small></label><input type="checkbox" role="switch" id="setting-all-isoforms"></div>
 <div class="setting-row" data-setting-row data-search="group isoforms protein collapse utr map"><label for="setting-isoform-group"><span>One map row per protein</span><small>Groups transcripts that differ only in their UTRs</small></label><input type="checkbox" role="switch" id="setting-isoform-group"></div>
 <div class="setting-row" data-setting-row data-search="isoform track rows compact map"><label for="setting-isoform-rows"><span>Isoform rows on the map</span></label><select class="tool" id="setting-isoform-rows"><option value="fit">Fit as many as possible</option><option value="readable">Larger, in pages</option></select></div>
@@ -521,6 +537,6 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </section>
 <section class="nucleus-hud glass" id="nucleus-hud" hidden aria-label="Reconstructed genome model information"><header><strong>GM12878 · single-cell Dip-C model</strong><button class="tool" id="nucleus-reset" title="Reset nuclear overview">Reset</button></header><p class="nucleus-status" id="nucleus-status">Loading public reconstruction…</p><p>GSM3314363 · hg19 / GRCh37 · 20 kb nominal beads · hickit 3DG coordinates</p><p>Inferred single-cell chromatin coordinates; XYZ units and nuclear boundary are not calibrated. Sibling labels a/b are model homolog labels, not assigned parent-of-origin.</p><div class="nucleus-actions"><button class="tool" id="nucleus-isolate" disabled>Isolate selected chr</button><button class="tool" id="nucleus-show-all" disabled>Show all chr</button><span id="nucleus-selection" class="nucleus-status"></span></div><details class="spatial-neighborhood"><summary>Spatial neighborhood</summary><div class="spatial-neighborhood-controls"><label>Radius · fraction of model span <select id="spatial-radius" class="tool"><option value="0.025">0.025</option><option value="0.05" selected>0.05</option><option value="0.1">0.1</option></select></label><label>Chromosomes <select id="spatial-scope" class="tool"><option value="all">All</option><option value="same">Same only</option></select></label><button id="spatial-neighborhood-run" class="tool" disabled>Find nearby beads</button></div><div id="spatial-neighborhood-results"></div><small>Distances are relative model-coordinate units. The 20 kb bead interval is the model resolution, not a precise gene point. No Hi-C contact dataset is loaded; proximity is not evidence of interaction.</small></details><div id="nucleus-chromosomes" class="nucleus-chromosomes" aria-label="Chromosome color key and isolation"></div></section>
 <div class="nucleus-hover glass" id="nucleus-hover" hidden></div>
-<script type="module" src="./src/main.js?v=all-genes-e-20261231"></script>
+<script type="module" src="./src/main.js?v=ensembl-20261231"></script>
 </body>
 </html>
