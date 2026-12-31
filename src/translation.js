@@ -5,8 +5,11 @@ const CODONS = {
   GTT:"V",GTC:"V",GTA:"V",GTG:"V",GCT:"A",GCC:"A",GCA:"A",GCG:"A",GAT:"D",GAC:"D",GAA:"E",GAG:"E",GGT:"G",GGC:"G",GGA:"G",GGG:"G",
 };
 
+const PARTNERS = Uint8Array.from({ length: 128 }, (_, code) => { const base = String.fromCharCode(code), found = { A:"T", C:"G", G:"C", T:"A", N:"N" }[base.toUpperCase()]; return found ? found.charCodeAt(0) : code; }), asciiDecoder = new TextDecoder();
 export function reverseComplement(sequence) {
-  return sequence.replace(/[ACGTN]/gi, base => ({ A:"T", C:"G", G:"C", T:"A", N:"N" })[base.toUpperCase()]).split("").reverse().join("");
+  const out = new Uint8Array(sequence.length);
+  for (let from = 0, to = sequence.length - 1; to >= 0; from++, to--) out[to] = PARTNERS[sequence.charCodeAt(from) & 127];
+  return asciiDecoder.decode(out);
 }
 
 export function translateDNA(sequence, frame = 0) {

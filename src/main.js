@@ -4,22 +4,24 @@ import { transcriptPalettes, transcriptStyle, transcriptGlyph, transcriptFeature
 import { addToBasket, basketKey, parseBasket, proteinFasta } from "./protein-basket.js?v=distinct-20261231";
 import { balanceIsoformTracks, createIsoformTracks, packIsoformTracks, groupIsoformRows, isoformTrackLayout } from "./isoform-track.js?v=all-genes-e-20261231";
 import { renderShortcuts } from "./shortcuts.js?v=all-genes-20261231";
-import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=mirgene-c-20261231";
-import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=mirgene-c-20261231";
-import { familyMembers, mergeSites, originSymbols, placeBySeed, placeSite, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=mirgene-c-20261231";
-import { renderRegulation } from "./regulation-view.js?v=mirgene-c-20261231";
-import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=mirgene-c-20261231";
-import { renderMicroRnaGene } from "./mirna-gene-view.js?v=mirgene-c-20261231";
-import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=mirgene-c-20261231";
-import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=mirgene-c-20261231";
-import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=mirgene-c-20261231";
+import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=fast-e-20261231";
+import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=fast-e-20261231";
+import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=fast-e-20261231";
+import { renderRegulation } from "./regulation-view.js?v=fast-e-20261231";
+import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=fast-e-20261231";
+import { genomeRanges, possibleUtr5s } from "./utr5.js?v=fast-e-20261231";
+import { renderUtr5 } from "./utr5-view.js?v=fast-e-20261231";
+import { renderMicroRnaGene } from "./mirna-gene-view.js?v=fast-e-20261231";
+import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=fast-e-20261231";
+import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=fast-e-20261231";
+import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=fast-e-20261231";
 import { proteinChanges, residueMap } from "./protein-changes.js?v=residue-map-20261230";
 import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js?v=axis-shift-20261231";
-import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=protein-selection-20261230";
+import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=fast-e-20261231";
 import { createNucleusCanvas } from "./nucleus.js?v=settings-20261231";
-import { createProviderRegistry, PROVIDER_CATALOG } from "./providers.js";
+import { createProviderRegistry } from "./providers.js";
 
 const canvas = document.querySelector("#atlas"), ctx = canvas.getContext("2d", { alpha: false }), overviewCanvas = document.createElement("canvas");
 let overviewKey = "";
@@ -514,7 +516,7 @@ function prepare(data) {
   for (const genes of state.genesByChr.values()) { genes.sort((a, b) => a[1] - b[1]); let maxEnd = 0; state.genePrefix.set(genes, genes.map(g => (maxEnd = Math.max(maxEnd, g[2])))); }
   stateEl.textContent = ""; overviewKey = "";
   state.providers = createProviderRegistry({ manifest: { assembly: data.assembly, assemblyName: "T2T-CHM13v2.0", annotation: data.annotation, source: "NCBI RefSeq", coordinateSystem: data.coordinateSystem }, localGenes: query => state.genesById.get(query.toLowerCase()) || null, localSequence: (chr, start, end) => state.sequenceReader.fetchSequence(chr, start, end) });
-  renderDatasetCatalog(); renderGeneSets();
+  renderGeneSets();
   showLegend();
   draw();
 }
@@ -2284,24 +2286,27 @@ function sequenceAnnotationClearance(translation, viewportTop, includeLegend = f
     return [x + y - radius, x + y + radius];
   };
   const scalar = (point, direction) => point.x * direction.x + point.y * direction.y;
-  const strokes = [];
+  // Strokes at the same height become disjoint, sorted stretches, so a label is checked with a short search instead of against thousands.
+  const bands = new Map(), canvasWidth = canvas.clientWidth, canvasHeight = canvas.clientHeight;
   function addPath(path, half) {
     if (!path) return;
     for (let i = 1; i < path.length; i++) {
       const [a, b] = [path[i - 1], path[i]];
       const x0 = scalar(a, axis), x1 = scalar(b, axis), y0 = scalar(a, normal), y1 = scalar(b, normal);
-      strokes.push([Math.min(x0, x1) - half, Math.max(x0, x1) + half, Math.min(y0, y1) - half, Math.max(y0, y1) + half]);
+      const top = Math.min(y0, y1) - half, bottom = Math.max(y0, y1) + half, key = `${Math.round(top * 8)}:${Math.round(bottom * 8)}`; let band = bands.get(key); if (!band) bands.set(key, band = { top, bottom, list: [] }); band.top = Math.min(band.top, top); band.bottom = Math.max(band.bottom, bottom); band.list.push([Math.min(x0, x1) - half, Math.max(x0, x1) + half]);
     }
   }
   for (const hit of state.geneSpanHits) addPath([hit.a, hit.b], 3);
   for (const hit of state.unifiedFeatureHits) addPath(hit.path || hit.segment, hit.feature[0] === "e" ? hit.visualHalfHeight ?? 8.5 : 1);
   for (const hit of state.sequenceSpliceHits) addPath(hit.segment, 1);
+  for (const band of bands.values()) { band.list.sort((a, b) => a[0] - b[0]); const merged = []; for (const [from, to] of band.list) { const last = merged.at(-1); if (last && from <= last[1]) last[1] = Math.max(last[1], to); else merged.push([from, to]); } band.list = merged; }
+  const strokeAt = (x0, x1, y0, y1) => { for (const { top, bottom, list } of bands.values()) { if (y0 >= bottom || y1 <= top) continue; let low = 0, high = list.length; while (low < high) { const middle = (low + high) >> 1; if (list[middle][1] > x0) high = middle; else low = middle + 1; } if (low < list.length && list[low][0] < x1) return true; } return false; };
   function fits(box, gap, translationMargin = 2) {
-    if (box.left < 4 || box.right > canvas.clientWidth - 4 || box.top < viewportTop || box.bottom > canvas.clientHeight - 4) return false;
+    if (box.left < 4 || box.right > canvasWidth - 4 || box.top < viewportTop || box.bottom > canvasHeight - 4) return false;
     const [x0, x1] = projectBox(box, axis), [y0, y1] = projectBox(box, normal), baseline = scalar(origin, normal);
     if (y0 < baseline + strandBandBottom + gap && y1 > baseline + strandBandTop - gap) return false;
     if (corridors.some(([a, b]) => y0 < baseline + b + translationMargin && y1 > baseline + a - translationMargin)) return false;
-    if (strokes.some(([a, b, c, d]) => x0 < b + gap && x1 > a - gap && y0 < d + gap && y1 > c - gap)) return false;
+    if (strokeAt(x0 - gap, x1 + gap, y0 - gap, y1 + gap)) return false;
     return !occupied.some(other => box.left < other.right + gap && box.right > other.left - gap &&
       box.top < other.bottom + gap && box.bottom > other.top - gap);
   }
@@ -3575,7 +3580,7 @@ function focusAt(chr, bp, screen = { x: canvas.clientWidth / 2, y: canvas.client
   // finishes morphing into the centered chromosome axis.
   if (!animate) state.view.constrainToAxis(chr.length);
   if (state.locked) state.view.setOrientationLock(Math.PI / 2);
-  draw();
+  if (animate) draw();
   if (!animate) { state.view.centerOn({ x: bp, y: 0 }); state.view.setZoomLevel(fittedTargetZoom).constrainToAxis(chr.length); state.zoom = fittedTargetZoom; draw(); return; }
   const start = performance.now(), duration = reducedMotion() ? 0 : 300;
   function transition(now) {
@@ -4305,9 +4310,11 @@ async function findEnsemblIsoforms(gene) {
 }
 // The 3′ UTRs of all transcripts of a gene, joined, with their sequence and 120 bases around them.
 const utrRegions = gene => drawerRequest(`utr-regions:${gene[0]}:${gene[5]}:${ensemblIsoforms.get(`${gene[0]}:${gene[5]}`)?.rows.length || 0}`, async () => {
-  const minus = gene[3] === "-", pieces = []; for (const [start, end] of (state.featuresByChr.get(gene[0]) || []).filter(feature => feature[0] === "t" && feature[3] === gene[5]).flatMap(tx => utr3Parts(transcriptFeatures(gene[0], tx[4]) || [], minus)).sort((a, b) => a[0] - b[0])) { const last = pieces.at(-1); if (last && start <= last[1]) last[1] = Math.max(last[1], end); else pieces.push([start, end]); }
+  const minus = gene[3] === "-", pieces = []; for (const [start, end] of (state.featuresByChr.get(gene[0]) || []).filter(feature => feature[0] === "t" && feature[3] === gene[5]).flatMap(tx => regulatedParts(gene, tx, minus)).sort((a, b) => a[0] - b[0])) { const last = pieces.at(-1); if (last && start <= last[1]) last[1] = Math.max(last[1], end); else pieces.push([start, end]); }
   return { pieces, regions: await Promise.all(pieces.map(async ([start, end]) => { const from = Math.max(0, start - 120); return { start: from, end: end + 120, dna: (await fetchTranscriptRange(gene[0], from, end + 120)).toUpperCase() }; })) };
 });
+// The 3′ UTR of a messenger RNA, all exons of a noncoding one.
+const regulatedParts = (gene, tx, minus) => { const features = transcriptFeatures(gene[0], tx[4]) || []; return makesProtein(gene) ? utr3Parts(features, minus) : features.filter(feature => feature[0] === "e").map(feature => [feature[1], feature[2]]).sort((a, b) => a[0] - b[0]); };
 const geneOnOlderGenomes = gene => drawerRequest(`older-genomes:${gene[5]}`, async () => {
   const ask = async query => (await drawerJson(`https://mygene.info/v3/query?q=${encodeURIComponent(query)}&species=human&fields=genomic_pos,genomic_pos_hg19,symbol`)).hits || [], pick = (hits, key) => hits.flatMap(hit => hit[key] || []).find(item => /^(\d+|X|Y)$/.test(item.chr)); let hits = await ask(`symbol:${gene[4]}`), aliases = [];
   if (!pick(hits, "genomic_pos_hg19")) { const row = await hgncRecord(gene).catch(() => null); aliases = row?.aliases || []; if (row?.ensembl) hits = await ask(`ensembl.gene:${row.ensembl}`); }
@@ -4325,16 +4332,16 @@ async function keptUtrData(kind, gene, find) {
   const value = await find(); try { const now = JSON.parse(localStorage.getItem(utrStore) || "{}"); localStorage.setItem(utrStore, JSON.stringify(Object.fromEntries([...Object.entries(now), [key, value]].slice(-160)))); } catch { /* Kept for this visit only. */ } return value;
 }
 const microRnaSites = gene => drawerRequest(`mirna-sites:${gene[5]}`, async () => {
-  const [{ pieces, regions }, sequences] = await Promise.all([utrRegions(gene), microRnaSequences()]); if (!pieces.length) return []; let found = await library("sites", [gene[4]]);
+  const { pieces, regions } = await utrRegions(gene); if (!pieces.length) return []; let found = await library("sites", [gene[4]]);
   // A gene may have had another symbol when the list was made.
-  if (!found.length) return keptUtrData("mirna", gene, async () => { const { symbols } = await geneOnOlderGenomes(gene); found = await library("sites", [...symbols]); return found.length ? placeMicroRnaSites(gene, found, regions, sequences) : []; });
-  return placeMicroRnaSites(gene, found, regions, sequences);
+  if (!found.length) return keptUtrData("mirna", gene, async () => { const { symbols } = await geneOnOlderGenomes(gene); found = await library("sites", [...symbols]); return found.length ? placeMicroRnaSites(gene, found, regions) : []; });
+  return placeMicroRnaSites(gene, found, regions);
 });
-async function placeMicroRnaSites(gene, found, regions, sequences) {
-  const every = Object.keys(sequences), seeds = new Map(), seedsOf = family => { if (!seeds.has(family)) seeds.set(family, familyMembers(family, every).map(name => sequences[name])); return seeds.get(family); }, finish = (site, at) => ({ name: site.name, score: site.score, start: at[0], end: at[1] });
-  const list = placeBySeed(mergeSites(found), seedsOf, regions, gene[3] === "-"), open = list.filter(site => !site.at), done = list.filter(site => site.at).map(site => finish(site, site.at)); if (!open.length) return done;
+async function placeMicroRnaSites(gene, found, regions) {
+  const finish = (site, at) => ({ name: site.name, score: site.score, start: at[0], end: at[1] });
+  const list = await library("placeSeeds", { found, regions, minus: gene[3] === "-" }), open = list.filter(site => !site.at), done = list.filter(site => site.at).map(site => finish(site, site.at)); if (!open.length) return done;
   // The few that their seed does not settle are compared with the older genome.
-  const rest = await keptUtrData("mirna", gene, async () => { const start = Math.min(...open.map(site => site.start)) - 60, end = Math.max(...open.map(site => site.end)) + 60, source = await olderSequence("hg19", open[0].chrom.replace("chr", ""), Math.max(0, start), end); return open.flatMap(site => { const at = placeSite(site.start, site.end, source, regions); return at ? [finish(site, at)] : []; }); });
+  const rest = await keptUtrData("mirna", gene, async () => { const start = Math.min(...open.map(site => site.start)) - 60, end = Math.max(...open.map(site => site.end)) + 60, source = await olderSequence("hg19", open[0].chrom.replace("chr", ""), Math.max(0, start), end); const places = await library("placeSites", { list: open.map(site => [site.start, site.end]), source, regions }); return open.flatMap((site, i) => { const at = places[i]; return at ? [finish(site, at)] : []; }); });
   return [...done, ...rest].sort((a, b) => a.start - b.start);
 }
 const polyAHub = "https://exon.apps.wistar.org/polya_db/v4/hub/hub.txt";
@@ -4343,7 +4350,7 @@ const polyASites = gene => drawerRequest(`polya:${gene[5]}`, () => keptUtrData("
   const window = olderWindow(gene, place, pieces), minus = gene[3] === "-", track = async name => { const answer = await drawerJson(`https://api.genome.ucsc.edu/getData/track?hubUrl=${polyAHub};genome=hg38;track=${name};chrom=chr${place.chr};start=${window[0]};end=${window[1]}`), list = answer[name]; return Array.isArray(list) ? list : list?.[`chr${place.chr}`] || answer[`chr${place.chr}`] || []; };
   if (window[1] - window[0] < 400_000) { window.dna = olderSequence("hg38", place.chr, ...window); window.dna.catch(() => {}); } const levels = await track(`AvgRPM_hs_3READS_${minus ? "minus" : "plus"}`);
   // This track holds exactly the sites of the main list, so that list is not asked for.
-  const found = levels.flatMap(item => Array.from({ length: Math.min(50, item.end - item.start) }, (_, i) => ({ start: item.start + i, end: item.start + i + 1, rpm: Math.abs(item.value) }))).filter(item => item.rpm > 0), put = async list => { if (!list.length) return []; const source = await sourceAround("hg38", place.chr, list, window); return list.flatMap(item => { const at = placeSite(item.start, item.end, source, regions), position = at && (minus ? at[0] : at[1]); return at && pieces.some(([a, b]) => position >= a - 40 && position <= b + 40) ? [{ position, rpm: item.rpm }] : []; }); };
+  const found = levels.flatMap(item => Array.from({ length: Math.min(50, item.end - item.start) }, (_, i) => ({ start: item.start + i, end: item.start + i + 1, rpm: Math.abs(item.value) }))).filter(item => item.rpm > 0), put = async list => { if (!list.length) return []; const source = await sourceAround("hg38", place.chr, list, window); const places = await library("placeSites", { list: list.map(item => [item.start, item.end]), source, regions }); return list.flatMap((item, i) => { const at = places[i], position = at && (minus ? at[0] : at[1]); return at && pieces.some(([a, b]) => position >= a - 40 && position <= b + 40) ? [{ position, rpm: item.rpm }] : []; }); };
   const placed = await put(found); if (placed.length) return placed;
   // Genes with a near-identical copy, such as PTEN, are missing there. The full list has their sites without the use of each, so only those with a poly(A) signal count.
   return (await put((await track("human_TASTE_maxPAS_max")).filter(item => item.strand === gene[3]).map(item => ({ start: item.chromStart, end: item.chromEnd, rpm: null })))).filter(({ position }) => { const region = regions.find(item => position >= item.start && position <= item.end), before = region.dna.slice(...(minus ? [position - region.start, position - region.start + 60] : [Math.max(0, position - region.start - 60), position - region.start])), rna = (minus ? reverseComplement(before) : before).replaceAll("T", "U"); return polyAElements(rna, rna.length).signal; });
@@ -4351,38 +4358,40 @@ const polyASites = gene => drawerRequest(`polya:${gene[5]}`, () => keptUtrData("
 // Questions to the lists that the browser keeps: reported, sites, hairpin and targets.
 let libraryWorker = null, libraryCount = 0; const libraryWaiting = new Map();
 function library(kind, value) {
-  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=mirgene-c-20261231", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
+  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=fast-e-20261231", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
   return new Promise((resolve, reject) => { const id = ++libraryCount; libraryWaiting.set(id, { resolve, reject }); libraryWorker.postMessage({ id, kind, value }); });
 }
 const microRnaSequences = () => drawerRequest("mirna-sequences", () => drawerJson("./src/mirna-sequences.json?v=1"));
 // Everything that the Regulation tab needs is asked for as soon as a gene opens, so the tab rarely has to wait.
 function prepareRegulation(gene, tries = 24) {
-  if (!state.drawerOpen || state.drawerGene !== gene || !/protein.coding/i.test(gene[6])) return; if (tries === 24) for (const load of [geneOnOlderGenomes, microRnaSequences]) void load(gene).catch(() => {});
+  if (!state.drawerOpen || state.drawerGene !== gene || classifyGeneBiotype(gene[6]) === "microRNA") return; if (tries === 24) for (const load of [geneOnOlderGenomes, microRnaSequences]) void load(gene).catch(() => {});
   if (!geneAnnotationTilesReady(state.data.chromosomes.find(item => item.name === gene[0]), gene)) { if (tries) setTimeout(prepareRegulation, 120, gene, tries - 1); return; }
-  void microRnaSites(gene).catch(() => {}); void polyASites(gene).catch(() => {});
+  if (makesProtein(gene)) { void microRnaSites(gene).catch(() => {}); void ribosomeFootprints(gene).catch(() => {}); void library("footprintsReady").catch(() => {}); } void polyASites(gene).catch(() => {});
 }
 async function loadGeneRegulation(gene, transcripts) {
-  const target = geneDrawerContent.querySelector("[data-regulation-detail]"); if (!target || target.dataset.requested) return;
+  const host = geneDrawerContent.querySelector("[data-regulation-detail]"); if (!host) return; if (!host.children.length || !host.querySelector("[data-part]")) host.innerHTML = '<div data-part="utr5"></div><div data-part="utr3"></div>';
+  const target = host.querySelector('[data-part="utr3"]'), type = classifyGeneBiotype(gene[6]); if (makesProtein(gene)) void loadUtr5(gene, transcripts, host.querySelector('[data-part="utr5"]')).catch(error => console.warn("5′ UTR unavailable", error)); if (target.dataset.requested) return;
   const say = text => { target.innerHTML = '<p class="xp-wait"></p>'; target.firstChild.textContent = text; }, minus = gene[3] === "-", chr = state.data.chromosomes.find(item => item.name === gene[0]);
   if (!transcripts.length || !geneAnnotationTilesReady(chr, gene)) { say("Transcript annotations are still loading."); return; }
-  if (classifyGeneBiotype(gene[6]) === "microRNA") { target.dataset.requested = "true"; await loadMicroRnaGene(gene, target); return; }
+  const whole = !makesProtein(gene); if (type === "microRNA") { target.dataset.requested = "true"; await loadMicroRnaGene(gene, target); return; }
   target.dataset.requested = "true"; const chosen = defaultTranscriptId(gene), unique = new Map(), names = proteinDiagramSession(gene).names, label = id => names?.get(id)?.label || id;
-  for (const tx of isoformOrder(proteinDiagramSession(gene), transcripts).toSorted((a, b) => (b[4] === chosen) - (a[4] === chosen))) { const parts = utr3Parts(transcriptFeatures(gene[0], tx[4]) || [], minus), key = parts.join("|"); if (!parts.length) continue; if (unique.has(key)) unique.get(key).ids.push(tx[4]); else unique.set(key, { id: tx[4], ids: [tx[4]], parts }); }
-  if (!unique.size) { say(`${gene[4]} has no annotated 3′ UTR.`); return; }
+  for (const tx of isoformOrder(proteinDiagramSession(gene), transcripts).toSorted((a, b) => (b[4] === chosen) - (a[4] === chosen))) { const parts = regulatedParts(gene, tx, minus), key = parts.join("|"); if (!parts.length) continue; if (unique.has(key)) unique.get(key).ids.push(tx[4]); else unique.set(key, { id: tx[4], ids: [tx[4]], parts }); }
+  if (!unique.size) { say(whole ? `${gene[4]} has no annotated exons.` : `${gene[4]} has no annotated 3′ UTR.`); return; }
   const focus = regulationFocus?.gene === gene[5] ? regulationFocus.name : null, kept = !focus && regulationView?.gene === gene && regulationView.key === [...unique.keys()].join() + themeName ? regulationView : null; if (kept) { target.replaceChildren(...kept.nodes); return; }
   say("Loading microRNA sites…");
   try {
-    const [{ regions }, sites, known, sequences] = await Promise.all([utrRegions(gene), microRnaSites(gene), library("reported", gene[4]).catch(() => []), microRnaSequences().catch(() => ({}))]);
+    const [{ regions }, sites, known, sequences] = await Promise.all([utrRegions(gene), whole ? [] : microRnaSites(gene), library("reported", gene[4]).catch(() => []), microRnaSequences().catch(() => ({}))]);
     if (!target.isConnected || state.drawerGene?.[5] !== gene[5]) return;
     const reported = known.sort((a, b) => a.localeCompare(b, "en", { numeric: true })), every = Object.keys(sequences), placed = sites.map(site => ({ ...site, tested: familyMembers(site.name, reported) })), read = (start, end) => { const region = regions.find(item => start >= item.start && end <= item.end); return region ? region.dna.slice(start - region.start, end - region.start) : ""; }, rna = dna => (minus ? reverseComplement(dna) : dna).replaceAll("T", "U");
     const utrs = [...unique.values()].map(({ id, ids, parts }) => { const offsetOf = place => utrOffset(parts, minus, place); return { id, ids, parts, names: ids.map(label), offsetOf, length: parts.reduce((sum, [start, end]) => sum + end - start, 0), rna: (minus ? [...parts].reverse() : parts).map(([start, end]) => rna(read(start, end))).join(""), predicted: ids.every(name => /^X[MR]_/.test(name)),
       sites: placed.flatMap(site => { const offset = offsetOf(minus ? site.end - 1 : site.start); return offset === null || offsetOf(minus ? site.start : site.end - 1) === null ? [] : [{ ...site, offset, size: site.end - site.start }]; }) }; });
+    if (whole) { const seeds = await library("seeds", utrs.map(utr => utr.rna)).catch(() => utrs.map(() => [])); for (const [i, utr] of utrs.entries()) utr.sites = seeds[i].flatMap(site => { const ranges = genomeRanges(utr.parts, minus, site.offset, site.offset + site.size); return ranges.length === 1 ? [{ ...site, score: null, start: ranges[0][0], end: ranges[0][1], tested: familyMembers(site.name, reported) }] : []; }); if (!target.isConnected) return; }
     const pieces = []; for (const [start, end] of utrs.flatMap(utr => utr.parts).sort((a, b) => a[0] - b[0])) { const last = pieces.at(-1); if (last && start <= last[1]) last[1] = Math.max(last[1], end); else pieces.push([start, end]); }
-    const shown = renderRegulation(target, { focus, resume: regulationView?.gene === gene ? regulationView.shown.selection : null, symbol: gene[4], minus, color: transcriptColors.utr3, utrs, pieces, tested: reported, sequences, membersOf: name => familyMembers(name, every), polyA: polyASites(gene), labels: namedIsoformShapes(gene).then(list => new Map(list.map(item => [item.id, item.label]))),
+    const shown = renderRegulation(target, { whole, focus, resume: regulationView?.gene === gene ? regulationView.shown.selection : null, symbol: gene[4], minus, color: transcriptColors.utr3, utrs, pieces, tested: reported, sequences, membersOf: name => familyMembers(name, every), polyA: polyASites(gene), labels: namedIsoformShapes(gene).then(list => new Map(list.map(item => [item.id, item.label]))),
       around: (position, before, after) => { const region = regions.find(item => position >= item.start && position <= item.end), from = Math.max(region.start, position - (minus ? after : before)), to = Math.min(region.end, position + (minus ? before : after)); return { rna: rna(read(from, to)), at: minus ? to - position : position - from }; },
-      sources: [{ name: "TargetScan 7.2", url: `https://www.targetscan.org/cgi-bin/targetscan/vert_72/targetscan.cgi?species=Human&gid=${encodeURIComponent(gene[4])}` }, { name: "miRTarBase 2017", url: "https://mirtarbase.cuhk.edu.cn/" }, { name: "miRBase 22", url: "https://www.mirbase.org/" }, { name: "PolyA_DB 4", url: "https://exon.apps.wistar.org/polya_db/v4/" }],
+      sources: [{ name: whole ? "Families from TargetScan 7.2" : "TargetScan 7.2", url: whole ? "https://www.targetscan.org/vert_72/" : `https://www.targetscan.org/cgi-bin/targetscan/vert_72/targetscan.cgi?species=Human&gid=${encodeURIComponent(gene[4])}` }, { name: "miRTarBase 2017", url: "https://mirtarbase.cuhk.edu.cn/" }, { name: "miRBase 22", url: "https://www.mirbase.org/" }, { name: "PolyA_DB 4", url: "https://exon.apps.wistar.org/polya_db/v4/" }],
       iconButton: transcriptIconButton, originOf: name => originSymbols(name, microRnaGenes()).map(symbol => { const other = state.genesById.get(symbol.toLowerCase()); return { symbol, place: `chr${other[0]}`, open: () => { searchEl.value = symbol; animateSearch(other); } }; }),
-      openPlace: (start, end, name, utr) => { selectGeneTranscript(gene, utr.id); if (showIntervalInMap(gene, start, end)) activateFeature(["e", start, end, gene[5], utr.id, name, "3′ UTR element", gene[3]]); } });
+      openPlace: (start, end, name, utr) => { selectGeneTranscript(gene, utr.id); if (showIntervalInMap(gene, start, end)) activateFeature(["e", start, end, gene[5], utr.id, name, whole ? "RNA element" : "3′ UTR element", gene[3]]); } });
     regulationFocus = null; regulationView = { gene, shown, key: [...unique.keys()].join() + themeName, nodes: [...target.childNodes] };
   } catch (error) { console.warn("3′ UTR data unavailable", error); if (!target.isConnected) return; say("MicroRNA sites could not be loaded. "); target.firstChild.append(Object.assign(document.createElement("button"), { type: "button", className: "xp-link", textContent: "Try again", onclick() { delete target.dataset.requested; void loadGeneRegulation(gene, transcripts); } })); }
 }
@@ -4396,6 +4405,42 @@ async function loadMicroRnaGene(gene, target) {
       showGuide: async guide => { const dna = (await fetchTranscriptRange(gene[0], gene[1], gene[2])).toUpperCase(), bases = guide.sequence.replaceAll("U", "T"), at = dna.indexOf(gene[3] === "-" ? reverseComplement(bases) : bases); if (at >= 0 && showIntervalInMap(gene, gene[1] + at, gene[1] + at + bases.length)) activateFeature(["e", gene[1] + at, gene[1] + at + bases.length, gene[5], defaultTranscriptId(gene), guide.name.replace(/^hsa-/, ""), "mature microRNA", gene[3]]); },
       sources: [{ name: "miRBase 22", url: `https://www.mirbase.org/results/?query=${encodeURIComponent(hairpin.name)}` }, { name: "miRTarBase 2017", url: "https://mirtarbase.cuhk.edu.cn/" }, { name: "TargetScan 7.2", url: "https://www.targetscan.org/vert_72/" }] });
   } catch (error) { console.warn("MicroRNA gene unavailable", error); if (!target.isConnected) return; say("This microRNA could not be loaded. "); target.firstChild.append(Object.assign(document.createElement("button"), { type: "button", className: "xp-link", textContent: "Try again", onclick() { void loadMicroRnaGene(gene, target); } })); }
+}
+const plainExons = (gene, tx) => (transcriptFeatures(gene[0], tx[4]) || []).filter(feature => feature[0] === "e").map(feature => [feature[1], feature[2]]).sort((a, b) => a[0] - b[0]);
+// What the figure of the 5′ UTR covers: every 5′ UTR and the first 60 coding bases after it.
+function utr5Pieces(gene, transcripts) {
+  const minus = gene[3] === "-", list = transcripts.flatMap(tx => { const features = transcriptFeatures(gene[0], tx[4]) || [], coding = features.filter(feature => feature[0] === "c" || feature[0] === "z"), exons = plainExons(gene, tx); if (!coding.length || !exons.length) return []; const first = minus ? Math.max(...coding.map(feature => feature[2])) : Math.min(...coding.map(feature => feature[1])), parts = exons.map(([a, b]) => minus ? [Math.max(a, first), b] : [a, Math.min(b, first)]).filter(([a, b]) => b > a), start = parts.reduce((sum, [a, b]) => sum + b - a, 0); return [{ id: tx[4], ids: [tx[4]], exons, parts, start, codon: first, predicted: /^XM_/.test(tx[4]) }]; });
+  const pieces = []; for (const [start, end] of list.flatMap(item => [...item.parts, ...genomeRanges(item.exons, minus, item.start, item.start + 60)]).sort((a, b) => a[0] - b[0])) { const last = pieces.at(-1); if (last && start <= last[1]) last[1] = Math.max(last[1], end); else pieces.push([start, end]); } return { list, pieces };
+}
+const ribosomeFootprints = gene => drawerRequest(`footprints:${gene[5]}`, async () => {
+  const { pieces } = utr5Pieces(gene, (state.featuresByChr.get(gene[0]) || []).filter(feature => feature[0] === "t" && feature[3] === gene[5])), { hg38: place } = await geneOnOlderGenomes(gene); if (!place || !pieces.length) return new Map(); const window = olderWindow(gene, place, pieces); if (window[1] - window[0] > 600_000) return new Map();
+  const regions = await Promise.all(pieces.map(async ([start, end]) => ({ start, dna: (await fetchTranscriptRange(gene[0], start, end)).toUpperCase() }))); return library("footprints", { chr: place.chr, start: window[0], end: window[1], regions });
+});
+let utr5View = null;
+// An upstream reading frame on the map: its amino acids in a row of their own for as long as it is selected.
+let mappedOrf = null;
+function showOrfInMap(gene, id, orf, ranges, rna) {
+  const tx = transcriptFeatures(gene[0], id)?.find(feature => feature[0] === "t") || (state.featuresByChr.get(gene[0]) || []).find(feature => feature[0] === "t" && feature[4] === id); if (!tx || !ranges.length) return;
+  selectGeneTranscript(gene, id); const name = `${id} ${orf.kind === "extension" ? "upstream extension" : "upstream frame"} at base ${orf.at + 1}`, row = [...tx]; row[4] = name; const blocks = ranges.map(([start, end]) => ["c", start, end, gene[5], name, gene[5], "", gene[3], ""]), coding = rna.replaceAll("U", "T");
+  mappedOrf = { gene: gene[5], chr: gene[0], name, tx: row, ranges, assembled: { transcript: coding, coding, protein: translateDNA(coding), cdsMap: cdsCoordinateMap(name, gene[3], blocks) } };
+  const from = Math.min(...ranges.map(range => range[0])), to = Math.max(...ranges.map(range => range[1])), longest = ranges.toSorted((a, b) => b[1] - b[0] - a[1] + a[0])[0], wide = to - from > coding.length + 60; if (!showIntervalInMap(gene, ...(wide ? longest : [from, to]))) return;
+  const selection = makeProteinSelection({ transcript: row, assembled: mappedOrf.assembled, map: mappedOrf.assembled.cdsMap, chr: gene[0] }, 0, mappedOrf.assembled.protein.replace(/\*$/, "").length - 1); if (selection) commitSelectionMembers([proteinMember(selection)]); else scheduleDraw();
+}
+function mappedOrfRows(chr, gene, lo, hi, others) {
+  if (!mappedOrf || mappedOrf.gene !== gene[5] || mappedOrf.chr !== chr.name) return []; const chosen = state.sequenceSelection; if (chosen?.transcriptId !== mappedOrf.name && !chosen?.members?.some(member => member.transcriptId === mappedOrf.name)) return [];
+  const coding = transcriptFeatures(gene[0], state.selectedTranscript)?.filter(feature => feature[0] === "c" || feature[0] === "z") || []; return mappedOrf.ranges.filter(([start, end]) => start < hi && end > lo).map(([start, end]) => ({ tx: mappedOrf.tx, assembled: mappedOrf.assembled, start, end, level: Math.max(Number(mappedOrf.ranges.some(([a, b]) => coding.some(feature => feature[1] < b && feature[2] > a))), ...others.filter(item => item.start < end && item.end > start).map(item => item.level + 1)) }));
+}
+async function loadUtr5(gene, transcripts, target) {
+  const chr = state.data.chromosomes.find(item => item.name === gene[0]); if (!target || target.dataset.requested || !transcripts.length || !geneAnnotationTilesReady(chr, gene)) return; target.dataset.requested = "true";
+  const minus = gene[3] === "-", chosen = defaultTranscriptId(gene), session = proteinDiagramSession(gene), { list, pieces: full } = utr5Pieces(gene, isoformOrder(session, transcripts).toSorted((a, b) => (b[4] === chosen) - (a[4] === chosen))), possible = possibleUtr5s(list, minus).filter(item => item.start > 0), key = possible.map(item => item.ids.join()).join("|") + themeName; if (!possible.length) return;
+  if (utr5View?.gene === gene && utr5View.key === key) { target.replaceChildren(...utr5View.nodes); return; }
+  // Only what a ribosome can meet before and shortly after the start is read, not all of a long message.
+  const read = await Promise.all(possible.map(async item => { let left = item.start + 1500; const near = (minus ? [...item.exons].reverse() : item.exons).filter(([a, b]) => { const wanted = left > 0; left -= b - a; return wanted; }); return (await assembleTranscript(gene[0], gene[3], near.map(([a, b]) => ["e", a, b]), [], fetchTranscriptRange)).transcript.slice(0, item.start + 1500).toUpperCase().replaceAll("T", "U"); })), found = await library("utr5", read.map((rna, i) => ({ rna, start: possible[i].start }))), rows = possible.map((item, i) => ({ ...item, names: item.ids.map(id => session.names?.get(id)?.label || id), rna: read[i], ...found[i] }));
+  if (!target.isConnected || state.drawerGene?.[5] !== gene[5]) return; const drawnPieces = []; for (const [start, end] of rows.flatMap(item => [...item.parts, ...genomeRanges(item.exons, minus, item.start, item.start + 60)]).sort((a, b) => a[0] - b[0])) { const last = drawnPieces.at(-1); if (last && start <= last[1]) last[1] = Math.max(last[1], end); else drawnPieces.push([start, end]); }
+  const shown = renderUtr5(target, { symbol: gene[4], minus, colors: transcriptColors, rows, pieces: drawnPieces, resume: utr5View?.gene === gene ? utr5View.shown.selection : null, aminoColor: aminoAcidColor, openOrf: (id, orf, ranges, rna) => showOrfInMap(gene, id, orf, ranges, rna), seen: library("frames", [...new Set(rows.flatMap(row => row.orfs.map(orf => orf.protein)))]), footprints: ribosomeFootprints(gene), labels: namedIsoformShapes(gene).then(items => new Map(items.map(item => [item.id, item.label]))), iconButton: transcriptIconButton,
+    openPlace: (start, end, name, id) => { selectGeneTranscript(gene, id); if (showIntervalInMap(gene, start, end)) activateFeature(["e", start, end, gene[5], id, name, "5′ UTR element", gene[3]]); },
+    sources: [{ name: "Start strength, Noderer et al. 2014", url: "https://www.embopress.org/doi/full/10.15252/msb.20145136" }, { name: "Ribosome entry tests, Weingarten-Gabbay et al. 2016", url: "https://www.science.org/doi/10.1126/science.aad4939" }, { name: "Rfam", url: "https://rfam.org/search?q=IRES" }, { name: "Translated frames, GENCODE", url: "https://www.gencodegenes.org/pages/riboseq_orfs/" }, { name: "Footprints, GWIPS-viz", url: "https://gwips.ucc.ie/" }] });
+  utr5View = { gene, key, shown, nodes: [...target.childNodes] };
 }
 let regulationFocus = null, regulationView = null, microRnaGeneList = null;
 const microRnaGenes = () => microRnaGeneList ||= state.data.genes.map(gene => String(gene[4])).filter(symbol => symbol.startsWith("MIR"));
@@ -5629,7 +5674,7 @@ function activeProteinTranslation(chr, lo, hi) {
   const transcript = entry?.transcript;
   if (transcript && transcript[3] !== gene[5]) return {};
   const assembled = id && state.transcriptCache.get(id);
-  if (assembled?.protein && transcript) return { transcript, assembled, alternates: alternateFrameRows(chr, gene, transcript, lo, hi) };
+  if (assembled?.protein && transcript) { const alternates = alternateFrameRows(chr, gene, transcript, lo, hi); return { transcript, assembled, alternates: [...alternates, ...mappedOrfRows(chr, gene, lo, hi, alternates)] }; }
   const error = transcriptLoadErrors.get(id);
   if (error) return { transcript, message: `Annotated translation unavailable · ${error}` };
   if (!geneAnnotationTilesReady(chr, gene)) {
@@ -6116,7 +6161,7 @@ function showMultiSelection(selection) {
 function sequenceGroupLabel(group) {
   if (group.type === "dna") return `DNA · ${group.strand} strand${group.transcriptId ? " · " + group.transcriptId : ""}`;
   if (group.type === "frame") return `Genomic frame ${group.identity}`;
-  return group.aggregateId ? `Aggregated protein · ${group.aggregateId}` : `Annotated protein · ${group.identity}`;
+  return group.aggregateId ? `Aggregated protein · ${group.aggregateId}` : mappedOrf && group.identity.includes(mappedOrf.name) ? `Upstream reading frame · ${group.identity}` : `Annotated protein · ${group.identity}`;
 }
 
 function intervalCoordinates(chr, ranges) {
@@ -6624,38 +6669,6 @@ function openGeneSetEditor(set = null) {
   document.querySelector("#set-editor-genes").value = set ? set.genes.map(id => state.genesById.get(id.toLowerCase())?.[4] || id).join("\n") : "";
   document.querySelector("#set-editor-color").value = set?.color || geneSetColors[state.geneSets.length % geneSetColors.length];
   editor.hidden = false; document.querySelector("#set-editor-genes").focus();
-}
-function renderDatasetCatalog() {
-  const list = document.querySelector("#dataset-list"), filter = document.querySelector("#dataset-filter"); if (!list) return;
-  const render = () => {
-    const query = filter.value.trim().toLowerCase(); list.replaceChildren();
-    for (const dataset of PROVIDER_CATALOG.filter(item => `${item.name} ${item.category} ${item.capabilities.join(" ")}`.toLowerCase().includes(query))) {
-      const card = document.createElement("article"); card.className = "dataset-card";
-      const title = document.createElement("strong"); title.textContent = dataset.name; const details = document.createElement("p"); details.textContent = `${dataset.category} · ${dataset.capabilities.join(" · ")}`; const assembly = document.createElement("p"); assembly.textContent = `Assembly: ${dataset.assembly || "Provider-specific; inspect each dataset before mapping."}`;
-      const status = document.createElement("p"); status.className = "dataset-status"; status.textContent = dataset.status;
-      const source = document.createElement("a"); source.href = dataset.url; source.target = "_blank"; source.rel = "noreferrer"; source.textContent = "Original repository ↗";
-      card.append(title, details, assembly, status, source);
-      if (["ncbi-refseq", "ucsc", "hgnc", "ensembl", "encode", "4dn"].includes(dataset.id)) {
-        const action = document.createElement("button"); action.className = "tool"; action.style.height = "28px"; action.style.marginLeft = "8px"; action.textContent = dataset.id === "hgnc" ? "Resolve MBNL1" : dataset.id === "ensembl" ? "Map MBNL1 · GRCh37" : dataset.id === "4dn" ? "Check 4DNFIJ36KR6X" : "Check provider";
-        action.onclick = async () => {
-          if (!state.providers) { status.textContent = "Reference data are still loading."; return; }
-          action.disabled = true; status.textContent = "Retrieving metadata…";
-          try {
-            let value;
-            if (dataset.id === "hgnc") value = await state.providers.resolve("hgnc", "MBNL1");
-            else if (dataset.id === "ensembl") value = await state.providers.get("ensembl").lookupGRCh37Symbol("MBNL1");
-            else if (dataset.id === "4dn") value = await state.providers.get("4dn").fetch("4DNFIJ36KR6X");
-            else value = await state.providers.discover(dataset.id, dataset.id === "encode" ? { assembly: "GRCh38" } : undefined);
-            status.textContent = `${dataset.id} responded. ${JSON.stringify(value).slice(0, 220)}`;
-          } catch (error) { status.textContent = `${dataset.id} request unavailable: ${error.message}. No data were added to the visualization.`; }
-          finally { action.disabled = false; }
-        };
-        card.append(action);
-      }
-      list.append(card);
-    }
-  };
-  filter.oninput = render; render();
 }
 function persistExperimentalTracks() { localStorage.setItem("genome-atlas-experimental-tracks", JSON.stringify(state.experimentalTracks)); }
 function setExperimentalPanel(open) {
@@ -8139,7 +8152,18 @@ new ResizeObserver(() => {
 
 async function gzipJSON(path) {
   const response = await fetch(path); if (!response.ok) throw new Error(`${path} unavailable (${response.status})`);
-  const stream = response.body.pipeThrough(new DecompressionStream("gzip")); return JSON.parse(await new Response(stream).text());
+  const stream = response.body.pipeThrough(new DecompressionStream("gzip")); return new Response(stream).json();
+}
+// Tiles that arrive together are taken in together, with one rebuild, one refresh of the drawer and one drawing.
+let arrivedTiles = [], arrivedTilesTimer = 0;
+function takeArrivedTiles() {
+  const list = arrivedTiles, changed = new Map(); arrivedTiles = []; arrivedTilesTimer = 0;
+  for (const { add, chr, resolve, reject } of list) try { const wanted = add(); if (wanted) changed.set(chr.name, wanted); resolve(); } catch (error) { reject(error); }
+  if (!changed.size) return; for (const name of changed.keys()) rebuildFeatureWindow(name);
+  const kept = new Set([...changed.values()].flat()), evicted = new Set();
+  while (state.featureTileCache.size > 24) { const victim = [...state.featureTileCache.keys()].find(item => !kept.has(item) && !state.architectureWantedTiles.has(item) && !state.pinnedGeneAnnotation?.tiles.has(item)); if (!victim) break; state.featureTileCache.delete(victim); state.featuresLoaded.delete(victim); evicted.add(victim.split(":", 1)[0]); }
+  for (const chromosome of evicted) if (state.featuresByChr.has(chromosome)) rebuildFeatureWindow(chromosome);
+  if (changed.has(state.selected?.[0])) showGeneContext(state.selected); draw();
 }
 async function loadFeatureTiles(chr, lo, hi) {
   if (!state.manifest?.features?.tiles) return;
@@ -8153,7 +8177,8 @@ async function loadFeatureTiles(chr, lo, hi) {
     if (state.featuresLoading.has(key) || annotationTileErrors.has(key)) continue;
     state.featuresLoading.add(key);
     const path = `./data/t2t-chm13v2/feature-tiles/chr${chr.name}/tile${String(tile).padStart(4, "0")}.json.gz`;
-    gzipJSON(path).then(loaded => {
+    gzipJSON(path).then(loaded => new Promise((resolve, reject) => {
+      arrivedTiles.push({ resolve, reject, chr, add: () => {
       const bounds = state.focus?.name === chr.name && state.view ? state.view.visibleBounds() : null, currentFirst = bounds ? Math.max(0, Math.floor(Math.max(0, bounds.minX) / tileSize) - 1) : 0, currentLast = bounds ? Math.floor(Math.min(chr.length - 1, Math.max(0, bounds.maxX)) / tileSize) + 1 : -1;
       const currentWanted = bounds ? Array.from({ length: currentLast - currentFirst + 1 }, (_, index) => `${prefix}${currentFirst + index}`) : [], pinned = state.pinnedGeneAnnotation;
       const pinnedTile = pinned?.chromosome === chr.name && pinned.tiles.has(key), architectureWanted = state.architectureWantedTiles.has(key);
@@ -8164,14 +8189,10 @@ async function loadFeatureTiles(chr, lo, hi) {
       const pinnedReady = pinned?.chromosome === chr.name && [...pinned.tiles].every(candidate => state.featuresLoaded.has(candidate));
       const architectureReady = architectureWanted && [...state.architectureWantedTiles].some(candidate => candidate.startsWith(`${chr.name}:`) && state.featuresLoaded.has(candidate));
       if (currentReady || pinnedReady || architectureReady) {
-        rebuildFeatureWindow(chr.name);
-        if (state.selected?.[0] === chr.name) showGeneContext(state.selected);
-        const evicted = new Set();
-        while (state.featureTileCache.size > 24) { const victim = [...state.featureTileCache.keys()].find(item => !currentWanted.includes(item) && !state.architectureWantedTiles.has(item) && !(state.pinnedGeneAnnotation?.tiles.has(item))); if (!victim) break; state.featureTileCache.delete(victim); state.featuresLoaded.delete(victim); evicted.add(victim.split(":", 1)[0]); }
-        for (const chromosome of evicted) if (state.featuresByChr.has(chromosome)) rebuildFeatureWindow(chromosome);
-        draw();
+        return currentWanted;
       }
-    }).catch(error => {
+      } }); arrivedTilesTimer ||= setTimeout(takeArrivedTiles, 8);
+    })).catch(error => {
       annotationTileErrors.add(key);
       console.warn("Transcript annotation tile unavailable", path, error);
       if (state.focus?.name === chr.name && state.pinnedGeneAnnotation?.tiles.has(key)) scheduleDraw();
@@ -8180,8 +8201,10 @@ async function loadFeatureTiles(chr, lo, hi) {
   }
 }
 function rebuildFeatureWindow(chromosome) {
-  const prefix = `${chromosome}:`, features = [], seen = new Set();
+  const prefix = `${chromosome}:`, features = [], seen = new Set(), tileSize = state.manifest?.features?.tiles?.tileSizeBp || 5_000_000;
   for (const [key, tile] of state.featureTileCache) if (key.startsWith(prefix)) for (const f of tile) {
+    // Only a feature that reaches over the edge of its tile can be in two of them.
+    if (Math.floor(f[1] / tileSize) === Math.floor((f[2] - 1) / tileSize)) { features.push(f); continue; }
     const signature = `${f[0]}|${f[1]}|${f[2]}|${f[3]}|${f[4]}`;
     if (!seen.has(signature)) { seen.add(signature); features.push(f); }
   }

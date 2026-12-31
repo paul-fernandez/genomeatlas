@@ -1,4 +1,5 @@
-import { hairpinSymbol, targetList } from "./mirna.js?v=mirgene-c-20261231";
+import { familyMembers, hairpinSymbol, mergeSites, placeBySeed, placeSite, seedSites, targetList } from "./mirna.js?v=fast-e-20261231";
+import { carryOver, startContext, upstreamOrfs, utr5Elements } from "./utr5.js?v=fast-e-20261231";
 // Whole lists, fetched once and kept in the browser, so that a gene never waits for a server. They are read here to keep the page smooth.
 const shelfName = "genome-atlas-library-v1";
 async function kept(name, build) {
@@ -21,8 +22,25 @@ const hairpins = once(async () => {
   const text = await kept("mirbase-22", async () => { const answer = await (await get("https://api.genome.ucsc.edu/getData/track?genome=hg38;track=mirBaseV22_1;maxItemsOutput=10000")).json(); return JSON.stringify([answer.mirBaseV22_1].flatMap(part => Array.isArray(part) ? part : Object.values(part).flat()).map(item => [item.name, item.sequence, item.dotBracket, item.armPositions, item.mature5p, item.seq5p, item.mature3p, item.seq3p])); });
   return new Map(JSON.parse(text).map(([name, sequence, brackets, , mature5, seq5, mature3, seq3]) => { const guides = [["5p", mature5, seq5], ["3p", mature3, seq3]].filter(([, mature, bases]) => mature && bases).map(([arm, mature, bases]) => { const start = arm === "5p" ? sequence.indexOf(bases) : sequence.lastIndexOf(bases); return { arm, name: mature, sequence: bases, start, end: start + bases.length }; }); return [hairpinSymbol(name), { name, sequence, brackets, guides }]; }));
 });
+// Reading frames outside of known proteins that ribosomes were seen translating (GENCODE), by their peptide.
+const frames = once(async () => { const text = await kept("gencode-ncorfs", async () => { const answer = await (await get("https://api.genome.ucsc.edu/getData/track?genome=hg38;track=gencNcOrfs;maxItemsOutput=100000")).json(); return [answer.gencNcOrfs].flatMap(part => Array.isArray(part) ? part : Object.values(part).flat()).map(item => [item.sequence.replace(/\*$/, ""), item.replicated === "yes" ? 1 : 0, item.name].join("\t")).join("\n"); }); return new Map(text.split("\n").map(line => { const [protein, replicated, name] = line.split("\t"); return [protein, { protein, replicated: replicated === "1", name }]; })); });
+const matures = once(async () => (await get(new URL("./mirna-sequences.json?v=1", import.meta.url))).json());
+const seedFamilies = once(async () => { const [{ families }, sequences] = await Promise.all([sites(), matures()]), every = Object.keys(sequences); return [...new Set([...families.keys()])].map(name => ({ name: name.replace(/\.\d+/g, ""), members: familyMembers(name, every).map(member => [member, sequences[member]]) })); });
+const startTable = once(async () => new Uint8Array(await (await get(new URL("./start-contexts.bin?v=1", import.meta.url))).arrayBuffer()));
+const entrySites = once(async () => Object.fromEntries(Object.entries(await (await get(new URL("./ires-human.json?v=2", import.meta.url))).json()).map(([source, list]) => [source, list.map(text => text.replaceAll("T", "U"))])));
 const answers = {
-  warm: async () => { await Promise.all([hairpins(), reported()]); await sites(); return true; },
+  // The long searches through sequence happen here, so that the page never waits for them.
+  utr5: async rows => { const [table, ires] = await Promise.all([startTable().catch(() => null), entrySites().catch(() => ({}))]); return rows.map(({ rna, start }) => ({ context: startContext(rna, start, table), orfs: upstreamOrfs(rna, start, table), elements: utr5Elements(rna, start, ires) })); },
+  seeds: async rnas => { const families = await seedFamilies(); return rnas.map(rna => seedSites(rna, families)); },
+  placeSeeds: async ({ found, regions, minus }) => { const sequences = await matures(), every = Object.keys(sequences), seeds = new Map(); return placeBySeed(mergeSites(found), family => { if (!seeds.has(family)) seeds.set(family, familyMembers(family, every).map(name => sequences[name])); return seeds.get(family); }, regions, minus); },
+  placeSites: async ({ list, source, regions }) => list.map(([start, end]) => placeSite(start, end, source, regions)),
+  footprints: async ({ chr, start, end, regions }) => {
+    const [answer, source] = await Promise.all([`track?genome=hg38;track=gwipsvizRiboseq`, `sequence?genome=hg38`].map(async path => (await get(`https://api.genome.ucsc.edu/getData/${path};chrom=chr${chr};start=${start};end=${end}`)).json())), list = answer.gwipsvizRiboseq, values = new Map();
+    for (const item of Array.isArray(list) ? list : Object.values(list || {}).flat()) for (let at = item.start, last = Math.min(item.end, item.start + 500); at < last; at++) values.set(at, item.value); return carryOver(regions, { start, dna: source.dna.toUpperCase() }, values);
+  },
+  footprintsReady: async () => { await Promise.all([startTable(), entrySites()]); return true; },
+  frames: async proteins => { const known = await frames(); return proteins.flatMap(protein => known.get(protein) || []); },
+  warm: async () => { await Promise.all([hairpins(), reported()]); await sites(); await frames(); return true; },
   hairpin: async symbol => (await hairpins()).get(symbol) || null,
   reported: async symbol => (await reported()).genes.get(symbol) || [],
   sites: async symbols => { const { genes } = await sites(); return symbols.flatMap(symbol => genes.get(symbol) || []); },

@@ -21,7 +21,8 @@ export function placeSite(start, end, source, regions) {
   }
   return null;
 }
-const parse = name => /^(?:[a-z]{3}-)?(let|mir)-(\d+)([a-z]*)(?:-\d+(?![\dp]))?(?:-([35])p)?/i.exec(name);
+const parsedNames = new Map(), parse = name => { if (!parsedNames.has(name)) parsedNames.set(name, readName(name)); return parsedNames.get(name); };
+const readName = name => /^(?:[a-z]{3}-)?(let|mir)-(\d+)([a-z]*)(?:-\d+(?![\dp]))?(?:-([35])p)?/i.exec(name);
 /** TargetScan names families, "miR-130-3p/301-3p/454-3p" or "miR-200bc-3p/429"; miRTarBase names single microRNAs, "hsa-miR-130b-3p". */
 export function familyMembers(family, tested) {
   const members = family.replace(/\.\d+$/, "").split("/").map((part, i) => parse(/^(let|mir)-/i.test(part) ? part : `miR-${part}`)).filter(Boolean);
@@ -154,4 +155,14 @@ export function placeBySeed(sites, seedsOf, regions, minus) {
   for (let round = 0; round < sites.length; round++) { let best = null; order.forEach((i, n) => { if (shifts[i] !== null || !options[i].length) return; const known = [order.slice(0, n).findLast(k => shifts[k] !== null), order.slice(n + 1).find(k => shifts[k] !== null)].filter(k => k !== undefined); for (const k of known) { const far = Math.abs(sites[k].start - sites[i].start), ranked = options[i].map(shift => [Math.abs(shift - shifts[k]), shift]).sort((a, b) => a[0] - b[0]), room = 12 + far * .06; if (ranked[0][0] <= room && (!ranked[1] || ranked[1][0] > ranked[0][0] * 3 + 6) && (!best || ranked[0][0] < best[0])) best = [ranked[0][0], i, ranked[0][1]]; } }); if (!best) break; shifts[best[1]] = best[2]; }
   variants();
   return sites.map((site, i) => shifts[i] === null ? { ...site } : { ...site, at: [site.start + shifts[i], site.end + shifts[i]] });
+}
+
+/**
+ * Seed matches in a noncoding RNA, where no conservation is known. `families` are conserved microRNA families with their mature sequences. Only 8mers
+ * count in long RNAs; in those under 3,000 bases also 7mer-m8. Returns { name, offset, size, members } by position.
+ */
+export function seedSites(rna, families) {
+  const short = rna.length < 3000, out = [], seen = new Set(), flip = { A: "U", U: "A", G: "C", C: "G" };
+  for (const { name, members } of families) for (const seed of new Set(members.map(([, sequence]) => sequence.slice(1, 8)))) { const match = [...seed].reverse().map(base => flip[base]).join(""); for (let at = rna.indexOf(match); at >= 0; at = rna.indexOf(match, at + 1)) { const eight = rna[at + 7] === "A", key = `${seed}:${at}`; if (!eight && !short || seen.has(key)) continue; seen.add(key); out.push({ name, offset: at, size: eight ? 8 : 7 }); } }
+  return out.sort((a, b) => a.offset - b.offset);
 }

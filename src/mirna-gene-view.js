@@ -1,4 +1,4 @@
-import { hairpinColumns } from "./mirna.js?v=mirgene-c-20261231";
+import { hairpinColumns } from "./mirna.js?v=fast-e-20261231";
 /** The Regulation tab of a microRNA gene: its hairpin, the mature guides cut from it, and the genes that they act on. */
 const make = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
 const count = value => value.toLocaleString(), short = name => name.replace(/^hsa-/, "");
