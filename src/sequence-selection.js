@@ -9,10 +9,16 @@ export function mergeSequenceIntervals(intervals) {
   return merged;
 }
 
+/** Residues read in another frame cannot be spliced into an in-frame peptide. */
+export function inFrameMembers(members) {
+  const inFrame = new Set(members.filter(member => member.aggregateId && !member.alternateFrame).map(member => member.aggregateId));
+  return members.filter(member => !member.alternateFrame || !inFrame.has(member.aggregateId));
+}
+
 /** Genomic intervals stay ascending. Residues stay in translation order. */
 export function groupSequenceMembers(members) {
   const groups = new Map();
-  for (const member of members) {
+  for (const member of inFrameMembers(members)) {
     if (member.junctionOnly) continue;
     const strand = member.strand === "-" ? "-" : "+", type = member.sequenceType || "dna";
     const identity = type === "protein" ? (member.aggregateId ? `aggregate:${member.aggregateId}` : member.transcriptId) : type === "frame" ? member.frame : member.transcriptId ? `${strand}:${member.transcriptId}` : strand;
@@ -35,7 +41,7 @@ export function groupSequenceMembers(members) {
       if (member.coding) group.codons.set(position, member.coding.slice(i * 3, i * 3 + 3));
     }
   }
-  return [...groups.values()].map(({ residues, codons, alternatives, pendingSlots, ...group }) => {
+  const result = [...groups.values()].map(({ residues, codons, alternatives, pendingSlots, ...group }) => {
     if (group.aggregateId) {
       const direction = group.strand === "-" ? -1 : 1;
       const slots = new Set([...alternatives.keys()].sort((a, b) => direction * (a - b)));
@@ -55,4 +61,15 @@ export function groupSequenceMembers(members) {
       sequence.replaceAll("*", "").length;
     return { ...group, intervals, ranges, sequence, count, ...(codons.size ? { coding: positions.map(index => codons.get(index)).join("") } : {}) };
   });
+  // With nucleotides in the selection, DNA covers every bracketed base, including
+  // those under selected residues. The lone far base of a split codon is left out
+  // unless its exon is selected too.
+  const coding = result.filter(group => group.type !== "dna").flatMap(group => group.intervals);
+  if (coding.length) for (const group of result) if (group.type === "dna") {
+    const own = group.intervals;
+    group.intervals = mergeSequenceIntervals([...own, ...coding]).filter(({ start, end }) =>
+      end - start > 1 || own.some(interval => interval.start < end && interval.end > start));
+    group.count = group.intervals.reduce((sum, { start, end }) => sum + end - start, 0);
+  }
+  return result;
 }

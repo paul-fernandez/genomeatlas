@@ -18,9 +18,11 @@ test("copy groups retain strands, split codons, isoforms and reading frames", ()
     { ...protein, residueStart: 1, sequence: "M" },
   ]);
   assert.deepEqual(groups.map(group => [group.type, group.identity, group.count, group.sequence]), [
-    ["dna", "+", 3, ""], ["dna", "-", 2, ""], ["protein", "NM_1.1", 2, "MR"],
+    ["dna", "+", 10, ""], ["dna", "-", 9, ""], ["protein", "NM_1.1", 2, "MR"],
     ["protein", "NM_2.1", 1, "R"], ["frame", "+1", 1, "A"], ["frame", "+2", 1, "T"],
   ]);
+  // DNA includes the bases under selected residues, minus the lone far base at 91.
+  assert.deepEqual(groups[0].intervals, [{ start: 10, end: 13 }, { start: 18, end: 25 }]);
   assert.deepEqual(groups[2].intervals, protein.intervals);
   assert.deepEqual(groups[2].ranges, [{ start: 1, end: 2 }, { start: 3, end: 4 }]);
 });

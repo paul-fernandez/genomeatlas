@@ -28,3 +28,11 @@ test("an unresolved annotated option cannot silently become an exact copy", () =
   assert.equal(resolved.pending, false);
   assert.equal(resolved.sequence, "(G/S)");
 });
+
+test("residues from another reading frame are never spliced into an in-frame peptide", () => {
+  const shifted = { ...member("+", [{ position: 0.5, option: { amino: "D" } }]), alternateFrame: true };
+  const [range] = groupSequenceMembers([shifted, member("+", [{ position: 1, amino: "I" }, { position: 4, amino: "P" }])]);
+  assert.equal(range.sequence, "IP");
+  const [alone] = groupSequenceMembers([shifted]);
+  assert.equal(alone.sequence, "D");
+});

@@ -10,6 +10,11 @@ from pathlib import Path
 
 
 class RangeHandler(SimpleHTTPRequestHandler):
+    def end_headers(self) -> None:
+        # Revalidate every file, so an edited module never runs beside a stale cached one.
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def do_GET(self) -> None:
         range_header = self.headers.get("Range")
         if not range_header:
