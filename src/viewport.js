@@ -23,6 +23,8 @@ export class GenomeViewport {
     this.minZoom = minZoom;
     this.maxZoom = maxZoom;
     this.orientationPreference = orientationPreference === "orthogonal" ? "orthogonal" : "adaptive";
+    // Screen pixels by which a horizontal axis sits below the middle, to make room for a tall track.
+    this.axisShift = 0;
     this.lockedAngle = null;
     this.orientationMode = zoomLevel >= 10 ** 3.6 ? "horizontal" : zoomLevel >= 10 ** 2.2 ? "diagonal" : "vertical";
   }
@@ -64,13 +66,13 @@ export class GenomeViewport {
     const angle = this.angle, c = Math.cos(angle), s = Math.sin(angle);
     const dx = (point.x - this.centerX) * this.scale;
     const dy = (point.y - this.centerY) * this.scale;
-    return { x: this.width / 2 + dx * c - dy * s, y: this.height / 2 + dx * s + dy * c };
+    return { x: this.width / 2 + dx * c - dy * s, y: this.height / 2 + this.axisShift + dx * s + dy * c };
   }
 
   screenToWorld(point) {
     const angle = this.angle, c = Math.cos(angle), s = Math.sin(angle);
     const sx = (point.x - this.width / 2) / this.scale;
-    const sy = (point.y - this.height / 2) / this.scale;
+    const sy = (point.y - this.height / 2 - this.axisShift) / this.scale;
     return { x: this.centerX + sx * c + sy * s, y: this.centerY - sx * s + sy * c };
   }
 
@@ -168,7 +170,7 @@ export class GenomeViewport {
   #placeWorldPoint(world, screen) {
     const angle = this.angle, c = Math.cos(angle), s = Math.sin(angle);
     const sx = (screen.x - this.width / 2) / this.scale;
-    const sy = (screen.y - this.height / 2) / this.scale;
+    const sy = (screen.y - this.height / 2 - this.axisShift) / this.scale;
     this.centerX = world.x - (c * sx + s * sy);
     this.centerY = world.y - (-s * sx + c * sy);
   }
