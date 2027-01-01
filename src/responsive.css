@@ -9,13 +9,12 @@
   }
   .stage { width: 100%; height: 100dvh; }
   .searchbox input { width: 100%; font-size: 16px; }
-  .settings-panel, .sets-panel, .dataset-panel, .nucleus-hud {
+  .settings-panel, .sets-panel, .dataset-panel {
     max-height: calc(100dvh - var(--compact-top) - var(--compact-bottom) - 108px);
     overflow: auto;
     overscroll-behavior: contain;
   }
   /* The nucleus panel carries the colour keys, the distance tool and its readings, so it needs more than a third of the height. */
-  .nucleus-hud { width: min(330px, 88vw); max-height: min(62dvh, 560px); }
   .gene-drawer { padding: 8px var(--compact-right) 16px var(--compact-left); }
   .gene-drawer .drawer-close { width: 38px; height: 36px; flex-shrink: 0; }
   .gene-drawer-resize { height: 16px; }
@@ -99,7 +98,7 @@
   white-space: nowrap;
 }
 .toolbar-utilities > .icon { width: var(--toolbar-control-height); padding: 0; font-size: 19px; }
-.legend, .settings-panel, .sets-panel, .dataset-panel, .nucleus-hud {
+.legend, .settings-panel, .sets-panel, .dataset-panel {
   top: calc(var(--toolbar-bottom, 104px) + 6px);
 }
 @media (max-width: 1050px) {

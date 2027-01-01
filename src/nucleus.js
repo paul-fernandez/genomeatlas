@@ -40,19 +40,30 @@ export function createNucleusCanvas(canvas, handlers = {}) {
   let program = null, locations = {}, buffer = null, cameraTransition = 0, focusGeneration = 0;
   if (gl) {
     program = gl.createProgram();
-    gl.attachShader(program, shader(gl, gl.VERTEX_SHADER, `attribute vec3 aPosition; uniform float uYaw; uniform float uPitch; uniform float uZoom; uniform vec2 uPan; uniform vec3 uTarget; uniform float uAspect; uniform float uPointSize; varying float vDepth; void main(){float cy=cos(uYaw),sy=sin(uYaw),cp=cos(uPitch),sp=sin(uPitch);vec3 p=aPosition-uTarget;float x=p.x*cy-p.z*sy;float z=p.x*sy+p.z*cy;float y=p.y*cp-z*sp;float depth=p.y*sp+z*cp;float perspective=2.7/(2.7+depth*0.16);gl_Position=vec4((x*uAspect+uPan.x)*uZoom*perspective,(y+uPan.y)*uZoom*perspective,depth*0.04,1.0);gl_PointSize=uPointSize*perspective;vDepth=depth;}`));
-    gl.attachShader(program, shader(gl, gl.FRAGMENT_SHADER, `precision mediump float; uniform vec3 uColor; uniform float uAlpha; uniform float uPoint; varying float vDepth; void main(){if(uPoint>0.5){vec2 d=gl_PointCoord-vec2(0.5);if(dot(d,d)>0.25)discard;}float light=clamp(1.0-vDepth*0.022,0.68,1.18);gl_FragColor=vec4(uColor*light,uAlpha);}`));
+    gl.attachShader(program, shader(gl, gl.VERTEX_SHADER, `attribute vec3 aPosition; attribute vec3 aShade; varying vec3 vShade; uniform float uYaw; uniform float uPitch; uniform float uZoom; uniform vec2 uPan; uniform vec3 uTarget; uniform float uAspect; uniform float uPointSize; varying float vDepth; void main(){vShade=aShade;float cy=cos(uYaw),sy=sin(uYaw),cp=cos(uPitch),sp=sin(uPitch);vec3 p=aPosition-uTarget;float x=p.x*cy-p.z*sy;float z=p.x*sy+p.z*cy;float y=p.y*cp-z*sp;float depth=p.y*sp+z*cp;float perspective=2.7/(2.7+depth*0.16);gl_Position=vec4((x*uAspect+uPan.x)*uZoom*perspective,(y+uPan.y)*uZoom*perspective,depth*0.04,1.0);gl_PointSize=uPointSize*perspective;vDepth=depth;}`));
+    gl.attachShader(program, shader(gl, gl.FRAGMENT_SHADER, `precision mediump float; uniform vec3 uColor; uniform float uAlpha; uniform float uPoint; uniform float uShaded; varying vec3 vShade; varying float vDepth; void main(){if(uPoint>0.5){vec2 d=gl_PointCoord-vec2(0.5);if(dot(d,d)>0.25)discard;}float light=clamp(1.0-vDepth*0.022,0.68,1.18);gl_FragColor=vec4((uShaded>0.5?vShade:uColor)*light,uAlpha);}`));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-    locations = Object.fromEntries(["aPosition", "uYaw", "uPitch", "uZoom", "uPan", "uTarget", "uAspect", "uPointSize", "uColor", "uAlpha", "uPoint"].map(name => [name, gl.getUniformLocation(program, name)]));
+    locations = Object.fromEntries(["uYaw", "uPitch", "uZoom", "uPan", "uTarget", "uAspect", "uPointSize", "uColor", "uAlpha", "uPoint", "uShaded"].map(name => [name, gl.getUniformLocation(program, name)]));
+    locations.aPosition = gl.getAttribLocation(program, "aPosition");
+    locations.aShade = gl.getAttribLocation(program, "aShade");
     buffer = gl.createBuffer();
   }
   const camera = { yaw: 0.45, pitch: -0.24, zoom: 1, panX: 0, panY: 0, target: [0, 0, 0], drag: null };
-  let colorMode = "chromosome", cpgStops = null, pairBaseline = null;
+  let colorMode = "chromosome", valueStops = null, valueFor = null, pairBaseline = null, geneShape = null;
   let groups = null, metadata = null, center = [0, 0, 0], span = 1, isolated = null, selected = null, hovered = null, selectedGenes = [], neighborhood = [], spatialGrid = new Map(), spatialCellSize = 1, projected = [], renderGroups = [], sampleStride = 1, frame = 0, lastRenderMs = 0;
 
   function load(model, details = {}) {
-    groups = model.groups; metadata = { ...details, resolutionBp: model.resolution, chromosomeLengths: model.lengths, beadCount: [...groups.values()].reduce((sum, points) => sum + points.length, 0) };
+    groups = model.groups;
+    const steps = [];
+    for (const points of groups.values()) for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      if (b.bp - a.bp === model.resolution) steps.push(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
+    }
+    steps.sort((x, y) => x - y);
+    const medianStep = steps.length ? steps[steps.length >> 1] : 0;
+    const nmPerUnit = medianStep > 0 ? 200 / medianStep : 0;
+    metadata = { ...details, resolutionBp: model.resolution, nmPerUnit, chromosomeLengths: model.lengths, beadCount: [...groups.values()].reduce((sum, points) => sum + points.length, 0) };
     let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     for (const points of groups.values()) for (const p of points) { min[0] = Math.min(min[0], p.x); max[0] = Math.max(max[0], p.x); min[1] = Math.min(min[1], p.y); max[1] = Math.max(max[1], p.y); min[2] = Math.min(min[2], p.z); max[2] = Math.max(max[2], p.z); }
     center = min.map((v, i) => (v + max[i]) / 2); span = Math.max(...min.map((v, i) => max[i] - v), 1);
@@ -96,13 +107,22 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     const perspective = 2.7 / (2.7 + depth * 0.16), base = height / 2 * camera.zoom * perspective, slide = camera.zoom * perspective;
     return { x: width / 2 + x * base + camera.panX * slide, y: height / 2 - y * base + camera.panY * slide, depth };
   }
+  // The same transform as project(), for points already in model units.
+  function projectPlace(place, width, height) {
+    const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
+    const x0 = place[0] - camera.target[0], y0 = place[1] - camera.target[1], z0 = place[2] - camera.target[2];
+    const x = x0 * cy - z0 * sy, z = x0 * sy + z0 * cy, y = y0 * cp - z * sp, depth = y0 * sp + z * cp;
+    const perspective = 2.7 / (2.7 + depth * 0.16), base = height / 2 * camera.zoom * perspective, slide = camera.zoom * perspective;
+    return { x: width / 2 + x * base + camera.panX * slide, y: height / 2 - y * base + camera.panY * slide, depth };
+  }
   function constrainCamera(width = canvas.clientWidth, height = canvas.clientHeight) {
-    camera.zoom = Math.max(1, Math.min(9, camera.zoom));
+    // Far enough in to stand among the beads of one gene, which is the point of flying to it.
+    camera.zoom = Math.max(1, Math.min(400, camera.zoom));
     if (camera.zoom <= 1.015) {
       camera.zoom = 1; camera.target = [0, 0, 0]; camera.panX = 0; camera.panY = 0;
       return;
     }
-    const base = Math.min(width, height) * 0.78;
+    const base = height / 2;
     const limit = Math.min(base * (camera.zoom - 1) * 0.8, base * camera.zoom * 0.3);
     camera.panX = Math.max(-limit, Math.min(limit, camera.panX));
     camera.panY = Math.max(-limit, Math.min(limit, camera.panY));
@@ -161,11 +181,11 @@ export function createNucleusCanvas(canvas, handlers = {}) {
       }
       if (segment) ctx.stroke(); ctx.globalAlpha = selected?.symbol ? (keyFor(name) === selected.chromosome ? 0.18 : 0.1) : 0.48; ctx.fillStyle = color;
       let markerIndex = 0;
-      for (let i = 0; i < points.length; i += stride) { while (markerIndex < markers.length && markers[markerIndex][1] <= i) markerIndex++; if (markerIndex < markers.length && markers[markerIndex][0] <= i || i >= selectedStart && i < selectedEnd) continue; if (colorMode === "cpg") ctx.fillStyle = CPG_RAMP[cpgBin(points[i].cpg)]; const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 1.5, 0, Math.PI * 2); ctx.fill(); }
+      for (let i = 0; i < points.length; i += stride) { while (markerIndex < markers.length && markers[markerIndex][1] <= i) markerIndex++; if (markerIndex < markers.length && markers[markerIndex][0] <= i || i >= selectedStart && i < selectedEnd) continue; if (colorMode === "gc") ctx.fillStyle = CPG_RAMP[cpgBin(points[i].cpg)]; const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 1.5, 0, Math.PI * 2); ctx.fill(); }
       const mid = project(points[Math.floor(points.length / 2)], width, height); ctx.globalAlpha = 0.9; ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = color; ctx.shadowColor = lightMode ? "#f8fafb" : "#090d12"; ctx.shadowBlur = 4; ctx.fillText(`chr${name}`, mid.x + 4, mid.y - 3); ctx.shadowBlur = 0;
       for (const [start, end, markerColor] of markers) { ctx.fillStyle = markerColor; ctx.globalAlpha = 1; for (let i = start; i < end; i++) { const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 3.6, 0, Math.PI * 2); ctx.fill(); } }
       if (selectedEnd > selectedStart && !selected.symbol) { ctx.fillStyle = selected.color || "#fff0a5"; ctx.globalAlpha = 1; for (let i = selectedStart; i < selectedEnd; i++) { const position = project(points[i], width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 5, 0, Math.PI * 2); ctx.fill(); } }
-      if (neighborhood.length) { ctx.fillStyle = "#75d4ba"; ctx.globalAlpha = .95; for (const point of neighborhood) if (point.group === name) { const position = project(point, width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 3.8, 0, Math.PI * 2); ctx.fill(); } }
+      if (neighborhood.length) { ctx.globalAlpha = .95; for (const point of neighborhood) if (point.group === name) { ctx.fillStyle = point.color || "#75d4ba"; const position = project(point, width, height); ctx.beginPath(); ctx.arc(position.x, position.y, 3.8, 0, Math.PI * 2); ctx.fill(); } }
     }
     const loci = selectedPoints();
     if (loci.length) {
@@ -201,20 +221,19 @@ export function createNucleusCanvas(canvas, handlers = {}) {
         if (isolated && keyFor(name) !== isolated) continue;
         gl.bindBuffer(gl.ARRAY_BUFFER, renderGroup.buffer); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0);
         for (let index = 0; index < points.length; index += sampleStride) { const p = points[index], position = project(p, width, height); projected.push({ x: position.x, y: position.y, group: name, bp: p.bp, cpg: p.cpg, index }); }
-        const color = colorFor(name); gl.uniform3fv(locations.uColor, color); gl.uniform1f(locations.uPoint, 0); gl.uniform1f(locations.uAlpha, selected?.symbol ? 0.17 : 0.48);
+        const color = colorFor(name); gl.uniform3fv(locations.uColor, colorMode === "gc" ? hex("#33424e") : color); gl.uniform1f(locations.uPoint, 0); gl.uniform1f(locations.uAlpha, colorMode === "gc" ? 0.1 : selected?.symbol ? 0.17 : 0.48);
         let lineStart = 0; for (let index = 1; index <= points.length; index++) if (index === points.length || points[index].bp - points[index - 1].bp > metadata.resolutionBp * 1.5) { if (index - lineStart > 1) gl.drawArrays(gl.LINE_STRIP, lineStart, index - lineStart); lineStart = index; }
+        gl.uniform3fv(locations.uColor, color);
         gl.uniform1f(locations.uPoint, 1); gl.uniform1f(locations.uAlpha, selected?.symbol ? (keyFor(name) === selected.chromosome ? 0.5 : 0.3) : isolated ? 0.98 : 0.82);
-        if (colorMode === "cpg") {
-          // One pass per step of the ramp, so every bead carries its own CpG colour without a per-bead attribute.
-          for (const part of cpgParts(renderGroup)) {
-            if (!part.count) continue;
-            gl.bindBuffer(gl.ARRAY_BUFFER, part.buffer);
-            if (!part.filled) { gl.bufferData(gl.ARRAY_BUFFER, part.places, gl.STATIC_DRAW); part.filled = true; }
-            gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0);
-            gl.uniform3fv(locations.uColor, hex(part.color));
-            gl.drawArrays(gl.POINTS, 0, part.count);
-          }
-          gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0); gl.uniform3fv(locations.uColor, color);
+        if (colorMode === "gc") {
+          // Every bead carries its own CpG colour, so the whole chromosome goes out in one draw call.
+          const shades = cpgShades(renderGroup);
+          gl.bindBuffer(gl.ARRAY_BUFFER, shades.buffer);
+          gl.enableVertexAttribArray(locations.aShade); gl.vertexAttribPointer(locations.aShade, 3, gl.FLOAT, false, 0, 0);
+          gl.uniform1f(locations.uShaded, 1); gl.uniform1f(locations.uAlpha, .42); gl.uniform1f(locations.uPointSize, Math.max(2.6, 3.6 * dpr));
+          gl.bindBuffer(gl.ARRAY_BUFFER, renderGroup.buffer); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0);
+          gl.drawArrays(gl.POINTS, 0, points.length);
+          gl.uniform1f(locations.uShaded, 0); gl.disableVertexAttribArray(locations.aShade); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
         } else gl.drawArrays(gl.POINTS, 0, points.length);
         for (const gene of selectedGenes) if (keyFor(name) === gene.chromosome) {
           const [startIndex, endIndex] = intervalIndices(points, gene.start, gene.end); if (startIndex >= endIndex) continue;
@@ -226,7 +245,20 @@ export function createNucleusCanvas(canvas, handlers = {}) {
           if (startIndex < endIndex) { gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, renderGroup.normalized.subarray(startIndex * 3, endIndex * 3), gl.STREAM_DRAW); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0); gl.uniform3fv(locations.uColor, [1, 0.94, 0.62]); gl.uniform1f(locations.uPointSize, 10 * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, endIndex - startIndex); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr)); }
         }
         const nearby = neighborhood.filter(point => point.group === name);
-        if (nearby.length) { const marks = new Float32Array(nearby.length * 3); nearby.forEach((point, index) => { const j = point.index * 3, k = index * 3; marks[k] = renderGroup.normalized[j]; marks[k + 1] = renderGroup.normalized[j + 1]; marks[k + 2] = renderGroup.normalized[j + 2]; }); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, marks, gl.STREAM_DRAW); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0); gl.uniform3fv(locations.uColor, hex("#75d4ba")); gl.uniform1f(locations.uPointSize, 8 * dpr); gl.uniform1f(locations.uAlpha, .98); gl.drawArrays(gl.POINTS, 0, nearby.length); gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr)); }
+        // Each neighbour keeps the colour its row carries in the panel, so the list and the model read as one thing.
+        if (nearby.length) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+          const byColor = new Map();
+          for (const point of nearby) { const shade = point.color || "#75d4ba"; if (!byColor.has(shade)) byColor.set(shade, []); byColor.get(shade).push(point); }
+          for (const [shade, group] of byColor) {
+            const marks = new Float32Array(group.length * 3);
+            group.forEach((point, index) => { const j = point.index * 3, k = index * 3; marks[k] = renderGroup.normalized[j]; marks[k + 1] = renderGroup.normalized[j + 1]; marks[k + 2] = renderGroup.normalized[j + 2]; });
+            gl.bufferData(gl.ARRAY_BUFFER, marks, gl.STREAM_DRAW); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0);
+            gl.uniform3fv(locations.uColor, hex("#05090d")); gl.uniform1f(locations.uPointSize, 13 * dpr); gl.uniform1f(locations.uAlpha, .9); gl.drawArrays(gl.POINTS, 0, group.length);
+            gl.uniform3fv(locations.uColor, hex(shade)); gl.uniform1f(locations.uPointSize, 9 * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, group.length);
+          }
+          gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
+        }
       }
     }
     const loci = selectedPoints();
@@ -234,7 +266,28 @@ export function createNucleusCanvas(canvas, handlers = {}) {
       gl.disable(gl.DEPTH_TEST); gl.uniform1f(locations.uPoint, 1); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       // The path a bead belongs to is named on the entry, not on the bead, and its places are that path's own.
       const drawLocus = (size, color) => { const marks = new Float32Array(loci.length * 3); loci.forEach(({ group: path, index: at }, slot) => { const j = at * 3, k = slot * 3; const group = renderGroups.find(item => item.name === path); if (group) { marks[k] = group.normalized[j]; marks[k + 1] = group.normalized[j + 1]; marks[k + 2] = group.normalized[j + 2]; } }); gl.bufferData(gl.ARRAY_BUFFER, marks, gl.STREAM_DRAW); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0); gl.uniform3fv(locations.uColor, hex(color)); gl.uniform1f(locations.uPointSize, size * dpr); gl.uniform1f(locations.uAlpha, 1); gl.drawArrays(gl.POINTS, 0, loci.length); };
-      drawLocus(28, "#31e6f2"); drawLocus(15, "#fff078"); drawLocus(6, "#ffffff");
+      drawLocus(26, "#31e6f2"); drawLocus(13, "#0b141b"); drawLocus(7, "#fff078");
+    }
+    // The gene body itself: a bright run along the chromatin path, exons picked out from introns.
+    const trace = geneShape ? geneTrace(geneShape) : [];
+    if (trace.length) {
+      gl.disable(gl.DEPTH_TEST); gl.uniform1f(locations.uPoint, 1); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      const paint = (places, size, color, alpha) => {
+        if (!places.length) return;
+        const marks = new Float32Array(places.length * 3);
+        places.forEach((place, index) => { marks[index * 3] = place[0]; marks[index * 3 + 1] = place[1]; marks[index * 3 + 2] = place[2]; });
+        gl.bufferData(gl.ARRAY_BUFFER, marks, gl.STREAM_DRAW); gl.vertexAttribPointer(locations.aPosition, 3, gl.FLOAT, false, 0, 0);
+        gl.uniform3fv(locations.uColor, hex(color)); gl.uniform1f(locations.uPointSize, size * dpr); gl.uniform1f(locations.uAlpha, alpha);
+        gl.drawArrays(gl.POINTS, 0, places.length);
+      };
+      for (const run of trace) {
+        paint(run.intron, 7, "#2b7f9c", .95);
+        paint(run.intron, 4, "#a8e6f2", 1);
+        paint(run.exon, 12, "#ffb347", .95);
+        paint(run.exon, 7, "#fff3c4", 1);
+        paint([run.head, run.tail], 13, "#ffffff", 1);
+      }
+      gl.uniform1f(locations.uPointSize, Math.max(3, 4.2 * dpr));
     }
     gl.disable(gl.DEPTH_TEST); notifyLocus(width, height); frame++; lastRenderMs = performance.now() - renderStart;
   }
@@ -243,7 +296,21 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     const loci = selectedPoints(); if (!loci.length) { handlers.onLocus?.({ ...selected, beadCount: 0, visible: false }); return; }
     const primaryGroup = loci[0].group, points = loci.filter(item => item.group === primaryGroup).map(item => item.point);
     const midpoint = points[Math.floor(points.length / 2)], position = project(midpoint, width, height);
-    handlers.onLocus?.({ ...selected, x: position.x, y: position.y, beadCount: loci.length, homologCount: new Set(loci.map(item => item.group)).size, visible: position.x >= 0 && position.x <= width && position.y >= 0 && position.y <= height });
+    const shape = geneShape ? geneTrace(geneShape).map(run => ({ path: run.path, beads: run.beads,
+      exon: run.exon.map(place => projectPlace(place, width, height)), intron: run.intron.map(place => projectPlace(place, width, height)),
+      head: projectPlace(run.head, width, height), tail: projectPlace(run.tail, width, height) })) : [];
+    const nearby = [];
+    for (const point of neighborhood) {
+      const group = renderGroups?.find(item => item.name === point.group);
+      if (!group || !(point.index >= 0)) continue;
+      const j = point.index * 3;
+      const place = projectPlace([group.normalized[j], group.normalized[j + 1], group.normalized[j + 2]], width, height);
+      if (!Number.isFinite(place.x + place.y)) continue;
+      if (place.x < -60 || place.y < -60 || place.x > width + 60 || place.y > height + 60) continue;
+      nearby.push({ x: place.x, y: place.y, color: point.color || "#8fa3ad", label: point.label || "", chromosome: keyFor(point.group) });
+      if (nearby.length >= 240) break;
+    }
+    handlers.onLocus?.({ ...selected, shape, nearby, x: position.x, y: position.y, beadCount: loci.length, homologCount: new Set(loci.map(item => item.group)).size, visible: position.x >= 0 && position.x <= width && position.y >= 0 && position.y <= height });
   }
   let scheduledRender = 0;
   function scheduleRender() { if (!scheduledRender) scheduledRender = requestAnimationFrame(() => { scheduledRender = 0; render(); }); }
@@ -259,10 +326,19 @@ export function createNucleusCanvas(canvas, handlers = {}) {
   }
   function focusRegion(chromosome, start, end) {
     if (!groups) return false;
-    const chr = String(chromosome).replace(/^chr/i, ""); let midpoint = null;
-    for (const [name, points] of groups) if (keyFor(name) === chr) { const [lo, hi] = intervalIndices(points, start, end); if (lo >= hi) continue; midpoint = { x: 0, y: 0, z: 0 }; for (let i = lo; i < hi; i++) { midpoint.x += points[i].x; midpoint.y += points[i].y; midpoint.z += points[i].z; } midpoint.x /= hi - lo; midpoint.y /= hi - lo; midpoint.z /= hi - lo; break; }
+    const chr = String(chromosome).replace(/^chr/i, ""); let midpoint = null, flownTo = null;
+    for (const [name, points] of groups) if (keyFor(name) === chr) { flownTo = name; const [lo, hi] = intervalIndices(points, start, end); if (lo >= hi) continue; midpoint = { x: 0, y: 0, z: 0 }; for (let i = lo; i < hi; i++) { midpoint.x += points[i].x; midpoint.y += points[i].y; midpoint.z += points[i].z; } midpoint.x /= hi - lo; midpoint.y /= hi - lo; midpoint.z /= hi - lo; break; }
     if (!midpoint) return false;
-    const target = [(midpoint.x - center[0]) / span, (midpoint.y - center[1]) / span, (midpoint.z - center[2]) / span], from = [...camera.target], fromZoom = camera.zoom, toZoom = Math.max(camera.zoom, 3.8), started = performance.now(), duration = document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 320;
+    const target = [(midpoint.x - center[0]) / span, (midpoint.y - center[1]) / span, (midpoint.z - center[2]) / span], from = [...camera.target], fromZoom = camera.zoom;
+    // Come to rest at a distance where the gene reads as a body, not a speck: about a third of the view across.
+    let reach = 0;
+    for (const group of renderGroups || []) {
+      // Only the path being flown to: the other homolog sits elsewhere entirely and would frame half the nucleus.
+      if (group.name !== flownTo) continue;
+      const [lo, hi] = intervalIndices(group.points, start, end);
+      for (let i = lo; i < hi; i++) reach = Math.max(reach, Math.hypot(group.normalized[i * 3] - target[0], group.normalized[i * 3 + 1] - target[1], group.normalized[i * 3 + 2] - target[2]));
+    }
+    const toZoom = Math.max(4, Math.min(70, .34 / Math.max(reach, .004))), started = performance.now(), duration = 900;
     cancelCameraTransition(); const generation = focusGeneration; selected = { ...(selected || {}), chromosome: chr, start, end };
     const step = now => { const t = duration ? clamp((now - started) / duration, 0, 1) : 1, eased = t * t * (3 - 2 * t); camera.target = target.map((value, index) => from[index] + (value - from[index]) * eased); camera.panX *= 1 - eased; camera.panY *= 1 - eased; camera.zoom = fromZoom + (toZoom - fromZoom) * eased; scheduleRender(); if (t < 1) cameraTransition = requestAnimationFrame(step); else { cameraTransition = 0; camera.target = target; camera.panX = 0; camera.panY = 0; constrainCamera(); scheduleRender(); } };
     cameraTransition = requestAnimationFrame(step);
@@ -274,18 +350,18 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     const chr = String(chromosome).replace(/^chr/i, ""), anchors = [];
     for (const { name, points } of renderGroups) if (keyFor(name) === chr) { const [lo, hi] = intervalIndices(points, start, end); if (lo >= hi) continue; let x = 0, y = 0, z = 0; for (let i = lo; i < hi; i++) { x += points[i].x; y += points[i].y; z += points[i].z; } anchors.push({ group: name, start, end, x: x / (hi - lo), y: y / (hi - lo), z: z / (hi - lo) }); }
     if (!anchors.length) return [];
-    const radius = Math.max(spatialCellSize, Math.max(0.005, Math.min(0.25, radiusFraction)) * span), cellRange = Math.ceil(radius / spatialCellSize), seen = new Map();
+    const radius = Math.max(0.002, Math.min(0.25, radiusFraction)) * span, cellRange = Math.max(1, Math.ceil(radius / spatialCellSize)), seen = new Map();
     for (const anchor of anchors) {
       const cx = Math.floor((anchor.x - center[0]) / spatialCellSize), cy = Math.floor((anchor.y - center[1]) / spatialCellSize), cz = Math.floor((anchor.z - center[2]) / spatialCellSize), r2 = radius * radius;
       for (let x = cx - cellRange; x <= cx + cellRange; x++) for (let y = cy - cellRange; y <= cy + cellRange; y++) for (let z = cz - cellRange; z <= cz + cellRange; z++) {
         for (const point of spatialGrid.get(`${x},${y},${z}`) || []) {
-          if (point.group === anchor.group && point.bp >= start && point.bp < end) continue;
+          if (keyFor(point.group) === chr && point.bp < end && point.bp + metadata.resolutionBp > start) continue;
           const distance = Math.hypot(point.x - anchor.x, point.y - anchor.y, point.z - anchor.z); if (distance > radius) continue;
-          const key = `${point.group}:${point.bp}`, previous = seen.get(key); if (!previous || distance < previous.distance) seen.set(key, { point, distance });
+          const key = `${point.group}:${point.bp}`, previous = seen.get(key); if (!previous || distance < previous.distance) seen.set(key, { point, distance, anchor: anchor.group });
         }
       }
     }
-    return [...seen.values()].sort((a, b) => a.distance - b.distance).slice(0, limit).map(({ point, distance }) => ({ chromosome: keyFor(point.group), homolog: point.group.at(-1), start: point.bp, end: point.bp + metadata.resolutionBp, bp: point.bp, cpg: point.cpg, distanceFraction: distance / span, group: point.group, index: point.index }));
+    return [...seen.values()].sort((a, b) => a.distance - b.distance).slice(0, limit).map(({ point, distance, anchor }) => ({ anchor, distanceNm: metadata.nmPerUnit ? distance * metadata.nmPerUnit : null, chromosome: keyFor(point.group), homolog: point.group.at(-1), start: point.bp, end: point.bp + metadata.resolutionBp, bp: point.bp, cpg: point.cpg, distanceFraction: distance / span, group: point.group, index: point.index }));
   }
   function highlightRegion(chromosome, start, end, color = "#fff078", focus = true, details = {}) {
     const region = { chromosome: String(chromosome).replace(/^chr/i, ""), start: Number(start), end: Number(end), color, ...details };
@@ -294,27 +370,61 @@ export function createNucleusCanvas(canvas, handlers = {}) {
     if (focus) focusRegion(region.chromosome, region.start, region.end); else render(); return true;
   }
   // CpG fraction stands in for GC content here: it is what the Dip-C beads carry. Eight steps of one hue, dim to bright.
-  const CPG_RAMP = ["#10304a", "#154a6b", "#17678c", "#1686aa", "#22a6c0", "#49c3d2", "#82dde6", "#d8f6f8"];
-  function cpgScale() {
-    if (cpgStops) return cpgStops;
+  const CPG_RAMP = ["#3f6fa8", "#4a87c4", "#4fa3d6", "#56bcd2", "#6fd3b8", "#a8de8a", "#e0d36a", "#fff3c4"];
+  // The value painted on each bead comes from outside (GC content, read from the genome's own table),
+  // so the renderer keeps no opinion about what it means — only how to bin and colour it.
+  function valueScale() {
+    if (valueStops) return valueStops;
     const values = [];
-    for (const { points } of renderGroups) for (const point of points) if (Number.isFinite(point.cpg)) values.push(point.cpg);
-    if (!values.length) return (cpgStops = []);
+    if (valueFor) for (const { name, points } of renderGroups) { const chr = keyFor(name);
+      for (let i = 0; i < points.length; i += 3) { const v = valueFor(chr, points[i].bp); if (Number.isFinite(v)) values.push(v); } }
+    if (!values.length) return (valueStops = []);
     values.sort((a, b) => a - b);
-    cpgStops = Array.from({ length: CPG_RAMP.length - 1 }, (unused, i) => values[Math.floor(values.length * (i + 1) / CPG_RAMP.length)]);
-    return cpgStops;
+    valueStops = Array.from({ length: CPG_RAMP.length - 1 }, (unused, i) => values[Math.floor(values.length * (i + 1) / CPG_RAMP.length)]);
+    return valueStops;
   }
-  const cpgBin = value => { const stops = cpgScale(); if (!Number.isFinite(value) || !stops.length) return 0; let i = 0; while (i < stops.length && value > stops[i]) i++; return i; };
-  function cpgParts(group) {
-    if (group.cpgParts) return group.cpgParts;
-    const buckets = CPG_RAMP.map(() => []);
-    group.points.forEach((point, i) => buckets[cpgBin(point.cpg)].push(i));
-    group.cpgParts = buckets.map((list, bin) => {
-      const places = new Float32Array(list.length * 3);
-      list.forEach((i, slot) => { places[slot * 3] = group.normalized[i * 3]; places[slot * 3 + 1] = group.normalized[i * 3 + 1]; places[slot * 3 + 2] = group.normalized[i * 3 + 2]; });
-      return { color: CPG_RAMP[bin], places, count: list.length, buffer: gl ? gl.createBuffer() : null, filled: false };
-    });
-    return group.cpgParts;
+  const valueBin = value => { const stops = valueScale(); if (!Number.isFinite(value) || !stops.length) return 0; let i = 0; while (i < stops.length && value > stops[i]) i++; return i; };
+  // GC as volume: the model is cut into cells, and each cell carries how much chromatin sits in it and how CpG-rich that is.
+  // Cells are grouped by CpG step and by how full they are, so the whole cloud draws in a couple of dozen passes.
+  /** One RGB triple per bead, from its CpG fraction: the colour travels with the geometry. */
+  function cpgShades(group) {
+    if (group.cpgShades) return group.cpgShades;
+    const rgb = CPG_RAMP.map(hex), shades = new Float32Array(group.points.length * 3), chr = keyFor(group.name);
+    group.points.forEach((point, i) => { const c = rgb[valueBin(valueFor ? valueFor(chr, point.bp) : NaN)], k = i * 3; shades[k] = c[0]; shades[k + 1] = c[1]; shades[k + 2] = c[2]; });
+    const handle = gl ? gl.createBuffer() : null;
+    if (gl) { gl.bindBuffer(gl.ARRAY_BUFFER, handle); gl.bufferData(gl.ARRAY_BUFFER, shades, gl.STATIC_DRAW); }
+    return group.cpgShades = { shades, buffer: handle };
+  }
+  // Where a base sits along one homolog path: between the two beads either side of it.
+  function placeAlong(group, bp) {
+    const points = group.points;
+    let low = 0, high = points.length - 1;
+    while (low < high) { const middle = (low + high) >> 1; if (points[middle].bp < bp) low = middle + 1; else high = middle; }
+    const after = Math.max(0, Math.min(points.length - 1, low)), before = Math.max(0, after - 1);
+    const a = points[before], b = points[after];
+    const reach = b.bp - a.bp;
+    const t = reach > 0 ? Math.max(0, Math.min(1, (bp - a.bp) / reach)) : 0;
+    const j = before * 3, k = after * 3, n = group.normalized;
+    return [n[j] + (n[k] - n[j]) * t, n[j + 1] + (n[k + 1] - n[j + 1]) * t, n[j + 2] + (n[k + 2] - n[j + 2]) * t];
+  }
+  /** The gene drawn as a traced body: one run of points per homolog path, exons apart from introns. */
+  function geneTrace(shape) {
+    if (!shape || !renderGroups) return [];
+    const chromosome = String(shape.chromosome).replace(/^chr/i, ""), out = [];
+    const length = Math.max(1, shape.end - shape.start), steps = Math.max(24, Math.min(200, Math.round(length / 400)));
+    for (const group of renderGroups) {
+      if (keyFor(group.name) !== chromosome) continue;
+      const [lo, hi] = intervalIndices(group.points, shape.start, shape.end);
+      if (lo >= hi) continue;
+      const exon = [], intron = [];
+      for (let i = 0; i <= steps; i++) {
+        const bp = shape.start + length * i / steps;
+        const inExon = shape.exons?.some(([from, to]) => bp >= from && bp <= to);
+        (inExon ? exon : intron).push(placeAlong(group, bp));
+      }
+      out.push({ path: group.name, beads: hi - lo, exon, intron, head: placeAlong(group, shape.start), tail: placeAlong(group, shape.end) });
+    }
+    return out;
   }
   /** The middle of a gene body on each homolog path, in model units. */
   function regionCentres(region) {
@@ -384,6 +494,44 @@ export function createNucleusCanvas(canvas, handlers = {}) {
   canvas.addEventListener("wheel", event => { event.preventDefault(); zoomAt(event.clientX - canvas.getBoundingClientRect().left, event.clientY - canvas.getBoundingClientRect().top, Math.exp(-event.deltaY * 0.001)); }, { passive: false });
   new ResizeObserver(render).observe(canvas);
   return { render, load, loadText, loadFile, focusRegion, highlightRegion, setGeneMarkers, spatialNeighbors, geneDistances,
-    setColorMode(mode) { colorMode = mode === "cpg" ? "cpg" : "chromosome"; scheduleRender(); }, get colorMode() { return colorMode; },
-    get cpgLegend() { return { colors: CPG_RAMP, stops: cpgScale() }; }, setNeighborhood(regions) { neighborhood = regions || []; scheduleRender(); }, isolate(chromosome) { isolated = chromosome ? String(chromosome).replace(/^chr/i, "") : null; scheduleRender(); }, reset() { cancelCameraTransition(); isolated = null; selected = null; neighborhood = []; camera.yaw = 0.45; camera.pitch = -0.24; camera.zoom = 1; camera.panX = 0; camera.panY = 0; camera.target = [0, 0, 0]; scheduleRender(); }, colorForChromosome: chromosome => `rgb(${colorFor(`${chromosome}a`).map(value => Math.round(value * 255)).join(" ")})`, get chromosomes() { return groups ? [...new Set([...groups.keys()].map(keyFor))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; }, get backend() { return gl ? "WebGL" : "Canvas 2D 3D projection fallback"; }, get metadata() { return metadata; }, get selectedRegion() { return selected; }, get mappedBeads() { return selectedPoints().length; }, get cameraState() { return { ...camera, drag: null, isolated, renderMs: lastRenderMs }; } };
+    setGeneShape(shape) { geneShape = shape && Number.isFinite(shape.start + shape.end) ? shape : null; scheduleRender(); },
+    get geneTracePaths() { return geneShape ? geneTrace(geneShape).map(run => ({ path: run.path, beads: run.beads, exonPoints: run.exon.length, intronPoints: run.intron.length, head: run.head, tail: run.tail, spread: Math.hypot(run.head[0] - run.tail[0], run.head[1] - run.tail[1], run.head[2] - run.tail[2]) })) : []; },
+    frameNeighborhood() {
+      if (!neighborhood.length || !renderGroups) return false;
+      const target = camera.target;
+      // Distances from the copy the camera is on. The other homolog's neighbours sit a quarter of the
+      // nucleus away, and framing those would pull back to the whole cell, so only the nearest count.
+      const spans = [];
+      for (const point of neighborhood) {
+        const group = renderGroups.find(item => item.name === point.group);
+        if (!group || !(point.index >= 0)) continue;
+        const j = point.index * 3;
+        spans.push(Math.hypot(group.normalized[j] - target[0], group.normalized[j + 1] - target[1], group.normalized[j + 2] - target[2]));
+      }
+      if (!spans.length) return false;
+      spans.sort((a, b) => a - b);
+      const reach = spans[Math.min(spans.length - 1, 5)];
+      if (!reach) return false;
+      const want = clamp(.42 / reach, 6, camera.zoom);
+      if (want >= camera.zoom - .01) return false;
+      const from = camera.zoom, started = performance.now(), duration = 650;
+      cancelCameraTransition();
+      const step = now => { const t = clamp((now - started) / duration, 0, 1), eased = t * t * (3 - 2 * t); camera.zoom = from + (want - from) * eased; constrainCamera(); scheduleRender(); if (t < 1) cameraTransition = requestAnimationFrame(step); };
+      cameraTransition = requestAnimationFrame(step);
+      return true;
+    },
+    setColorMode(mode) { colorMode = mode === "gc" && valueFor ? "gc" : "chromosome"; scheduleRender(); }, get colorMode() { return colorMode; },
+    get cpgLegend() { return { colors: CPG_RAMP, stops: valueScale() }; },
+    setBeadValue(fn) { valueFor = typeof fn === "function" ? fn : null; valueStops = null; for (const group of renderGroups || []) group.cpgShades = null; scheduleRender(); },
+    get gcDebug() {
+      const group = renderGroups?.[0];
+      const shades = group ? cpgShades(group) : null;
+      return { aShade: locations.aShade, aPosition: locations.aPosition, uShaded: String(locations.uShaded), stops: valueScale(), hasValueFor: Boolean(valueFor),
+        sample: shades ? Array.from(shades.shades.slice(0, 12)) : null, glError: gl ? gl.getError() : null };
+    },
+    colorOf(chromosome) {
+      const key = String(chromosome).replace(/^chr/i, ""), numeric = Number(key);
+      const index = Number.isFinite(numeric) && numeric ? numeric - 1 : key.toUpperCase() === "X" ? 22 : 23;
+      return CHR_COLORS[index % CHR_COLORS.length];
+    }, setNeighborhood(regions) { neighborhood = regions || []; scheduleRender(); }, isolate(chromosome) { isolated = chromosome ? String(chromosome).replace(/^chr/i, "") : null; scheduleRender(); }, reset() { cancelCameraTransition(); isolated = null; selected = null; neighborhood = []; camera.yaw = 0.45; camera.pitch = -0.24; camera.zoom = 1; camera.panX = 0; camera.panY = 0; camera.target = [0, 0, 0]; scheduleRender(); }, colorForChromosome: chromosome => `rgb(${colorFor(`${chromosome}a`).map(value => Math.round(value * 255)).join(" ")})`, get chromosomes() { return groups ? [...new Set([...groups.keys()].map(keyFor))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; }, get backend() { return gl ? "WebGL" : "Canvas 2D 3D projection fallback"; }, get metadata() { return metadata; }, get selectedRegion() { return selected; }, get mappedBeads() { return selectedPoints().length; }, get cameraState() { return { ...camera, drag: null, isolated, renderMs: lastRenderMs }; } };
 }

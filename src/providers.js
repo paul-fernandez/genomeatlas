@@ -87,6 +87,14 @@ export function createProviderRegistry({ manifest, localGenes, localSequence }) 
         const record = await json(`https://grch37.rest.ensembl.org/lookup/symbol/homo_sapiens/${encodeURIComponent(symbol)}?content-type=application/json`);
         return { ...record, assembly: "GRCh37", source: "Ensembl GRCh37 REST", coordinateSystem: "1-based inclusive" };
       }, 24 * 60 * 60_000),
+      // Exons on GRCh37, so a gene body can be traced along the model's own coordinates.
+      exonsGRCh37: symbol => cached(`ensembl-grch37-exons:${symbol.toLowerCase()}`, async () => {
+        const record = await json(`https://grch37.rest.ensembl.org/lookup/symbol/homo_sapiens/${encodeURIComponent(symbol)}?expand=1;content-type=application/json`);
+        const transcripts = Array.isArray(record?.Transcript) ? record.Transcript : [];
+        const best = transcripts.find(item => item.is_canonical) || transcripts.sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
+        const exons = (best?.Exon || []).map(exon => [exon.start - 1, exon.end]).sort((a, b) => a[0] - b[0]);
+        return { transcript: best?.id || null, exons, assembly: "GRCh37", source: "Ensembl GRCh37 REST" };
+      }, 24 * 60 * 60_000),
       overlapGRCh37: (chromosome, start, end) => cached(`ensembl-grch37-overlap:${chromosome}:${start}:${end}`, async () => {
         const region = `${encodeURIComponent(chromosome)}:${Math.max(1, Math.floor(start))}-${Math.max(start + 1, Math.ceil(end))}`;
         const records = await json(`https://grch37.rest.ensembl.org/overlap/region/human/${region}?feature=gene;content-type=application/json`);
