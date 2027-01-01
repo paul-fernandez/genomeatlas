@@ -283,6 +283,7 @@ html[data-theme="light"] .view-tab.active{background:#d7e2e7;color:#17252d}
 .tracks-hit{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:11.5px system-ui;padding:5px 7px;border-radius:6px;cursor:pointer}
 .tracks-hit:hover,.tracks-hit[data-on="1"]{background:#ffffff14}.tracks-hit span{color:var(--muted);font-size:10px;margin-left:6px}
 .tracks-quick{display:flex;gap:5px;flex-wrap:wrap}
+#tracks-reload[data-busy="1"]{animation:trackspin .9s linear infinite}@keyframes trackspin{to{transform:rotate(360deg)}}
 .tracks-menu{display:flex;gap:5px;flex-wrap:wrap;padding:6px 7px;border:1px solid var(--line);border-radius:9px;background:#ffffff08}
 html[data-theme="light"] .tracks-menu{background:#00000008}
 .tracks-chip.open{border-color:var(--mint);color:var(--ink)}
@@ -572,6 +573,7 @@ html[data-theme="light"] .settings-search { background: #fff8; }
   <strong>Tracks</strong><small id="tracks-where"></small>
   <label class="tracks-find"><input id="tracks-search" type="search" placeholder="Add a track" aria-label="Search tracks" autocomplete="off" spellcheck="false"><div class="tracks-hits" id="tracks-hits" hidden></div></label>
   <button class="tool" id="tracks-upload" type="button" title="Open a BED, bedGraph, GFF, GTF, WIG or VCF file">Open file</button>
+  <button class="tool icon" id="tracks-reload" type="button" title="Fetch every row again for this view" aria-label="Reload tracks">↻</button>
   <button class="tool icon" id="tracks-close" type="button" aria-label="Close tracks">×</button>
   <input id="tracks-file" type="file" multiple hidden accept=".bed,.bedgraph,.bdg,.gff,.gff3,.gtf,.wig,.vcf,.narrowPeak,.broadPeak,.txt,.tsv">
  </header>
@@ -593,6 +595,6 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </section>
 <section class="nucleus-hud glass" id="nucleus-hud" hidden aria-label="Reconstructed genome model information"><header><strong>GM12878 · single-cell Dip-C model</strong><button class="tool" id="nucleus-reset" title="Reset nuclear overview">Reset</button></header><p class="nucleus-status" id="nucleus-status">Loading public reconstruction…</p><p>GSM3314363 · hg19 / GRCh37 · 20 kb nominal beads · hickit 3DG coordinates</p><p>Inferred single-cell chromatin coordinates; XYZ units and nuclear boundary are not calibrated. Sibling labels a/b are model homolog labels, not assigned parent-of-origin.</p><div class="nucleus-actions"><button class="tool" id="nucleus-isolate" disabled>Isolate selected chr</button><button class="tool" id="nucleus-show-all" disabled>Show all chr</button><span id="nucleus-selection" class="nucleus-status"></span></div><details class="spatial-neighborhood"><summary>Spatial neighborhood</summary><div class="spatial-neighborhood-controls"><label>Radius · fraction of model span <select id="spatial-radius" class="tool"><option value="0.025">0.025</option><option value="0.05" selected>0.05</option><option value="0.1">0.1</option></select></label><label>Chromosomes <select id="spatial-scope" class="tool"><option value="all">All</option><option value="same">Same only</option></select></label><button id="spatial-neighborhood-run" class="tool" disabled>Find nearby beads</button></div><div id="spatial-neighborhood-results"></div><small>Distances are relative model-coordinate units. The 20 kb bead interval is the model resolution, not a precise gene point. No Hi-C contact dataset is loaded; proximity is not evidence of interaction.</small></details><div id="nucleus-chromosomes" class="nucleus-chromosomes" aria-label="Chromosome color key and isolation"></div></section>
 <div class="nucleus-hover glass" id="nucleus-hover" hidden></div>
-<script type="module" src="./src/main.js?v=tracks-l-20261231"></script>
+<script type="module" src="./src/main.js?v=tracks-n-20261231"></script>
 </body>
 </html>

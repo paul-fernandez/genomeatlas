@@ -4,25 +4,25 @@ import { transcriptPalettes, transcriptStyle, transcriptGlyph, transcriptFeature
 import { addToBasket, basketKey, parseBasket, proteinFasta } from "./protein-basket.js?v=distinct-20261231";
 import { balanceIsoformTracks, createIsoformTracks, packIsoformTracks, groupIsoformRows, isoformTrackLayout } from "./isoform-track.js?v=all-genes-e-20261231";
 import { renderShortcuts } from "./shortcuts.js?v=all-genes-20261231";
-import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=tracks-l-20261231";
-import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=tracks-l-20261231";
-import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=tracks-l-20261231";
-import { renderRegulation } from "./regulation-view.js?v=tracks-l-20261231";
-import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=tracks-l-20261231";
-import { genomeRanges, possibleUtr5s } from "./utr5.js?v=tracks-l-20261231";
-import { renderUtr5 } from "./utr5-view.js?v=tracks-l-20261231";
-import { renderMicroRnaGene } from "./mirna-gene-view.js?v=tracks-l-20261231";
-import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=tracks-l-20261231";
-import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=tracks-l-20261231";
-import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=tracks-l-20261231";
+import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=tracks-n-20261231";
+import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=tracks-n-20261231";
+import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=tracks-n-20261231";
+import { renderRegulation } from "./regulation-view.js?v=tracks-n-20261231";
+import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=tracks-n-20261231";
+import { genomeRanges, possibleUtr5s } from "./utr5.js?v=tracks-n-20261231";
+import { renderUtr5 } from "./utr5-view.js?v=tracks-n-20261231";
+import { renderMicroRnaGene } from "./mirna-gene-view.js?v=tracks-n-20261231";
+import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=tracks-n-20261231";
+import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=tracks-n-20261231";
+import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=tracks-n-20261231";
 import { proteinChanges, residueMap } from "./protein-changes.js?v=residue-map-20261230";
 import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js?v=axis-shift-20261231";
-import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=tracks-l-20261231";
+import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=tracks-n-20261231";
 import { createNucleusCanvas } from "./nucleus.js?v=settings-20261231";
 import { createProviderRegistry } from "./providers.js";
-import { assignLanes, catalogFrom, drawTrack, longestRecord, memeMotifs, normalizeRecords, parseTrackFile } from "./tracks.js?v=tracks-l-20261231";
+import { assignLanes, catalogFrom, drawTrack, longestRecord, memeMotifs, normalizeRecords, parseTrackFile } from "./tracks.js?v=tracks-n-20261231";
 
 const canvas = document.querySelector("#atlas"), ctx = canvas.getContext("2d", { alpha: false }), overviewCanvas = document.createElement("canvas");
 let overviewKey = "";
@@ -4360,7 +4360,7 @@ const polyASites = gene => drawerRequest(`polya:${gene[5]}`, () => keptUtrData("
 // Questions to the lists that the browser keeps: reported, sites, hairpin and targets.
 let libraryWorker = null, libraryCount = 0; const libraryWaiting = new Map();
 function library(kind, value) {
-  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=tracks-l-20261231", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
+  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=tracks-n-20261231", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
   return new Promise((resolve, reject) => { const id = ++libraryCount; libraryWaiting.set(id, { resolve, reject }); libraryWorker.postMessage({ id, kind, value }); });
 }
 const microRnaSequences = () => drawerRequest("mirna-sequences", () => drawerJson("./src/mirna-sequences.json?v=1"));
@@ -6736,7 +6736,9 @@ function nearestAnchor(bridge, place, side) {
 }
 const placeHere = (bridge, there) => { const near = nearestAnchor(bridge, there, 1); return Math.round(there - (near[1] - near[0])); };
 const placeThere = (bridge, here) => { const near = nearestAnchor(bridge, here, 0); return Math.round(here + (near[1] - near[0])); };
-const trackLists = { hs1: null, hg38: null }; let openGroup = "", trackTimer = 0, trackAbort = null;
+const trackLists = { hs1: null, hg38: null, hg19: null };
+// Where the person is in UCSC's own list of everything: which assembly, which group, which set of tracks.
+const BROWSE_ALL = "All of UCSC", browse = { assembly: TRACK_GENOME, group: null, set: null, shown: 300 }; let openGroup = "", trackTimer = 0, trackAbort = null;
 function restoreTracks() {
   try { const list = JSON.parse(localStorage.getItem(TRACK_STORE) || "[]"); return Array.isArray(list) ? list.filter(item => item?.id && item.label && item.source !== "file").map(item => { const pick = pickOf(item.id); return { ...item, key: item.key || item.id, source: item.source || (pick?.[3] === "local" ? "local" : "ucsc"), assembly: item.assembly || (pick && pick[3] !== "local" ? pick[3] : item.id.startsWith("motif:") || item.id === MOTIF_TRACK ? undefined : TRACK_GENOME), height: clamp(Number(item.height) || 44, 24, 180) }; }) : []; } catch { return []; }
 }
@@ -6752,14 +6754,32 @@ function setTrackDrawer(open) {
   draw();
 }
 // UCSC's own list of what it serves. The T2T list is small enough to keep for a week; the much larger GRCh38 one is fetched when a search needs it.
+// GRCh38's list alone is 13 MB from UCSC, so each list is kept for a week where there is room for it.
+const CATALOG_BOX = "genome-atlas-track-lists-v2";
+async function keptCatalog(assembly) {
+  try { const box = await caches.open(CATALOG_BOX), hit = await box.match(`/catalog/${assembly}`);
+    if (hit && Date.now() - Number(hit.headers.get("x-fetched") || 0) < 7 * 86_400_000) return await hit.json(); } catch { /* Fetched again. */ }
+  return null;
+}
+async function keepCatalog(assembly, list) {
+  try { const box = await caches.open(CATALOG_BOX);
+    await box.put(`/catalog/${assembly}`, new Response(JSON.stringify(list), { headers: { "content-type": "application/json", "x-fetched": String(Date.now()) } })); } catch { /* Fetched again. */ }
+}
+const catalogPending = new Map();
 async function trackCatalog(assembly = TRACK_GENOME) {
   if (trackLists[assembly]) return trackLists[assembly];
-  if (assembly === TRACK_GENOME) { try { const kept = JSON.parse(localStorage.getItem(TRACK_LIST_STORE) || "null"); if (kept?.list?.length && Date.now() - kept.at < 7 * 86_400_000) { trackLists[assembly] = kept.list; renderTrackSearch(); return kept.list; } } catch { /* Asked for again. */ } }
-  const answer = await drawerJson(`https://api.genome.ucsc.edu/list/tracks?genome=${assembly}`);
-  const list = catalogFrom(answer, assembly).map(item => ({ ...item, assembly }));
-  trackLists[assembly] = list;
-  if (assembly === TRACK_GENOME) { try { localStorage.setItem(TRACK_LIST_STORE, JSON.stringify({ at: Date.now(), list })); } catch { /* Fetched again next time. */ } }
-  renderTrackSearch(); return list;
+  if (catalogPending.has(assembly)) return catalogPending.get(assembly);
+  const job = (async () => {
+    const kept = await keptCatalog(assembly);
+    if (kept?.length) { trackLists[assembly] = kept; renderTrackSearch(); return kept; }
+    const answer = await drawerJson(`https://api.genome.ucsc.edu/list/tracks?genome=${assembly}`);
+    const list = catalogFrom(answer, assembly).map(item => ({ ...item, assembly }));
+    trackLists[assembly] = list;
+    void keepCatalog(assembly, list);
+    renderTrackSearch(); return list;
+  })().finally(() => catalogPending.delete(assembly));
+  catalogPending.set(assembly, job);
+  return job;
 }
 // One of the ready-made picks, or any track id, as a row.
 function trackFrom(id, label, kind, assembly) {
@@ -6790,6 +6810,10 @@ function renderTracks() {
     const chip = document.createElement("button"); chip.type = "button"; chip.className = `tracks-chip${openGroup === name ? " open" : ""}${count ? " on" : ""}`; chip.textContent = count ? `${name} · ${count}` : name;
     chip.onclick = () => { openGroup = openGroup === name ? "" : name; renderTracks(); };
     return chip; }));
+  const all = document.createElement("button"); all.type = "button"; all.className = `tracks-chip${openGroup === BROWSE_ALL ? " open" : ""}`;
+  all.textContent = BROWSE_ALL; all.title = "Every track UCSC serves for T2T, GRCh38 and GRCh37";
+  all.onclick = () => { openGroup = openGroup === BROWSE_ALL ? "" : BROWSE_ALL; if (openGroup) void trackCatalog(browse.assembly).then(() => renderTracks()).catch(() => {}); renderTracks(); };
+  quick.append(all);
   renderTrackMenu();
   rows.replaceChildren();
   if (!state.tracks.length) { const empty = document.createElement("div"); empty.className = "tracks-empty"; empty.textContent = "Pick a track above, search UCSC’s T2T tracks, or drop a BED, bedGraph, GFF, WIG or VCF file here."; rows.append(empty); return; }
@@ -6908,7 +6932,8 @@ function trackSummary(track) {
 }
 function trackHitText(track, { record }) {
   const motif = record.k === undefined ? null : track.cache?.table?.[record.k];
-  const about = motif ? `${motif.p.join(", ")} · ${motif.s} · ${motif.t}` : record.about;
+  // Symbols follow HGNC; the name a motif was published under is kept alongside it.
+  const about = motif ? `${motif.p.join(", ")} · ${motif.s} · ${motif.t}${motif.w?.length ? ` · published as ${motif.w.join(", ")}` : ""}${motif.r ? " · retired Ensembl gene" : ""}` : record.about;
   const size = record.end - record.start, where = `chr${state.focus.name}:${(record.start + 1).toLocaleString()}–${record.end.toLocaleString()}`;
   return [about || record.name, Number.isFinite(record.value) && !record.name ? `value ${record.value}` : "", record.strand, where, size > 1 ? `${size.toLocaleString()} bp` : ""].filter(Boolean).join(" · ");
 }
@@ -7058,6 +7083,7 @@ function refreshTracks() {
 }
 function renderTrackMenu() {
   const menu = document.querySelector("#tracks-menu"); if (!menu) return;
+  if (openGroup === BROWSE_ALL) { renderTrackBrowse(menu); return; }
   const group = TRACK_GROUPS.find(([name]) => name === openGroup);
   if (!group) { menu.hidden = true; menu.replaceChildren(); return; }
   menu.replaceChildren(...group[1].map(([id, label, , genome]) => {
@@ -7068,13 +7094,55 @@ function renderTrackMenu() {
     return item; }));
   menu.hidden = false;
 }
+// Everything UCSC serves for human, walked assembly by group by set. The lists are large, so they are fetched only when opened.
+function renderTrackBrowse(menu) {
+  const chip = (text, how, act, hint) => { const item = document.createElement("button"); item.type = "button"; item.className = `tracks-chip${how ? ` ${how}` : ""}`; item.textContent = text; if (hint) item.title = hint; if (act) item.onclick = act; else item.disabled = true; return item; };
+  const note = text => { const line = document.createElement("div"); line.className = "tracks-empty"; line.textContent = text; return line; };
+  const parts = [];
+  for (const genome of [TRACK_GENOME, "hg38", "hg19"]) {
+    const name = genome === TRACK_GENOME ? "T2T" : OTHER_GENOMES[genome].name, list = trackLists[genome];
+    parts.push(chip(`${name}${list ? ` · ${list.length.toLocaleString()}` : ""}`, browse.assembly === genome ? "open" : "", () => {
+      browse.assembly = genome; browse.group = null; browse.set = null; browse.shown = 300;
+      void trackCatalog(genome).then(() => renderTracks()).catch(() => renderTracks()); renderTracks();
+    }, genome === TRACK_GENOME ? "The atlas's own assembly" : `Lined up onto T2T through UCSC's chain`));
+  }
+  const list = trackLists[browse.assembly];
+  menu.replaceChildren(...parts);
+  if (!list) { menu.append(note(`Fetching UCSC's ${browse.assembly} list…`)); void trackCatalog(browse.assembly).then(() => renderTracks()).catch(() => menu.append(note("UCSC's list could not be fetched"))); menu.hidden = false; return; }
+  const tally = (items, key) => { const counts = new Map(); for (const item of items) counts.set(item[key], (counts.get(item[key]) || 0) + 1); return [...counts].sort((a, b) => b[1] - a[1]); };
+  if (!browse.group) {
+    for (const [group, count] of tally(list, "group")) parts.push(chip(`${group} · ${count.toLocaleString()}`, "", () => { browse.group = group; browse.set = null; browse.shown = 300; renderTracks(); }));
+  } else {
+    const inGroup = list.filter(item => item.group === browse.group);
+    parts.push(chip("‹ groups", "open", () => { browse.group = null; browse.set = null; renderTracks(); }));
+    if (!browse.set) {
+      const sets = tally(inGroup, "set");
+      for (const [set, count] of sets.slice(0, browse.shown)) parts.push(chip(count > 1 ? `${set} · ${count.toLocaleString()}` : set, "", () => { browse.set = set; browse.shown = 300; renderTracks(); }));
+      if (sets.length > browse.shown) parts.push(chip(`${(sets.length - browse.shown).toLocaleString()} more`, "", () => { browse.shown += 600; renderTracks(); }));
+    } else {
+      parts.push(chip(`‹ ${browse.group}`, "open", () => { browse.set = null; renderTracks(); }));
+      const inSet = inGroup.filter(item => item.set === browse.set);
+      for (const item of inSet.slice(0, browse.shown)) {
+        const key = `${browse.assembly}:${item.id}`, on = state.tracks.some(track => track.key === key);
+        if (item.served === false) { parts.push(chip(item.label, "", null, `${item.about} · UCSC serves ${item.type} only inside its own browser`)); continue; }
+        parts.push(chip(item.label, on ? "on" : "", () => {
+          if (on) removeTrack(key); else addTrack({ key, id: item.id, label: item.label, kind: item.kind, assembly: browse.assembly, source: "ucsc", about: `UCSC ${browse.assembly} · ${item.id}` });
+          renderTracks();
+        }, `${item.about} · ${item.id} · ${item.type}`));
+      }
+      if (inSet.length > browse.shown) parts.push(chip(`${(inSet.length - browse.shown).toLocaleString()} more`, "", () => { browse.shown += 600; renderTracks(); }));
+    }
+  }
+  menu.replaceChildren(...parts);
+  menu.hidden = false;
+}
 function renderTrackSearch() {
   const input = document.querySelector("#tracks-search"), hits = document.querySelector("#tracks-hits"); if (!input || !hits) return;
   const query = input.value.trim().toLowerCase();
   if (!query) { hits.hidden = true; hits.replaceChildren(); return; }
   if (!trackLists[TRACK_GENOME]) { const wait = document.createElement("div"); wait.className = "tracks-empty"; wait.textContent = "Loading UCSC’s T2T track list…"; hits.replaceChildren(wait); hits.hidden = false; return; }
-  const matches = list => (list || []).filter(item => `${item.label} ${item.id} ${item.about} ${item.group}`.toLowerCase().includes(query));
-  const found = [...matches(trackLists[TRACK_GENOME]), ...matches(trackLists.hg38)].slice(0, 60);
+  const matches = list => (list || []).filter(item => `${item.label} ${item.id} ${item.about} ${item.group} ${item.set}`.toLowerCase().includes(query));
+  const found = [...matches(trackLists[TRACK_GENOME]), ...matches(trackLists.hg38), ...matches(trackLists.hg19)].slice(0, 120);
   const extras = [];
   if (/^[acgtunrywskmbdhv]{4,30}$/i.test(query)) extras.push(["Find " + query.toUpperCase() + " in the view", "any sequence, matched in this browser, both strands", () => trackFrom(`motif:${query.toUpperCase()}`, `${query.toUpperCase()} sites`, "intervals", "local")]);
   if (/^https?:\/\//i.test(input.value.trim())) extras.push(["Load this address as a track", "BED, bedGraph, GFF, GTF, WIG or VCF over https", null]);
@@ -7086,11 +7154,11 @@ function renderTrackSearch() {
   hits.append(...found.map(item => {
     const button = document.createElement("button"); button.type = "button"; button.className = "tracks-hit"; button.textContent = item.label; button.title = item.about;
     const where = item.assembly && item.assembly !== TRACK_GENOME ? `${OTHER_GENOMES[item.assembly]?.name || item.assembly} · ` : "";
-    const tag = document.createElement("span"); tag.textContent = item.served === false ? `${where}${item.group} · UCSC serves this one only in its own browser` : `${where}${item.id} · ${item.group} · ${item.type}`; button.append(tag);
+    const tag = document.createElement("span"); tag.textContent = item.served === false ? `${where}${item.group} · UCSC serves this one only in its own browser` : `${where}${item.set && item.set !== item.label ? `${item.set} · ` : ""}${item.group} · ${item.type}`; button.append(tag);
     if (item.served === false) { button.disabled = true; button.style.opacity = ".55"; return button; }
     button.onclick = () => { const genome = item.assembly || TRACK_GENOME; addTrack({ key: `${genome}:${item.id}`, id: item.id, label: item.label, kind: item.kind, assembly: genome, source: "ucsc", about: `UCSC ${genome} · ${item.id}` }); input.value = ""; renderTrackSearch(); renderTracks(); };
     return button; }));
-  if (!trackLists.hg38) { const wait = document.createElement("div"); wait.className = "tracks-empty"; wait.textContent = "Looking through GRCh38 as well…"; hits.append(wait); void trackCatalog("hg38").catch(() => {}); }
+  for (const genome of ["hg38", "hg19"]) if (!trackLists[genome]) { const wait = document.createElement("div"); wait.className = "tracks-empty"; wait.textContent = `Looking through ${OTHER_GENOMES[genome].name} as well…`; hits.append(wait); void trackCatalog(genome).catch(() => {}); }
   if (!found.length) { const none = document.createElement("div"); none.className = "tracks-empty"; none.textContent = "Nothing in the T2T track list matches"; hits.replaceChildren(none); }
   hits.hidden = false;
 }
@@ -8450,6 +8518,19 @@ document.querySelector("#datasets-close").onclick = () => { document.querySelect
 document.querySelector("#tracks-open").onclick = () => { document.querySelector("#dataset-panel").hidden = true; document.querySelector("#datasets-toggle").setAttribute("aria-expanded", "false"); setTrackDrawer(true); };
 document.querySelector("#tracks-toggle").onclick = () => setTrackDrawer(!state.trackPanelOpen);
 document.querySelector("#tracks-close").onclick = () => setTrackDrawer(false);
+// Everything on screen, fetched again: caches dropped, window limits restored, motif scans redone.
+document.querySelector("#tracks-reload").onclick = () => {
+  trackCache.clear(); bridgeCache.clear(); chainCache.clear();
+  for (const track of state.tracks) { track.cache = null; track.want = null; track.maxWindow = undefined; track.partial = false; track.laneStamp = ""; track.onlyFrom = null; if (track.element) { track.element.ga = null; track.element.gaScale = null; } }
+  try { localStorage.removeItem(TRACK_LIST_STORE); } catch { /* The list is fetched again anyway. */ }
+  void caches.delete(CATALOG_BOX).catch(() => {});
+  trackLists.hs1 = null; trackLists.hg38 = null; trackLists.hg19 = null;
+  const button = document.querySelector("#tracks-reload");
+  button.dataset.busy = "1"; clearTimeout(reloadSpin);
+  reloadSpin = setTimeout(() => { delete button.dataset.busy; }, 1600);
+  renderTracks(); refreshTracks(); paintTracks();
+};
+let reloadSpin = 0;
 document.querySelector("#tracks-search").oninput = () => { void trackCatalog().catch(() => {}); renderTrackSearch(); };
 document.querySelector("#tracks-search").onfocus = () => { void trackCatalog().catch(() => {}); renderTrackSearch(); };
 document.querySelector("#tracks-search").onkeydown = event => { if (event.key === "Escape") { event.currentTarget.value = ""; renderTrackSearch(); } if (event.key === "Enter") document.querySelector(".tracks-hit")?.click(); };

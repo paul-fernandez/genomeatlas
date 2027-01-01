@@ -1,24 +1,42 @@
 /** Tracks drawn under the map: the UCSC T2T catalog, files you drop in, and motifs worked out in this browser. No DOM here. */
-const NAMED_GROUPS = { genes: "Genes", rna: "RNA", regulation: "Regulation", varRep: "Variation and repeats", map: "Assembly and mapping", compGeno: "Comparative", phenDis: "Phenotype and disease" };
+const NAMED_GROUPS = { genes: "Genes", rna: "RNA", mrna: "mRNA and EST", regulation: "Regulation", varRep: "Variation and repeats", rep: "Repeats", map: "Assembly and mapping",
+  compGeno: "Comparative", phenDis: "Phenotype and disease", expression: "Expression", singleCell: "Single cell", hprc: "Pangenome", neandertal: "Ancient genomes", denisova: "Ancient genomes",
+  pub: "Literature", encode: "ENCODE", encode2: "ENCODE 2", encode3: "ENCODE 3", regulatory: "Regulation", genesUcsc: "Genes", x: "Other" };
+// UCSC leaves the group off its big ENCODE and similar composites; its own browser files them under these.
+const GROUP_BY_ID = [[/^wgEncodeReg|^fiberSeq|^encode|^wgEncodeBroadHmm|^wgEncodeAwg/i, "regulation"], [/^lincRNAs|^wgEncodeCshlLong|^wgEncodeGencode/i, "rna"], [/^wgEncodeSyd|^wgEncodeUw|^wgEncodeHaib|^wgEncodeUchicago|^wgEncode/i, "regulation"]];
+const groupFor = (key, id) => key || GROUP_BY_ID.find(([test]) => test.test(id))?.[1] || "";
+// UCSC's own key for a group it has not named here, as words rather than runTogetherCase.
+const groupName = key => NAMED_GROUPS[key] || (key ? key.replace(/[_-]+/g, " ").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/^./, first => first.toUpperCase()) : "Other");
 // The UCSC API answers with records for everything except these, which it reads only inside its own browser.
 const UNSERVED = new Set(["vcfTabix", "bam", "cram", "hic", "halSnake"]);
 export const trackKind = type => /^(bigWig|wig)/.test(type) ? "signal" : /^(bigGenePred|genePred)/.test(type) ? "genes" : "intervals";
 
-/** Every leaf of UCSC's track list for one assembly, as { id, label, about, group, type, kind }. */
+// UCSC names many subtracks after the files they came from. Where that happens the long label is the one a person can read.
+const ACCESSION = /^(ENC[A-Z]{2}|GSM\d|GSE\d|SR[RXP]\d|ERR\d|DRR\d)/;
+function readableLabel(short, long) {
+  const useless = !short || ACCESSION.test(short) || (!/[a-z]/.test(short) && short.length > 9 && !short.includes(" "));
+  if (!useless) return short;
+  const clean = String(long || short || "").trim();
+  if (!clean) return short;
+  return clean.length > 64 ? `${clean.slice(0, 63)}…` : clean;
+}
+
+/** Every leaf of UCSC's track list for one assembly, as { id, label, about, group, set, type, kind }. */
 export function catalogFrom(answer, genome) {
   const top = answer?.[genome] || answer || {}, out = [];
-  const walk = (node, group) => {
+  // A subtrack inherits its container's group and keeps the container's name, so tens of thousands of leaves stay navigable.
+  const walk = (node, group, set) => {
     for (const [id, item] of Object.entries(node)) {
       if (!item || typeof item !== "object" || !item.shortLabel) continue;
       const kids = Object.fromEntries(Object.entries(item).filter(([, child]) => child && typeof child === "object" && child.shortLabel));
-      const here = item.group || group;
-      if (Object.keys(kids).length) { walk(kids, here); continue; }
+      const here = item.group || group || groupFor("", id);
+      if (Object.keys(kids).length) { walk(kids, here, readableLabel(item.shortLabel, item.longLabel)); continue; }
       const type = String(item.type || "").split(" ")[0]; if (!type) continue;
-      out.push({ id, label: item.shortLabel, about: item.longLabel || item.shortLabel, group: NAMED_GROUPS[here] || "Other", type, kind: trackKind(type), ...(UNSERVED.has(type) ? { served: false } : {}) });
+      out.push({ id, label: readableLabel(item.shortLabel, item.longLabel), about: item.longLabel || item.shortLabel, group: groupName(here), set: set || item.shortLabel, type, kind: trackKind(type), ...(UNSERVED.has(type) ? { served: false } : {}) });
     }
   };
-  walk(top, "");
-  return out.sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
+  walk(top, "", "");
+  return out.sort((a, b) => a.group.localeCompare(b.group) || a.set.localeCompare(b.set) || a.label.localeCompare(b.label));
 }
 
 /** One shape for every source: start and end in genome coordinates, plus whatever the record carries. Sorted, so a view can be cut out of it. */

@@ -1,6 +1,6 @@
-import { familyMembers, hairpinSymbol, mergeSites, placeBySeed, placeSite, seedSites, targetList } from "./mirna.js?v=tracks-h-20261231";
-import { carryOver, startContext, upstreamOrfs, utr5Elements } from "./utr5.js?v=tracks-h-20261231";
-import { scanMotifs } from "./tracks.js?v=tracks-h-20261231";
+import { familyMembers, hairpinSymbol, mergeSites, placeBySeed, placeSite, seedSites, targetList } from "./mirna.js?v=tracks-m-20261231";
+import { carryOver, startContext, upstreamOrfs, utr5Elements } from "./utr5.js?v=tracks-m-20261231";
+import { scanMotifs } from "./tracks.js?v=tracks-m-20261231";
 // Whole lists, fetched once and kept in the browser, so that a gene never waits for a server. They are read here to keep the page smooth.
 const shelfName = "genome-atlas-library-v1";
 async function kept(name, build) {
@@ -27,7 +27,7 @@ const hairpins = once(async () => {
 const frames = once(async () => { const text = await kept("gencode-ncorfs", async () => { const answer = await (await get("https://api.genome.ucsc.edu/getData/track?genome=hg38;track=gencNcOrfs;maxItemsOutput=100000")).json(); return [answer.gencNcOrfs].flatMap(part => Array.isArray(part) ? part : Object.values(part).flat()).map(item => [item.sequence.replace(/\*$/, ""), item.replicated === "yes" ? 1 : 0, item.name].join("\t")).join("\n"); }); return new Map(text.split("\n").map(line => { const [protein, replicated, name] = line.split("\t"); return [protein, { protein, replicated: replicated === "1", name }]; })); });
 const matures = once(async () => (await get(new URL("./mirna-sequences.json?v=1", import.meta.url))).json());
 const seedFamilies = once(async () => { const [{ families }, sequences] = await Promise.all([sites(), matures()]), every = Object.keys(sequences); return [...new Set([...families.keys()])].map(name => ({ name: name.replace(/\.\d+/g, ""), members: familyMembers(name, every).map(member => [member, sequences[member]]) })); });
-const rbpMotifs = once(async () => (await get(new URL("./rbp-motifs.json?v=1", import.meta.url))).json());
+const rbpMotifs = once(async () => (await get(new URL("./rbp-motifs.json?v=2", import.meta.url))).json());
 const startTable = once(async () => new Uint8Array(await (await get(new URL("./start-contexts.bin?v=1", import.meta.url))).arrayBuffer()));
 const entrySites = once(async () => Object.fromEntries(Object.entries(await (await get(new URL("./ires-human.json?v=2", import.meta.url))).json()).map(([source, list]) => [source, list.map(text => text.replaceAll("T", "U"))])));
 const answers = {
@@ -35,7 +35,7 @@ const answers = {
   utr5: async rows => { const [table, ires] = await Promise.all([startTable().catch(() => null), entrySites().catch(() => ({}))]); return rows.map(({ rna, start }) => ({ context: startContext(rna, start, table), orfs: upstreamOrfs(rna, start, table), elements: utr5Elements(rna, start, ires) })); },
   // Where RNA-binding proteins could bind the stretch of genome on screen, both strands.
   rbpSites: async ({ dna, start, only }) => { const motifs = only ? [{ m: only, p: [only], s: only.replaceAll("T", "U"), t: "typed here" }] : await rbpMotifs();
-    return { sites: scanMotifs(dna, start, motifs, true), table: motifs.map(motif => ({ p: motif.p, s: motif.s, t: motif.t })) }; },
+    return { sites: scanMotifs(dna, start, motifs, true), table: motifs.map(motif => ({ p: motif.p, s: motif.s, t: motif.t, w: motif.w, r: motif.r })) }; },
   addMotifs: async motifs => { const list = await rbpMotifs(); const known = new Set(list.map(motif => `${motif.p[0]}:${motif.s}`)); for (const motif of motifs) if (!known.has(`${motif.p[0]}:${motif.s}`)) { known.add(`${motif.p[0]}:${motif.s}`); list.push(motif); } return list.length; },
   seeds: async rnas => { const families = await seedFamilies(); return rnas.map(rna => seedSites(rna, families)); },
   placeSeeds: async ({ found, regions, minus }) => { const sequences = await matures(), every = Object.keys(sequences), seeds = new Map(); return placeBySeed(mergeSites(found), family => { if (!seeds.has(family)) seeds.set(family, familyMembers(family, every).map(name => sequences[name])); return seeds.get(family); }, regions, minus); },
