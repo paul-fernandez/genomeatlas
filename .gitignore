@@ -3,6 +3,7 @@
 !/.gitignore
 !/README.md
 !/index.html
+!/favicon.ico
 !/package.json
 !/package-lock.json
 !/src/
