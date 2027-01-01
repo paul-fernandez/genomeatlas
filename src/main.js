@@ -4,25 +4,25 @@ import { transcriptPalettes, transcriptStyle, transcriptGlyph, transcriptFeature
 import { addToBasket, basketKey, parseBasket, proteinFasta } from "./protein-basket.js?v=distinct-20261231";
 import { balanceIsoformTracks, createIsoformTracks, packIsoformTracks, groupIsoformRows, isoformTrackLayout } from "./isoform-track.js?v=all-genes-e-20261231";
 import { renderShortcuts } from "./shortcuts.js?v=all-genes-20261231";
-import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=tracks-n-20261231";
-import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=tracks-n-20261231";
-import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=tracks-n-20261231";
-import { renderRegulation } from "./regulation-view.js?v=tracks-n-20261231";
-import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=tracks-n-20261231";
-import { genomeRanges, possibleUtr5s } from "./utr5.js?v=tracks-n-20261231";
-import { renderUtr5 } from "./utr5-view.js?v=tracks-n-20261231";
-import { renderMicroRnaGene } from "./mirna-gene-view.js?v=tracks-n-20261231";
-import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=tracks-n-20261231";
-import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=tracks-n-20261231";
-import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=tracks-n-20261231";
+import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=tracks-t-20261231";
+import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=tracks-t-20261231";
+import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=tracks-t-20261231";
+import { renderRegulation } from "./regulation-view.js?v=tracks-t-20261231";
+import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=tracks-t-20261231";
+import { genomeRanges, possibleUtr5s } from "./utr5.js?v=tracks-t-20261231";
+import { renderUtr5 } from "./utr5-view.js?v=tracks-t-20261231";
+import { renderMicroRnaGene } from "./mirna-gene-view.js?v=tracks-t-20261231";
+import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=tracks-t-20261231";
+import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=tracks-t-20261231";
+import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=tracks-t-20261231";
 import { proteinChanges, residueMap } from "./protein-changes.js?v=residue-map-20261230";
 import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js?v=axis-shift-20261231";
-import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=tracks-n-20261231";
-import { createNucleusCanvas } from "./nucleus.js?v=settings-20261231";
+import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=tracks-t-20261231";
+import { createNucleusCanvas } from "./nucleus.js?v=nucleus-u-20261231";
 import { createProviderRegistry } from "./providers.js";
-import { assignLanes, catalogFrom, drawTrack, longestRecord, memeMotifs, normalizeRecords, parseTrackFile } from "./tracks.js?v=tracks-n-20261231";
+import { assignLanes, catalogFrom, drawTrack, longestRecord, memeMotifs, normalizeRecords, parseTrackFile } from "./tracks.js?v=tracks-t-20261231";
 
 const canvas = document.querySelector("#atlas"), ctx = canvas.getContext("2d", { alpha: false }), overviewCanvas = document.createElement("canvas");
 let overviewKey = "";
@@ -77,12 +77,14 @@ try {
     onLoad: metadata => {
       nucleusStatus.textContent = `${metadata.beadCount.toLocaleString()} reconstructed beads · ${nucleusRenderer.chromosomes.length} chromosome identities · ${nucleusRenderer.backend}`;
       document.querySelector("#nucleus-isolate").disabled = false; document.querySelector("#nucleus-show-all").disabled = false;
+      document.querySelector("#nucleus-color-chr").disabled = false; document.querySelector("#nucleus-color-cpg").disabled = false;
       const legend = document.querySelector("#nucleus-chromosomes"); legend.replaceChildren();
       for (const chromosome of nucleusRenderer.chromosomes) { const button = document.createElement("button"); button.textContent = chromosome; button.title = `Isolate chromosome ${chromosome}`; button.style.borderColor = nucleusRenderer.colorForChromosome(chromosome); button.onclick = () => { nucleusRenderer.isolate(chromosome); nucleusStatus.textContent = `Isolated chromosome ${chromosome} and its model homolog paths.`; }; legend.append(button); }
     },
     onHover: region => { nucleusHover.hidden = !region; if (region) nucleusHover.textContent = `chr${region.chromosome}${region.homolog} · GRCh37 ${Math.floor(region.start).toLocaleString()}–${Math.ceil(region.end).toLocaleString()} · ${Math.round(region.end - region.start).toLocaleString()} bp nominal bead${Number.isFinite(region.cpg) ? ` · CpG-window fraction ${region.cpg.toFixed(4)}` : ""}`; },
     onLocus: locus => {
-      if (!locus?.symbol) { nucleusLocusLabel.hidden = true; return; }
+      const pin = document.querySelector("#nucleus-pin");
+      if (!locus?.symbol) { nucleusLocusLabel.hidden = true; if (pin) pin.hidden = true; return; }
       nucleusLocusLabel.hidden = false;
       nucleusLocusLabel.querySelector("strong").textContent = locus.symbol;
       const geneLength = Number(locus.geneLengthBp ?? locus.end - locus.start), lengthText = geneLength >= 1_000_000 ? `${(geneLength / 1_000_000).toFixed(2)} Mb` : geneLength >= 1_000 ? `${(geneLength / 1_000).toFixed(1)} kb` : `${geneLength} bp`;
@@ -93,6 +95,9 @@ try {
       const y = Math.max(64, Math.min(innerHeight - box.height - 10, rect.top + locus.y - box.height - 13));
       nucleusLocusLabel.style.left = `${x}px`; nucleusLocusLabel.style.top = `${y}px`;
       nucleusLocusLabel.dataset.attached = String(locus.visible);
+      showNucleusContacts();
+      // A ring sits on the gene itself, so it is found at a glance among a quarter of a million beads.
+      if (pin) { pin.hidden = !locus.visible; pin.style.left = `${rect.left + locus.x}px`; pin.style.top = `${rect.top + locus.y}px`; }
     },
     onSelect: region => { state.spatialRequest++; document.querySelector("#spatial-neighborhood-run").disabled = false; document.querySelector("#nucleus-selection").textContent = `chr${region.chromosome}:${Math.floor(region.start).toLocaleString()}–${Math.ceil(region.end).toLocaleString()} GRCh37`; nucleusStatus.textContent = "Selected reconstructed bead interval; T2T coordinate conversion is not available, so native GRCh37 coordinates remain explicit."; inspectSpatialRegion(region); },
   });
@@ -410,6 +415,13 @@ window.genomeAtlas = Object.freeze({
     const bounds = state.view?.visibleBounds(), angle = state.view?.angle ?? Math.PI / 2;
     const coverage = state.currentSequence?.loaded || new Uint8Array();
     return Object.freeze({ assembly: state.data?.assembly || null, assemblyName: "T2T-CHM13v2.0", coordinateSystem: state.data?.coordinateSystem || "0-based half-open", chromosome: state.focus?.name || null, chromosomeLength: state.focus?.length || null, visibleInterval: bounds && state.focus ? { chromosome: state.focus.name, start: Math.max(0, Math.floor(bounds.minX)), end: Math.min(state.focus.length, Math.ceil(bounds.maxX)) } : null, pixelsPerBase: state.view?.scale || null, zoomLevel: state.view?.zoomLevel || 1, cameraCenterX: state.view?.centerX ?? null, cameraCenterY: state.view?.centerY ?? null, transcriptLanes: isoformTrack.lanes(), molecularBaselineY: state.view && state.focus ? state.view.worldToScreen({ x: state.view.centerX, y: 0 }).y : null, axisShift: state.view?.axisShift || 0, renderMs: state.lastMapDrawMs || 0, trackDrawMs: state.lastTrackDrawMs || 0, renderPhases: state.lastDrawPhases || null, sequenceTiles: state.sequenceTiles.size, pendingSequenceTiles: state.sequenceTileLoading.size, sequenceCoverage: coverage.length ? coverage.reduce((sum, value) => sum + value, 0) / coverage.length : 0, karyotypeIdeogramHeight: state.layout.length ? Math.max(...state.layout.map(item => item.h)) : 0, palette: paletteName, dnaPalette: paletteName, aminoPalette: aminoPaletteName, selectedGene: state.selected ? { symbol: state.selected[4], id: state.selected[5], chromosome: state.selected[0], start: state.selected[1], end: state.selected[2] } : null, selectedTranscript: state.selectedTranscript, drawerOpen: state.drawerOpen, drawerGene: state.drawerGene?.[4] || null, drawerTab: state.drawerTab, drawerHeight: state.drawerHeight, defaultTranscript: state.selected ? state.canonicalTranscriptByGene.get(`${state.selected[0]}:${state.selected[5]}`) || null : null, transcriptRows: [...(state.renderedTranscriptOrder || [])], selectionBandHeight: state.lastSequenceSelectionBandHeight ?? null, unifiedHitCount: state.unifiedFeatureHits?.length || 0, architectureGeometryDebug: state.architectureGeometryDebug, annotationRenderLevel: state.annotationRenderLevel, selectedFeature: state.selectedFeature ? { kind: state.selectedFeature[0], start: state.selectedFeature[1], end: state.selectedFeature[2], hasJunction: Boolean(state.selectedFeature.spliceJunction), transcript: state.selectedFeature[4] } : null, hoveredFeature: state.hoveredFeature ? { kind: state.hoveredFeature[0], start: state.hoveredFeature[1], end: state.hoveredFeature[2], label: state.hoveredFeature[5] } : null, spliceGraphs: state.spliceGraphStates.map(({ junctionPaths, ...graph }) => ({ ...graph, renderedPaths: junctionPaths?.length || 0 })), architectureCandidates: state.lastArchitectureCandidates || [], architectureRendered: state.lastArchitectureRendered || [], spliceMode: state.spliceMode, spliceSpacing: state.spliceSpacing, frameMode: state.frameMode, selectedInterval: state.sequenceSelection ? { ...state.sequenceSelection } : null, viewpoint: state.viewpoint, orientation: Math.abs(angle) < .15 ? "horizontal" : Math.abs(angle) > 1.35 ? "vertical" : "diagonal", orientationPreference: state.orientationPreference, layer: state.layer, geneSets: state.geneSets.map(set => ({ id: set.id, name: set.name, color: set.color, visible: set.visible !== false, genes: [...set.genes] })) });
+  },
+  getTrackCoverage() {
+    const bounds = state.view?.visibleBounds();
+    return state.tracks.map(track => ({ label: track.label, records: track.cache?.records?.length ?? null, note: track.cache?.note || "",
+      from: track.cache?.from ?? null, to: track.cache?.to ?? null, partial: Boolean(track.cache?.partial),
+      covers: bounds && track.cache?.records ? (track.cache.from ?? -Infinity) <= bounds.minX && (track.cache.to ?? Infinity) >= bounds.maxX : null,
+      waiting: Boolean(track.want && trackPending.has(track.want)), maxWindow: track.maxWindow ?? null }));
   },
   getTrackRecords(key) { const track = state.tracks.find(item => item.key === key || item.id === key); return track ? (track.source === "file" ? track.byChrom.get(state.focus?.name) || [] : track.cache?.records || []).slice(0, 400) : null; },
   getTrackState() { return Object.freeze({ open: state.trackPanelOpen, height: state.trackPanelHeight, tracks: state.tracks.map(track => ({ id: track.id, label: track.label, kind: track.kind, source: track.source || "ucsc", records: track.source === "file" ? track.count : track.cache?.records?.length ?? null, note: track.cache?.note || "" })) }); },
@@ -3536,6 +3548,43 @@ async function showSpatialNeighborhood() {
   }
   if (request === state.spatialRequest) { button.disabled = false; button.textContent = `Refresh ${nearby.length} spatial beads`; nucleusStatus.textContent = `Spatial neighbors queried in the Dip-C model; bead distance is normalized to the model bounding span. No measured contact data are loaded.`; }
 }
+// Genes put up for comparison in the nucleus, beyond whatever the gene sets hold.
+const nucleusCompared = new Map();
+async function compareGeneInNucleus(symbol) {
+  const box = document.querySelector("#nucleus-contacts");
+  const gene = state.genesById.get(String(symbol).toLowerCase().trim());
+  if (!gene) { box.textContent = `No gene called ${symbol} in this atlas.`; return; }
+  try {
+    const record = await state.providers.get("ensembl").lookupGRCh37Symbol(gene[4]);
+    if (record.assembly !== "GRCh37" || !record.seq_region_name || !Number.isFinite(record.start + record.end)) throw new Error("no GRCh37 place");
+    nucleusCompared.set(gene[4].toUpperCase(), { symbol: gene[4], chromosome: String(record.seq_region_name).replace(/^chr/i, ""), start: record.start, end: record.end, color: "#ff9f6e" });
+    await syncSpatialSelections();
+    showNucleusContacts();
+  } catch { box.textContent = `${gene[4]} could not be placed on GRCh37, which this model uses.`; }
+}
+// How far the gene in view sits from every gene marked in a gene set, nearest homolog pair first.
+function showNucleusContacts() {
+  const box = document.querySelector("#nucleus-contacts"); if (!box || !nucleusRenderer) return;
+  const answer = nucleusRenderer.geneDistances?.();
+  if (!answer?.items?.length) {
+    box.textContent = answer ? "Add genes to a gene set to measure how close they sit to this one." : "";
+    return;
+  }
+  const table = document.createElement("table");
+  const typical = answer.typical || 0;
+  const head = document.createElement("tr"); head.innerHTML = `<td colspan="2" style="color:#9fb0b8">Distance from ${answer.symbol}${typical ? ` · a random pair sits ${typical.toFixed(2)} apart` : ""}</td>`;
+  table.append(head);
+  for (const item of answer.items.slice(0, 12)) {
+    const row = document.createElement("tr");
+    const near = typical && item.distance < typical * .35;
+    row.innerHTML = `<td class="${near ? "near" : ""}">${near ? "● " : ""}${item.symbol} <span style="color:#7d8d95">chr${item.chromosome} · ${item.fromPath}→${item.toPath}</span></td><td>${item.distance.toFixed(3)}</td>`;
+    table.append(row);
+  }
+  const note = document.createElement("small");
+  note.style.cssText = "display:block;margin-top:3px;color:#7d8d95";
+  note.textContent = "Model units, one reconstructed cell. Closeness here is not a measured contact.";
+  box.replaceChildren(table, note);
+}
 async function syncSpatialSelections() {
   if (state.viewMode !== "nucleus" || !nucleusRenderer?.metadata) return;
   const request = state.spatialRequest, selectedId = state.selected?.[5];
@@ -3546,9 +3595,22 @@ async function syncSpatialSelections() {
       try { const record = await state.providers.get("ensembl").lookupGRCh37Symbol(gene[4]); if (record.assembly === "GRCh37" && record.seq_region_name && Number.isFinite(record.start + record.end)) mapped.push({ chromosome: record.seq_region_name, start: record.start - 1, end: record.end, color: set.color, symbol: gene[4] }); } catch {}
     }
   }
+  for (const gene of nucleusCompared.values()) mapped.push(gene);
   if (state.viewMode === "nucleus" && request === state.spatialRequest) nucleusRenderer.setGeneMarkers(mapped);
   if (request === state.spatialRequest && state.selected?.[5] === selectedId && state.selected) mapGeneToSpatial(state.selected, "#fff0a5", true, request);
 }
+document.querySelector("#nucleus-compare").onsubmit = event => {
+  event.preventDefault();
+  const field = document.querySelector("#nucleus-compare-gene"), symbol = field.value.trim();
+  if (symbol) { void compareGeneInNucleus(symbol); field.value = ""; }
+};
+for (const [id, mode] of [["#nucleus-color-chr", "chromosome"], ["#nucleus-color-cpg", "cpg"]]) document.querySelector(id).onclick = () => {
+  nucleusRenderer?.setColorMode(mode);
+  document.querySelector("#nucleus-ramp").hidden = mode !== "cpg";
+  document.querySelector("#nucleus-color-chr").classList.toggle("on", mode === "chromosome");
+  document.querySelector("#nucleus-color-cpg").classList.toggle("on", mode === "cpg");
+  nucleusStatus.textContent = mode === "cpg" ? "Beads coloured by CpG fraction, the model's stand-in for GC content." : "Beads coloured by chromosome.";
+};
 document.querySelector("#nucleus-reset").onclick = () => { state.spatialRequest++; nucleusRenderer?.reset(); document.querySelector("#nucleus-selection").textContent = ""; };
 document.querySelector("#spatial-neighborhood-run").onclick = showSpatialNeighborhood;
 document.querySelector("#nucleus-isolate").onclick = () => { const chromosome = nucleusRenderer?.selectedRegion?.chromosome; if (chromosome) nucleusRenderer.isolate(chromosome); };
@@ -4360,7 +4422,7 @@ const polyASites = gene => drawerRequest(`polya:${gene[5]}`, () => keptUtrData("
 // Questions to the lists that the browser keeps: reported, sites, hairpin and targets.
 let libraryWorker = null, libraryCount = 0; const libraryWaiting = new Map();
 function library(kind, value) {
-  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=tracks-n-20261231", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
+  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=tracks-t-20261231", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
   return new Promise((resolve, reject) => { const id = ++libraryCount; libraryWaiting.set(id, { resolve, reject }); libraryWorker.postMessage({ id, kind, value }); });
 }
 const microRnaSequences = () => drawerRequest("mirna-sequences", () => drawerJson("./src/mirna-sequences.json?v=1"));
@@ -6710,15 +6772,21 @@ async function assemblyBridge(assembly, chrom, want, until) {
   const work = (async () => {
     const rough = await roughPlace(assembly, chrom, from, to), margin = Math.max(20_000, (to - from) * .05);
     const low = Math.max(0, Math.round(Math.min(rough.from, rough.to) - margin)), high = Math.round(Math.max(rough.from, rough.to) + margin);
-    if (high - low > 1_200_000) throw new Error("Too wide to line up with the older genome");
-    const [here, there] = await Promise.all([fetchTranscriptRange(chrom, from, to).then(text => text.toUpperCase()), olderSequence(assembly, rough.chrom, low, high)]);
+    // UCSC's chain on its own gives a placing good to within a few hundred bases. It is the fallback
+    // whenever matching the sequence word for word is out of reach, so a track is placed rather than refused.
+    const byChain = () => ({ chrom: rough.chrom, start: Math.max(0, Math.round(Math.min(rough.from, rough.to)) - 2000), end: Math.round(Math.max(rough.from, rough.to)) + 2000,
+      anchors: [[from, Math.round(rough.from)], [to, Math.round(rough.to)]], rough: true });
+    if (high - low > 1_200_000) return byChain();
+    let here, there;
+    try { [here, there] = await Promise.all([fetchTranscriptRange(chrom, from, to).then(text => text.toUpperCase()), olderSequence(assembly, rough.chrom, low, high)]); }
+    catch { return byChain(); }
     const step = Math.max(300, Math.round((to - from) / 250)), anchors = [];
     for (let at = 0; at + 30 <= here.length; at += step) {
       const word = here.slice(at, at + 30); if (/N/.test(word)) continue;
       const found = there.dna.indexOf(word); if (found < 0 || there.dna.indexOf(word, found + 1) >= 0) continue;
       anchors.push([from + at, low + found]);
     }
-    if (anchors.length < 3) throw new Error("This stretch could not be lined up with " + OTHER_GENOMES[assembly].name);
+    if (anchors.length < 3) return byChain();
     const shifts = anchors.map(([mine, theirs]) => theirs - mine).sort((a, b) => a - b), middle = shifts[shifts.length >> 1];
     const kept = anchors.filter(([mine, theirs]) => Math.abs(theirs - mine - middle) < 50_000);
     return { chrom: rough.chrom, start: Math.max(0, kept[0][1] - 2000), end: kept.at(-1)[1] + 2000, anchors: kept };
@@ -6742,7 +6810,7 @@ const BROWSE_ALL = "All of UCSC", browse = { assembly: TRACK_GENOME, group: null
 function restoreTracks() {
   try { const list = JSON.parse(localStorage.getItem(TRACK_STORE) || "[]"); return Array.isArray(list) ? list.filter(item => item?.id && item.label && item.source !== "file").map(item => { const pick = pickOf(item.id); return { ...item, key: item.key || item.id, source: item.source || (pick?.[3] === "local" ? "local" : "ucsc"), assembly: item.assembly || (pick && pick[3] !== "local" ? pick[3] : item.id.startsWith("motif:") || item.id === MOTIF_TRACK ? undefined : TRACK_GENOME), height: clamp(Number(item.height) || 44, 24, 180) }; }) : []; } catch { return []; }
 }
-function persistTracks() { try { localStorage.setItem(TRACK_STORE, JSON.stringify(state.tracks.filter(track => track.source !== "file").map(({ id, key, label, kind, height, about, assembly, source, ownHeight }) => ({ id, key, label, kind, height, about, assembly, source, ownHeight })))); } catch { /* This browser keeps nothing. */ } }
+function persistTracks() { try { localStorage.setItem(TRACK_STORE, JSON.stringify(state.tracks.filter(track => track.source !== "file").map(({ id, key, label, kind, height, about, assembly, source, ownHeight, maxWindow }) => ({ id, key, label, kind, height, about, assembly, source, ownHeight, maxWindow })))); } catch { /* This browser keeps nothing. */ } }
 function setTrackDrawer(open) {
   const panel = document.querySelector("#tracks"); state.trackPanelOpen = open; panel.hidden = !open;
   document.querySelector("#tracks-toggle")?.setAttribute("aria-expanded", String(open));
@@ -6771,15 +6839,110 @@ async function trackCatalog(assembly = TRACK_GENOME) {
   if (catalogPending.has(assembly)) return catalogPending.get(assembly);
   const job = (async () => {
     const kept = await keptCatalog(assembly);
-    if (kept?.length) { trackLists[assembly] = kept; renderTrackSearch(); return kept; }
+    if (kept?.length) { trackLists[assembly] = indexCatalog(kept); renderFinder(); return kept; }
     const answer = await drawerJson(`https://api.genome.ucsc.edu/list/tracks?genome=${assembly}`);
     const list = catalogFrom(answer, assembly).map(item => ({ ...item, assembly }));
-    trackLists[assembly] = list;
+    trackLists[assembly] = indexCatalog(list);
     void keepCatalog(assembly, list);
-    renderTrackSearch(); return list;
+    renderFinder(); return list;
   })().finally(() => catalogPending.delete(assembly));
   catalogPending.set(assembly, job);
   return job;
+}
+// One place to find a track: assembly tabs, the groups and sets down the side, ranked search over every list at once.
+const FINDER_ASSEMBLIES = [["all", "Everywhere"], [TRACK_GENOME, "T2T"], ["hg38", "GRCh38"], ["hg19", "GRCh37"]];
+const finder = { open: false, assembly: "all", group: null, set: null, query: "", shown: 150, wasHeight: 0 };
+// Searching 45,000 tracks on every keystroke only stays quick if each one carries its own lowercase haystack.
+function indexCatalog(list) {
+  for (const item of list) if (!item.hay) item.hay = `${item.label} ${item.id} ${item.set} ${item.group} ${item.about}`.toLowerCase();
+  return list;
+}
+function finderLists() {
+  const names = finder.assembly === "all" ? [TRACK_GENOME, "hg38", "hg19"] : [finder.assembly];
+  return names.map(name => [name, trackLists[name]]);
+}
+// The finder shares the drawer with the rows rather than covering them, so a track appears the moment it is picked.
+const FINDER_ROOM = 480;
+function openFinder(on = true) {
+  if (finder.open === on) { if (on) renderFinder(); return; }
+  finder.open = on;
+  const panel = document.querySelector("#tracks-finder"); if (panel) panel.hidden = !on;
+  if (on) { if (state.trackPanelHeight < FINDER_ROOM) { finder.wasHeight = state.trackPanelHeight; state.trackPanelHeight = FINDER_ROOM; setTrackDrawer(true); } }
+  else if (finder.wasHeight) { state.trackPanelHeight = finder.wasHeight; finder.wasHeight = 0; setTrackDrawer(true); }
+  if (!on) return;
+  for (const [name, list] of finderLists()) if (!list) void trackCatalog(name).then(() => renderFinder()).catch(() => renderFinder());
+  renderFinder();
+}
+// Every word has to be somewhere in the track, in any order: "dnase k562" and "k562 dnase" find the same rows.
+const finderWords = () => finder.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+// How well a track answers what was typed: its own name first, then the set it belongs to, then its group.
+function finderScore(item, words, query) {
+  const label = item.label.toLowerCase();
+  if (item.id.toLowerCase() === query) return 0;
+  if (label === query) return 1;
+  if (label.startsWith(query)) return 2;
+  if (label.includes(query)) return 3;
+  if (words.every(word => label.includes(word))) return 4;
+  const set = item.set.toLowerCase();
+  if (words.every(word => label.includes(word) || set.includes(word))) return 5;
+  return 6;
+}
+function finderPool() {
+  const words = finderWords(), out = [];
+  for (const [, list] of finderLists()) { if (!list) continue; for (const item of list) if (!words.length || words.every(word => item.hay.includes(word))) out.push(item); }
+  return out;
+}
+function finderRow(item) {
+  const key = `${item.assembly}:${item.id}`, on = state.tracks.some(track => track.key === key);
+  const button = document.createElement("button"); button.type = "button"; button.className = `finder-item${on ? " on" : ""}`;
+  button.textContent = `${on ? "✓ " : ""}${item.label}`;
+  const where = item.assembly === TRACK_GENOME ? "" : `${OTHER_GENOMES[item.assembly].name} · `;
+  const tail = document.createElement("span");
+  tail.textContent = item.served === false ? `${where}UCSC serves this only inside its own browser` : `${where}${item.set !== item.label ? `${item.set} · ` : ""}${item.group} · ${item.type}`;
+  button.append(tail); button.title = `${item.about}\n${item.id}`;
+  if (item.served === false) { button.disabled = true; return button; }
+  button.onclick = () => {
+    if (on) removeTrack(key);
+    else addTrack({ key, id: item.id, label: item.label, kind: item.kind, assembly: item.assembly, source: "ucsc", about: `UCSC ${item.assembly} · ${item.id}` });
+    renderTracks(); renderFinder();
+  };
+  return button;
+}
+function renderFinder() {
+  const panel = document.querySelector("#tracks-finder"); if (!panel || panel.hidden) return;
+  const tabs = panel.querySelector("#finder-tabs"), side = panel.querySelector("#finder-side"), list = panel.querySelector("#finder-list"), count = panel.querySelector("#finder-count");
+  tabs.replaceChildren(...FINDER_ASSEMBLIES.map(([name, label]) => {
+    const chip = document.createElement("button"); chip.type = "button"; chip.className = `tracks-chip${finder.assembly === name ? " open" : ""}`;
+    const total = name === "all" ? [TRACK_GENOME, "hg38", "hg19"].reduce((sum, one) => sum + (trackLists[one]?.length || 0), 0) : trackLists[name]?.length || 0;
+    chip.textContent = total ? `${label} · ${total.toLocaleString()}` : label;
+    chip.onclick = () => { finder.assembly = name; finder.group = null; finder.set = null; finder.shown = 150; openFinder(true); };
+    return chip; }));
+  const waiting = finderLists().filter(([, one]) => !one).map(([name]) => name === TRACK_GENOME ? "T2T" : OTHER_GENOMES[name].name);
+  const pool = finderPool(), query = finder.query.trim().toLowerCase(), words = finderWords();
+  const tally = (items, key) => { const counts = new Map(); for (const item of items) counts.set(item[key], (counts.get(item[key]) || 0) + 1); return [...counts].sort((a, b) => b[1] - a[1]); };
+  const entry = (text, how, act) => { const button = document.createElement("button"); button.type = "button"; button.className = `finder-item${how ? ` ${how}` : ""}`; button.textContent = text; button.onclick = act; return button; };
+  const aside = [entry(`Everything · ${pool.length.toLocaleString()}`, finder.group ? "" : "here", () => { finder.group = null; finder.set = null; finder.shown = 150; renderFinder(); })];
+  for (const [group, number] of tally(pool, "group")) {
+    aside.push(entry(`${group} · ${number.toLocaleString()}`, finder.group === group ? "here" : "", () => { finder.group = finder.group === group ? null : group; finder.set = null; finder.shown = 150; renderFinder(); }));
+    if (finder.group === group) {
+      const sets = tally(pool.filter(item => item.group === group), "set");
+      for (const [set, many] of sets.slice(0, 60)) aside.push(entry(`${set} · ${many.toLocaleString()}`, `sub${finder.set === set ? " here" : ""}`, () => { finder.set = finder.set === set ? null : set; finder.shown = 150; renderFinder(); }));
+      if (sets.length > 60) { const note = document.createElement("div"); note.className = "finder-note"; note.textContent = `${(sets.length - 60).toLocaleString()} more sets · type to narrow`; aside.push(note); }
+    }
+  }
+  side.replaceChildren(...aside);
+  let found = pool;
+  if (finder.group) found = found.filter(item => item.group === finder.group);
+  if (finder.set) found = found.filter(item => item.set === finder.set);
+  // On a tie the atlas's own assembly wins, since those need no lining up.
+  const near = item => item.assembly === TRACK_GENOME ? 0 : item.assembly === "hg38" ? 1 : 2;
+  found = query ? found.slice().sort((a, b) => finderScore(a, words, query) - finderScore(b, words, query) || near(a) - near(b) || a.label.length - b.label.length || a.label.localeCompare(b.label))
+    : found.slice().sort((a, b) => a.set.localeCompare(b.set) || near(a) - near(b) || a.label.localeCompare(b.label));
+  const rows = found.slice(0, finder.shown).map(finderRow);
+  if (found.length > finder.shown) rows.push(entry(`Show ${Math.min(300, found.length - finder.shown).toLocaleString()} more`, "", () => { finder.shown += 300; renderFinder(); }));
+  if (!found.length) { const note = document.createElement("div"); note.className = "finder-note"; note.textContent = waiting.length ? "Fetching UCSC's lists…" : "Nothing matches. Try a cell type, an assay, a gene or a track id."; rows.push(note); }
+  list.replaceChildren(...rows);
+  count.textContent = `${found.length.toLocaleString()} track${found.length === 1 ? "" : "s"}${finder.set ? ` in ${finder.set}` : finder.group ? ` in ${finder.group}` : ""}${waiting.length ? ` · still fetching ${waiting.join(" and ")}` : ""}`;
 }
 // One of the ready-made picks, or any track id, as a row.
 function trackFrom(id, label, kind, assembly) {
@@ -6812,7 +6975,7 @@ function renderTracks() {
     return chip; }));
   const all = document.createElement("button"); all.type = "button"; all.className = `tracks-chip${openGroup === BROWSE_ALL ? " open" : ""}`;
   all.textContent = BROWSE_ALL; all.title = "Every track UCSC serves for T2T, GRCh38 and GRCh37";
-  all.onclick = () => { openGroup = openGroup === BROWSE_ALL ? "" : BROWSE_ALL; if (openGroup) void trackCatalog(browse.assembly).then(() => renderTracks()).catch(() => {}); renderTracks(); };
+  all.onclick = () => { openGroup = ""; openFinder(!finder.open); renderTracks(); };
   quick.append(all);
   renderTrackMenu();
   rows.replaceChildren();
@@ -6947,7 +7110,7 @@ function trackWindow(track, bounds, length) {
   if (span > limit) return null;
   const least = local ? (track.id === MOTIF_TRACK ? 30_000 : 50_000) : track.kind === "signal" ? 25_000 : 200_000;
   // A track from another genome is lined up by sequence, which only works over a stretch short enough to fetch and match.
-  const ceiling = Math.min(track.maxWindow ?? Infinity, track.assembly && track.assembly !== TRACK_GENOME ? (track.kind === "signal" ? 60_000 : 300_000) : limit);
+  const ceiling = Math.min(track.maxWindow ?? Infinity, track.assembly && track.assembly !== TRACK_GENOME ? (track.kind === "signal" ? 120_000 : 1_000_000) : limit);
   const size = Math.min(limit, ceiling, Math.max(least, 2 ** Math.ceil(Math.log2(span * 4))));
   const from = Math.max(0, Math.floor(bounds.minX / size) * size), to = Math.min(length, Math.floor((bounds.maxX - 1) / size) * size + size);
   return [from, Math.max(to, from + size)];
@@ -6975,8 +7138,6 @@ function paintTracks() {
   drawTracksNow();
 }
 // Rows for a whole window, in genome coordinates, redone only when the scale changes by a factor of two or the data does.
-// A frame spends at most a few milliseconds on this; a row that misses out keeps the rows it had and is done next frame.
-let laneBudget = 0;
 function laneLayout(track, records, bounds) {
   if (!records.length || track.kind === "signal") return;
   const width = Math.max(1, track.element.clientWidth), perPixel = (bounds.maxX - bounds.minX) / width;
@@ -6984,7 +7145,6 @@ function laneLayout(track, records, bounds) {
   const height = track.height, laneHeight = track.kind === "genes" ? 15 : 14, limit = Math.max(1, Math.floor((height - 2) / laneHeight));
   const stamp = `${step}:${limit}:${records.length}:${track.only || ""}`;
   if (track.laneStamp === stamp && track.laneRecords === records) return;
-  if (performance.now() > laneBudget && track.laneRecords === records) { scheduleDraw(); return; }
   track.laneStamp = stamp; track.laneRecords = records;
   assignLanes(records, { gap: 4 * step, least: 1.5 * step, limit, thin: records.length > 600 });
 }
@@ -6996,7 +7156,6 @@ function scheduleSummaries() {
 }
 function drawTracksNow() {
   const started = performance.now();
-  laneBudget = started + 5;
   const where = document.querySelector("#tracks-where"); if (!where) return;
   const first = state.tracks.find(track => track.element?.isConnected)?.element;
   const bounds = state.viewMode === "map" && state.focus && state.view && first ? trackBounds(first) : null;
@@ -7008,7 +7167,7 @@ function drawTracksNow() {
     if (!track.element?.isConnected) continue;
     track.drawnBounds = bounds;
     if (!bounds) { track.layout = drawTrack(track.element, { records: [], kind: track.kind, bounds: { minX: 0, maxX: 1 }, color: track.color, muted, line, height: track.height, note: "Open a chromosome to see this track" }); continue; }
-    const all = track.source === "file" ? track.byChrom.get(state.focus.name) || [] : track.cache?.records || [];
+    const all = track.source === "file" ? track.byChrom.get(state.focus.name) || [] : track.cache?.tooWide ? [] : track.cache?.records || [];
     let records = all;
     if (track.only) {
       if (track.onlyFrom !== all || track.onlyName !== track.only) { track.onlyFrom = all; track.onlyName = track.only; track.onlyList = all.filter(record => record.name === track.only); }
@@ -7018,31 +7177,61 @@ function drawTracksNow() {
     if (track.source === "file" && track.longestOn !== state.focus.name) { track.longest = longestRecord(records); track.longestOn = state.focus.name; }
     const longest = track.source === "file" ? track.longest : track.cache?.longest ?? Infinity;
     // Anything that changes how the row looks, apart from where the view sits, goes in the stamp: a pan can reuse pixels, a change cannot.
-    const stamp = `${track.laneStamp}|${track.only || ""}|${trackChoice ? `${trackChoice.start}-${trackChoice.end}` : ""}|${state.trackPick ? `${state.trackPick.start}-${state.trackPick.end}` : ""}|${track.color}|${muted}|${track.height}`;
-    track.layout = drawTrack(track.element, { records, longest, kind: track.kind, bounds, color: track.color, muted, line, height: track.height, chosen: trackChoice, pick: state.trackPick, stamp, note: records.length ? "" : track.cache?.note || (track.source === "file" ? "Nothing on this chromosome" : "") });
+    // What the row actually holds, so a stretch still on its way is drawn as waiting rather than as empty.
+    const reach = track.cache?.records ? [track.cache.from ?? -Infinity, track.cache.to ?? Infinity] : null;
+    const gap = reach && (reach[0] > bounds.minX + 1 || reach[1] < bounds.maxX - 1) ? reach : null;
+    const waiting = Boolean(track.want && trackPending.has(track.want));
+    const stamp = `${track.laneStamp}|${track.only || ""}|${trackChoice ? `${trackChoice.start}-${trackChoice.end}` : ""}|${state.trackPick ? `${state.trackPick.start}-${state.trackPick.end}` : ""}|${track.color}|${muted}|${track.height}|${gap ? `${Math.round(gap[0])}-${Math.round(gap[1])}:${waiting ? 1 : 0}` : ""}`;
+    track.layout = drawTrack(track.element, { records, longest, kind: track.kind, bounds, color: track.color, muted, line, height: track.height, chosen: trackChoice, pick: state.trackPick, stamp, covered: gap, waiting, note: records.length ? "" : track.cache?.note || (track.source === "file" ? "Nothing on this chromosome" : "") });
     track.summaryDue = true;
     // A row grows once to fit its rows of features, so nothing is silently dropped.
     const wanted = Math.min(140, track.layout.dropped ? 140 : 6 + track.layout.lanes * (track.layout.laneHeight || 11));
     if (track.kind !== "signal" && !track.ownHeight && wanted > track.height + 2) { track.height = wanted; track.element.style.height = `${wanted}px`; track.laneStamp = ""; persistTracks(); track.layout = drawTrack(track.element, { records, longest, kind: track.kind, bounds, color: track.color, muted, line, height: wanted, chosen: trackChoice, pick: state.trackPick, stamp: `${stamp}|${wanted}` }); }
   }
   state.lastTrackDrawMs = performance.now() - started;
-  scheduleSummaries();
+  scheduleSummaries(); settleTracks();
 }
+// Shifted pixels sit within half a pixel of where a fresh painting would put them, which no eye catches while the view moves.
+// The moment it stops, every row is painted again from the data, so what is on screen is exact.
+let settleTimer = 0;
+function settleTracks() {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => {
+    let any = false;
+    for (const track of state.tracks) if (track.element?.ga) { track.element.ga = null; any = true; }
+    if (any) drawTracksNow();
+  }, 150);
+}
+const UCSC_CHUNK = 50_000, UCSC_CHUNKS = 6;
+// UCSC answers with at most so many items, and a per-base signal over a wide view holds far more than that.
+// So a window is read in as many pieces as it takes, each starting where the last one stopped.
 async function ucscTrackRecords(track, chrom, [from, to]) {
   const assembly = track.assembly || TRACK_GENOME;
   const bridge = assembly === TRACK_GENOME ? null : await assemblyBridge(assembly, chrom, from, to);
-  const where = bridge ? { chrom: bridge.chrom, from: placeThere(bridge, from) - 200, to: placeThere(bridge, to) + 200 } : { chrom, from, to };
-  const response = await fetch(`https://api.genome.ucsc.edu/getData/track?genome=${assembly};track=${encodeURIComponent(track.id)};chrom=chr${where.chrom};start=${Math.round(where.from)};end=${Math.round(where.to)};maxItemsOutput=30000`);
-  const answer = await response.json(); if (answer.error) throw new Error(String(answer.error).replace(/ for track=.*/, ""));
-  const value = answer[track.id], list = Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value).flat() : [];
-  const records = normalizeRecords(list);
-  records.full = list.length < 30_000;
+  const edge = bridge ? { chrom: bridge.chrom, from: placeThere(bridge, from) - 200, to: placeThere(bridge, to) + 200 } : { chrom, from, to };
+  const gathered = [];
+  let cursor = Math.round(edge.from), whole = true;
+  for (let piece = 0; piece < UCSC_CHUNKS; piece++) {
+    const response = await fetch(`https://api.genome.ucsc.edu/getData/track?genome=${assembly};track=${encodeURIComponent(track.id)};chrom=chr${edge.chrom};start=${cursor};end=${Math.round(edge.to)};maxItemsOutput=${UCSC_CHUNK}`);
+    const answer = await response.json(); if (answer.error) throw new Error(String(answer.error).replace(/ for track=.*/, ""));
+    const value = answer[track.id], list = Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value).flat() : [];
+    gathered.push(...list);
+    if (list.length < UCSC_CHUNK) break;
+    // Cut short: carry on from the end of what came back, and stop if that is no longer moving forward.
+    const reached = Math.max(...list.map(item => Number(item.chromEnd ?? item.end ?? item.txEnd ?? item.genoEnd ?? item.tEnd ?? 0)));
+    if (!Number.isFinite(reached) || reached <= cursor) { whole = false; break; }
+    cursor = reached;
+    if (cursor >= edge.to) break;
+    if (piece === UCSC_CHUNKS - 1) whole = false;
+  }
+  const records = normalizeRecords(gathered);
+  records.full = whole;
   if (!bridge) return records;
   for (const record of records) { const start = placeHere(bridge, record.start); record.end = Math.max(start + 1, start + (record.end - record.start)); record.start = start; record.blocks = record.blocks?.map(([a, b]) => [placeHere(bridge, a), placeHere(bridge, b)]); }
   const placed = records.sort((a, b) => a.start - b.start); placed.full = records.full; return placed;
 }
 const trackPending = new Map();
-function refreshTracks() {
+function refreshTracks(soon = false) {
   if (!state.trackPanelOpen || !state.tracks.length || state.viewMode !== "map" || !state.focus || !state.view) return;
   clearTimeout(trackTimer);
   trackTimer = setTimeout(() => {
@@ -7050,7 +7239,9 @@ function refreshTracks() {
     for (const track of state.tracks) {
       if (track.source === "file") continue;
       const window = trackWindow(track, bounds, length);
-      if (!window) { track.cache = { ...(track.cache || {}), note: `Zoom in to load ${track.label}` }; continue; }
+      // Wider than this track can fetch: say so plainly instead of leaving the stretch it last loaded on screen.
+      if (!window) { track.cache = { ...(track.cache || {}), note: `Zoom in to load ${track.label}`, tooWide: true }; continue; }
+      if (track.cache?.tooWide) { track.cache.tooWide = false; track.cache.note = ""; }
       const key = `${track.key}:${chrom}:${window[0]}-${window[1]}`; track.want = key;
       if (track.cache?.key === key && !track.cache.partial) continue;
       const kept = trackCache.get(key) || cachedWindow(track, chrom, window[0], window[1]);
@@ -7060,15 +7251,23 @@ function refreshTracks() {
       let work = trackPending.get(key);
       if (!work) {
         work = (async () => {
-          let table = null, records;
+          let table = null, records, whole = true, reach = window[1];
           if (track.source === "local") {
-            const answer = await library("rbpSites", { dna: (await fetchTranscriptRange(chrom, window[0], window[1])).toUpperCase(), start: window[0], ...(track.id === MOTIF_TRACK ? {} : { only: track.id.replace(/^motif:/, "") }) });
+            // Motifs are found in the sequence this browser holds. If less of it came back than was asked for,
+            // the row covers only that much, and says so rather than looking empty past the end.
+            const dna = (await fetchTranscriptRange(chrom, window[0], window[1])).toUpperCase();
+            const answer = await library("rbpSites", { dna, start: window[0], ...(track.id === MOTIF_TRACK ? {} : { only: track.id.replace(/^motif:/, "") }) });
             records = answer.sites; table = answer.table;
             if (track.id === MOTIF_TRACK) { const paints = table.map(motif => motifColor(motif.p[0])); for (const record of records) record.color = paints[record.k]; }
-          } else records = await ucscTrackRecords(track, chrom, window);
-          // An answer cut off at UCSC's item cap covers only part of the window: remember how far, and ask for less next time.
-          const whole = records.full !== false, reach = whole || !records.length ? window[1] : Math.max(window[0], ...records.map(record => record.end));
-          if (!whole) { track.maxWindow = Math.max(8000, Math.floor((window[1] - window[0]) / 2)); setTimeout(refreshTracks, 0); }
+            if (dna.length < window[1] - window[0] - 1) { whole = false; reach = window[0] + dna.length; }
+          } else {
+            records = await ucscTrackRecords(track, chrom, window);
+            // An answer cut off at UCSC's item cap covers only part of the window: remember how far, and ask for less next time.
+            whole = records.full !== false;
+            reach = whole || !records.length ? window[1] : Math.max(window[0], ...records.map(record => record.end));
+          }
+          // UCSC cut the answer short, so the row covers only part of the view: ask again straight away for a stretch it will serve whole.
+          if (!whole) { track.maxWindow = Math.max(8000, Math.floor((window[1] - window[0]) / 2)); persistTracks(); refreshTracks(true); }
           const value = { key, chrom, track: track.key, from: window[0], to: reach, records, table, longest: longestRecord(records), partial: !whole };
           trackCache.set(key, value); while (trackCache.size > 32) trackCache.delete(trackCache.keys().next().value);
           return value;
@@ -7079,11 +7278,10 @@ function refreshTracks() {
         error => { if (track.want === key) { track.cache = { key, chrom, track: track.key, from: window[0], to: window[1], records: [], note: String(error.message || error).slice(0, 90) }; paintTracks(); } });
     }
     paintTracks();
-  }, 160);
+  }, soon ? 0 : 160);
 }
 function renderTrackMenu() {
   const menu = document.querySelector("#tracks-menu"); if (!menu) return;
-  if (openGroup === BROWSE_ALL) { renderTrackBrowse(menu); return; }
   const group = TRACK_GROUPS.find(([name]) => name === openGroup);
   if (!group) { menu.hidden = true; menu.replaceChildren(); return; }
   menu.replaceChildren(...group[1].map(([id, label, , genome]) => {
@@ -7093,74 +7291,6 @@ function renderTrackMenu() {
     item.onclick = () => { if (on) removeTrack(key); else addTrack(trackFrom(id)); renderTracks(); };
     return item; }));
   menu.hidden = false;
-}
-// Everything UCSC serves for human, walked assembly by group by set. The lists are large, so they are fetched only when opened.
-function renderTrackBrowse(menu) {
-  const chip = (text, how, act, hint) => { const item = document.createElement("button"); item.type = "button"; item.className = `tracks-chip${how ? ` ${how}` : ""}`; item.textContent = text; if (hint) item.title = hint; if (act) item.onclick = act; else item.disabled = true; return item; };
-  const note = text => { const line = document.createElement("div"); line.className = "tracks-empty"; line.textContent = text; return line; };
-  const parts = [];
-  for (const genome of [TRACK_GENOME, "hg38", "hg19"]) {
-    const name = genome === TRACK_GENOME ? "T2T" : OTHER_GENOMES[genome].name, list = trackLists[genome];
-    parts.push(chip(`${name}${list ? ` · ${list.length.toLocaleString()}` : ""}`, browse.assembly === genome ? "open" : "", () => {
-      browse.assembly = genome; browse.group = null; browse.set = null; browse.shown = 300;
-      void trackCatalog(genome).then(() => renderTracks()).catch(() => renderTracks()); renderTracks();
-    }, genome === TRACK_GENOME ? "The atlas's own assembly" : `Lined up onto T2T through UCSC's chain`));
-  }
-  const list = trackLists[browse.assembly];
-  menu.replaceChildren(...parts);
-  if (!list) { menu.append(note(`Fetching UCSC's ${browse.assembly} list…`)); void trackCatalog(browse.assembly).then(() => renderTracks()).catch(() => menu.append(note("UCSC's list could not be fetched"))); menu.hidden = false; return; }
-  const tally = (items, key) => { const counts = new Map(); for (const item of items) counts.set(item[key], (counts.get(item[key]) || 0) + 1); return [...counts].sort((a, b) => b[1] - a[1]); };
-  if (!browse.group) {
-    for (const [group, count] of tally(list, "group")) parts.push(chip(`${group} · ${count.toLocaleString()}`, "", () => { browse.group = group; browse.set = null; browse.shown = 300; renderTracks(); }));
-  } else {
-    const inGroup = list.filter(item => item.group === browse.group);
-    parts.push(chip("‹ groups", "open", () => { browse.group = null; browse.set = null; renderTracks(); }));
-    if (!browse.set) {
-      const sets = tally(inGroup, "set");
-      for (const [set, count] of sets.slice(0, browse.shown)) parts.push(chip(count > 1 ? `${set} · ${count.toLocaleString()}` : set, "", () => { browse.set = set; browse.shown = 300; renderTracks(); }));
-      if (sets.length > browse.shown) parts.push(chip(`${(sets.length - browse.shown).toLocaleString()} more`, "", () => { browse.shown += 600; renderTracks(); }));
-    } else {
-      parts.push(chip(`‹ ${browse.group}`, "open", () => { browse.set = null; renderTracks(); }));
-      const inSet = inGroup.filter(item => item.set === browse.set);
-      for (const item of inSet.slice(0, browse.shown)) {
-        const key = `${browse.assembly}:${item.id}`, on = state.tracks.some(track => track.key === key);
-        if (item.served === false) { parts.push(chip(item.label, "", null, `${item.about} · UCSC serves ${item.type} only inside its own browser`)); continue; }
-        parts.push(chip(item.label, on ? "on" : "", () => {
-          if (on) removeTrack(key); else addTrack({ key, id: item.id, label: item.label, kind: item.kind, assembly: browse.assembly, source: "ucsc", about: `UCSC ${browse.assembly} · ${item.id}` });
-          renderTracks();
-        }, `${item.about} · ${item.id} · ${item.type}`));
-      }
-      if (inSet.length > browse.shown) parts.push(chip(`${(inSet.length - browse.shown).toLocaleString()} more`, "", () => { browse.shown += 600; renderTracks(); }));
-    }
-  }
-  menu.replaceChildren(...parts);
-  menu.hidden = false;
-}
-function renderTrackSearch() {
-  const input = document.querySelector("#tracks-search"), hits = document.querySelector("#tracks-hits"); if (!input || !hits) return;
-  const query = input.value.trim().toLowerCase();
-  if (!query) { hits.hidden = true; hits.replaceChildren(); return; }
-  if (!trackLists[TRACK_GENOME]) { const wait = document.createElement("div"); wait.className = "tracks-empty"; wait.textContent = "Loading UCSC’s T2T track list…"; hits.replaceChildren(wait); hits.hidden = false; return; }
-  const matches = list => (list || []).filter(item => `${item.label} ${item.id} ${item.about} ${item.group} ${item.set}`.toLowerCase().includes(query));
-  const found = [...matches(trackLists[TRACK_GENOME]), ...matches(trackLists.hg38), ...matches(trackLists.hg19)].slice(0, 120);
-  const extras = [];
-  if (/^[acgtunrywskmbdhv]{4,30}$/i.test(query)) extras.push(["Find " + query.toUpperCase() + " in the view", "any sequence, matched in this browser, both strands", () => trackFrom(`motif:${query.toUpperCase()}`, `${query.toUpperCase()} sites`, "intervals", "local")]);
-  if (/^https?:\/\//i.test(input.value.trim())) extras.push(["Load this address as a track", "BED, bedGraph, GFF, GTF, WIG or VCF over https", null]);
-  hits.replaceChildren(...extras.map(([label, note, make]) => {
-    const button = document.createElement("button"); button.type = "button"; button.className = "tracks-hit"; button.textContent = label;
-    const tag = document.createElement("span"); tag.textContent = note; button.append(tag);
-    button.onclick = () => { const address = input.value.trim(); input.value = ""; if (make) { addTrack(make()); renderTracks(); } else void openTrackAddress(address); renderTrackSearch(); };
-    return button; }));
-  hits.append(...found.map(item => {
-    const button = document.createElement("button"); button.type = "button"; button.className = "tracks-hit"; button.textContent = item.label; button.title = item.about;
-    const where = item.assembly && item.assembly !== TRACK_GENOME ? `${OTHER_GENOMES[item.assembly]?.name || item.assembly} · ` : "";
-    const tag = document.createElement("span"); tag.textContent = item.served === false ? `${where}${item.group} · UCSC serves this one only in its own browser` : `${where}${item.set && item.set !== item.label ? `${item.set} · ` : ""}${item.group} · ${item.type}`; button.append(tag);
-    if (item.served === false) { button.disabled = true; button.style.opacity = ".55"; return button; }
-    button.onclick = () => { const genome = item.assembly || TRACK_GENOME; addTrack({ key: `${genome}:${item.id}`, id: item.id, label: item.label, kind: item.kind, assembly: genome, source: "ucsc", about: `UCSC ${genome} · ${item.id}` }); input.value = ""; renderTrackSearch(); renderTracks(); };
-    return button; }));
-  for (const genome of ["hg38", "hg19"]) if (!trackLists[genome]) { const wait = document.createElement("div"); wait.className = "tracks-empty"; wait.textContent = `Looking through ${OTHER_GENOMES[genome].name} as well…`; hits.append(wait); void trackCatalog(genome).catch(() => {}); }
-  if (!found.length) { const none = document.createElement("div"); none.className = "tracks-empty"; none.textContent = "Nothing in the T2T track list matches"; hits.replaceChildren(none); }
-  hits.hidden = false;
 }
 // A set of motifs the person brings, as MEME or a plain list, joins the RNA-binding motif track.
 async function addMotifFile(name, text) {
@@ -8413,6 +8543,7 @@ document.addEventListener("keydown", e => {
       e.preventDefault(); return;
     }
   }
+  if (e.key === "Escape" && finder.open) { e.preventDefault(); document.querySelector("#tracks-search").value = ""; finder.query = ""; openFinder(false); return; }
   if (e.key === "Escape" && !settingsPanel.hidden) { e.preventDefault(); settingsPanel.hidden = true; settingsToggle?.setAttribute("aria-expanded", "false"); return; }
   if (e.key === "Escape" && state.drawerOpen) { e.preventDefault(); if (geneDrawerEl.classList.contains("maximized")) setDrawerMaximized(false); else closeGeneDrawer(); return; }
   const editing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.target?.isContentEditable;
@@ -8531,10 +8662,18 @@ document.querySelector("#tracks-reload").onclick = () => {
   renderTracks(); refreshTracks(); paintTracks();
 };
 let reloadSpin = 0;
-document.querySelector("#tracks-search").oninput = () => { void trackCatalog().catch(() => {}); renderTrackSearch(); };
-document.querySelector("#tracks-search").onfocus = () => { void trackCatalog().catch(() => {}); renderTrackSearch(); };
-document.querySelector("#tracks-search").onkeydown = event => { if (event.key === "Escape") { event.currentTarget.value = ""; renderTrackSearch(); } if (event.key === "Enter") document.querySelector(".tracks-hit")?.click(); };
-document.addEventListener("pointerdown", event => { const hits = document.querySelector("#tracks-hits"); if (hits && !hits.hidden && !event.target.closest(".tracks-find")) hits.hidden = true; });
+document.querySelector("#tracks-search").oninput = event => {
+  finder.query = event.currentTarget.value; finder.shown = 150;
+  clearTimeout(finderTimer); finderTimer = setTimeout(() => { if (!finder.open) openFinder(true); else renderFinder(); }, 110);
+};
+document.querySelector("#tracks-search").onfocus = () => openFinder(true);
+document.querySelector("#tracks-search").onkeydown = event => {
+  if (event.key === "Escape") { event.currentTarget.value = ""; finder.query = ""; openFinder(false); }
+  if (event.key === "Enter") { event.preventDefault(); document.querySelector("#finder-list .finder-item:not([disabled])")?.click(); }
+};
+let finderTimer = 0;
+document.querySelector("#finder-close").onclick = () => openFinder(false);
+document.addEventListener("pointerdown", event => { if (finder.open && !event.target.closest("#tracks-finder, .tracks-find, #tracks-quick")) openFinder(false); });
 document.querySelector("#tracks-upload").onclick = () => document.querySelector("#tracks-file").click();
 document.querySelector("#tracks-file").onchange = event => { void openTrackFiles(event.target.files); event.target.value = ""; };
 const tracksPanel = document.querySelector("#tracks");

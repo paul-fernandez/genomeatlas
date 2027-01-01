@@ -14,7 +14,8 @@
     overflow: auto;
     overscroll-behavior: contain;
   }
-  .nucleus-hud { width: min(310px, 85vw); max-height: 32dvh; }
+  /* The nucleus panel carries the colour keys, the distance tool and its readings, so it needs more than a third of the height. */
+  .nucleus-hud { width: min(330px, 88vw); max-height: min(62dvh, 560px); }
   .gene-drawer { padding: 8px var(--compact-right) 16px var(--compact-left); }
   .gene-drawer .drawer-close { width: 38px; height: 36px; flex-shrink: 0; }
   .gene-drawer-resize { height: 16px; }

@@ -257,7 +257,20 @@ html[data-theme] .xp .xp-iso { fill:var(--ink); font-weight:600; } .xp-jump { di
 .sequence-exon-label{font:9px system-ui;fill:#d5e3e9}
 .palette-menu{position:relative}.palette-menu>summary{height:40px;display:flex;align-items:center;cursor:pointer;list-style:none}.palette-menu>summary::-webkit-details-marker{display:none}.palette-pop{position:absolute;right:0;top:46px;width:min(250px,calc(100vw - 24px));padding:10px;display:grid;gap:6px;max-height:72vh;overflow:auto}.palette-pop label{color:#aebbc2;font-size:11px}.palette-pop select{width:100%;height:34px}
 .nucleus-hud{position:fixed;z-index:5;right:16px;top:62px;width:min(350px,calc(100vw - 24px));padding:10px 12px}.nucleus-hud[hidden]{display:none}.nucleus-hud header{display:flex;align-items:center;gap:8px}.nucleus-hud header strong{flex:1}.nucleus-hud p{margin:5px 0;color:#aab7c0;font-size:11px}.nucleus-hud .nucleus-status{color:#d5c480}.nucleus-actions{display:flex;flex-wrap:wrap;gap:6px}.nucleus-actions .tool{height:30px}.nucleus-hover{position:fixed;z-index:6;left:16px;bottom:16px;max-width:min(360px,70vw);padding:8px 10px;color:#d5e0e5;pointer-events:none}.nucleus-hover[hidden]{display:none}
+.nucleus-pin{position:fixed;z-index:4;width:22px;height:22px;margin:-11px 0 0 -11px;border:2px solid #31e6f2;border-radius:50%;box-shadow:0 0 0 2px #0b141bcc,0 0 16px #31e6f2aa,inset 0 0 8px #31e6f288;pointer-events:none}
+.nucleus-pin::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#fff078;box-shadow:0 0 8px #fff078}
+.nucleus-pin[hidden]{display:none}
 .nucleus-locus-label{position:fixed;z-index:4;max-width:min(300px,55vw);padding:7px 10px 7px 9px;border:1px solid #fff078;border-radius:8px;background:#101820ed;color:#f7f4d7;box-shadow:0 0 0 2px #31e6f255,0 0 18px #31e6f266;pointer-events:none;white-space:nowrap}.nucleus-locus-label[hidden]{display:none}.nucleus-locus-label strong{display:block;color:#fff078;font-size:14px;line-height:1.1}.nucleus-locus-label span{display:block;margin-top:3px;color:#d2e2e7;font-size:10px}
+.nucleus-compare{display:flex;gap:5px;margin:5px 0 2px}
+.nucleus-compare input{flex:1;min-width:0;background:#ffffff0f;border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px system-ui;padding:3px 7px}
+.nucleus-ramp{display:flex;align-items:center;gap:6px;margin:4px 0 2px;color:var(--muted);font-size:9.5px}
+.nucleus-ramp i{flex:1;height:7px;border-radius:4px;background:linear-gradient(90deg,#10304a,#154a6b,#17678c,#1686aa,#22a6c0,#49c3d2,#82dde6,#d8f6f8)}
+.nucleus-ramp[hidden]{display:none}
+.nucleus-contacts{margin:3px 0 1px;color:#cfdce2;font-size:10.5px}
+.nucleus-contacts table{width:100%;border-collapse:collapse}
+.nucleus-contacts td{padding:1px 0}
+.nucleus-contacts td:last-child{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.nucleus-contacts .near{color:#75d4ba}
 .nucleus-chromosomes{display:flex;flex-wrap:wrap;gap:3px;margin-top:7px}.nucleus-chromosomes button{height:22px;min-width:28px;padding:0 4px;border:1px solid #50616b;border-radius:4px;background:#18242c;color:#dce6ea;font:10px system-ui;cursor:pointer}
 .set-editor{position:fixed;z-index:10;inset:0;display:grid;place-items:center;background:#05080bb8;backdrop-filter:blur(4px)}.set-editor[hidden]{display:none}.set-editor-card{width:min(560px,calc(100vw - 28px));padding:16px;border:1px solid #465660;border-radius:12px;background:#111a22;box-shadow:0 18px 70px #0009}.set-editor-card header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.set-editor-card label{display:block;margin:8px 0 4px;color:#bdc8ce;font-size:12px}.set-editor-card input,.set-editor-card textarea{width:100%;padding:9px;border:1px solid #34424b;border-radius:7px;background:#080e13;color:#e7edf2;font:inherit}.set-editor-card textarea{height:min(34vh,280px);min-height:150px;resize:vertical;font:13px/1.5 ui-monospace,monospace}.set-editor-card footer{display:flex;justify-content:flex-end;gap:7px;margin-top:10px}.set-editor-card .set-color{width:44px;height:34px;padding:3px}.set-manager-row{display:flex;align-items:center;gap:7px}.set-manager-row strong{flex:1}.set-count{color:#aab7c0;font-size:11px}.set-menu{position:relative}.set-menu>summary{list-style:none;cursor:pointer}.set-menu>summary::-webkit-details-marker{display:none}.set-menu-actions{position:absolute;z-index:2;right:0;top:24px;min-width:130px;padding:5px;border:1px solid #34424b;border-radius:7px;background:#101820;box-shadow:0 8px 25px #0008}.set-menu-actions button{display:block;width:100%;height:28px;text-align:left;border:0;background:transparent;color:#dce4e9;cursor:pointer}
 @media(max-width:680px){.sets-panel{top:98px;left:8px}.dataset-panel{top:142px;right:8px}}
@@ -280,6 +293,24 @@ html[data-theme="light"] .view-tab.active{background:#d7e2e7;color:#17252d}
 .tracks header{display:flex;align-items:center;gap:8px;min-height:28px}.tracks header strong{font-size:12.5px}.tracks header small{color:var(--muted);font-size:11px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tracks-find{position:relative;display:block;width:min(260px,34vw)}.tracks-find input{width:100%;height:27px}
 .tracks-hits{position:absolute;bottom:32px;right:0;width:min(420px,70vw);max-height:46vh;overflow:auto;background:var(--panel);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:8px;padding:4px;z-index:3}
+.finder{flex:0 1 auto;min-height:160px;max-height:min(52%,340px);display:flex;flex-direction:column;background:#ffffff08;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.finder[hidden]{display:none}
+html[data-theme="light"] .finder{background:#00000008}
+.finder-top{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--line)}
+.finder-top small{flex:1;color:var(--muted);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.finder-tabs{display:flex;gap:4px}
+.finder-body{flex:1;display:grid;grid-template-columns:minmax(150px,210px) 1fr;min-height:0}
+.finder-side{overflow:auto;border-right:1px solid var(--line);padding:4px}
+.finder-list{overflow:auto;padding:4px}
+.finder-item{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:11.5px system-ui;padding:4px 7px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.finder-item:hover,.finder-item.at{background:#ffffff14}.finder-item.on{color:var(--mint)}
+.finder-item span{color:var(--muted);font-size:10px;margin-left:7px}
+.finder-item[disabled]{opacity:.45;cursor:default}
+.finder-side .finder-item.sub{padding-left:16px;font-size:11px}
+.finder-side .finder-item.here{background:#ffffff1f}
+.finder-note{color:var(--muted);font:10.5px system-ui;padding:6px 8px}
+html[data-theme="light"] .finder-item:hover,html[data-theme="light"] .finder-item.at{background:#0000000f}
+html[data-theme="light"] .finder-side .finder-item.here{background:#00000014}
 .tracks-hit{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:11.5px system-ui;padding:5px 7px;border-radius:6px;cursor:pointer}
 .tracks-hit:hover,.tracks-hit[data-on="1"]{background:#ffffff14}.tracks-hit span{color:var(--muted);font-size:10px;margin-left:6px}
 .tracks-quick{display:flex;gap:5px;flex-wrap:wrap}
@@ -317,7 +348,7 @@ html[data-theme="light"] .tracks-hit:hover{background:#0000000f}html[data-theme=
 .gene-drawer{position:fixed;z-index:9;left:0;right:0;width:100%;display:flex;flex-direction:column;overflow:hidden;padding:8px 14px 10px;opacity:0;visibility:hidden;pointer-events:none;transition:transform .18s ease,opacity .18s ease,visibility .18s linear;border-radius:0 0 10px 10px}.gene-drawer.open{opacity:1;visibility:visible;pointer-events:auto}.gene-drawer-header{display:flex;align-items:center;gap:8px;min-height:34px}.gene-drawer-header>div{min-width:0;flex:1}.gene-drawer-header strong{display:inline;margin:0 8px 0 0;font-size:14px}.gene-drawer-header span{font-size:11px;color:var(--muted)}.drawer-close{width:28px;height:27px;padding:0}.drawer-tabs{display:flex;gap:4px;overflow:auto;border-bottom:1px solid var(--line);padding:3px 0 6px}.drawer-tab{height:27px;padding:0 9px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:11px system-ui;cursor:pointer;white-space:nowrap}.drawer-tab.active{border-color:var(--line);background:#26343e;color:var(--ink)}.gene-drawer-scroll{min-height:0;flex:1;overflow:auto;padding:8px 2px 12px}.gene-drawer-scroll .drawer-pane[hidden]{display:none}.drawer-pane>strong{display:none}.drawer-pane>span,.drawer-pane small{color:var(--muted)}.drawer-pane .tx-title{display:block;margin-top:5px}.gene-drawer-resize{height:7px;position:absolute;left:0;right:0;bottom:0;cursor:ns-resize;touch-action:none}.gene-drawer-resize:after{content:"";position:absolute;left:calc(50% - 22px);top:3px;width:44px;height:2px;border-radius:2px;background:var(--muted);opacity:.65}.context.molecular-context{z-index:30;pointer-events:auto}.intron-copy-actions{display:flex;gap:6px;margin-top:7px}.intron-copy-actions .tool{height:29px;padding:0 8px;font-size:11px}.gene-span-actions{align-items:center;color:var(--muted);font-size:11px}.gene-drawer .transcript-diversity,.gene-drawer .splice-compare,.gene-drawer .tx-sequence-detail{margin-top:6px}
 </style>
 <link rel="preconnect" href="https://api.genome.ucsc.edu" crossorigin><link rel="preconnect" href="https://mygene.info" crossorigin>
-<link rel="stylesheet" href="src/responsive.css?v=transcript-styles-20261229">
+<link rel="stylesheet" href="src/responsive.css?v=nucleus-tools-20261231">
 <style>
 :root {
   --gene-drawer-top: var(--toolbar-bottom, 104px);
@@ -434,6 +465,7 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="protein-charge" x2="0" y2="1"><stop offset=".5" stop-color="#6197f5"/><stop offset=".5" stop-color="#e8628c"/></linearGradient></svg>
 <canvas class="stage" id="atlas" aria-label="Interactive genome atlas"></canvas>
 <canvas class="stage nucleus" id="nucleus" aria-label="Dip-C reconstructed genome coordinates"></canvas>
+<div class="nucleus-pin" id="nucleus-pin" hidden aria-hidden="true"></div>
 <div class="nucleus-locus-label" id="nucleus-locus-label" hidden aria-live="polite"><strong></strong><span></span></div>
 <header id="atlas-toolbar">
   <div class="searchbox glass">
@@ -571,7 +603,7 @@ html[data-theme="light"] .settings-search { background: #fff8; }
  <div class="tracks-grip" id="tracks-grip" title="Drag to resize"></div>
  <header>
   <strong>Tracks</strong><small id="tracks-where"></small>
-  <label class="tracks-find"><input id="tracks-search" type="search" placeholder="Add a track" aria-label="Search tracks" autocomplete="off" spellcheck="false"><div class="tracks-hits" id="tracks-hits" hidden></div></label>
+  <label class="tracks-find"><input id="tracks-search" type="search" placeholder="Search every UCSC track" aria-label="Search tracks" autocomplete="off" spellcheck="false"></label>
   <button class="tool" id="tracks-upload" type="button" title="Open a BED, bedGraph, GFF, GTF, WIG or VCF file">Open file</button>
   <button class="tool icon" id="tracks-reload" type="button" title="Fetch every row again for this view" aria-label="Reload tracks">↻</button>
   <button class="tool icon" id="tracks-close" type="button" aria-label="Close tracks">×</button>
@@ -579,6 +611,10 @@ html[data-theme="light"] .settings-search { background: #fff8; }
  </header>
  <div class="tracks-quick" id="tracks-quick"></div>
  <div class="tracks-menu" id="tracks-menu" hidden></div>
+ <section class="finder" id="tracks-finder" hidden aria-label="Find a track">
+  <div class="finder-top"><div class="finder-tabs" id="finder-tabs"></div><small id="finder-count"></small><button class="tool icon" id="finder-close" type="button" aria-label="Close the finder">×</button></div>
+  <div class="finder-body"><nav class="finder-side" id="finder-side"></nav><div class="finder-list" id="finder-list"></div></div>
+ </section>
  <div class="tracks-rows" id="tracks-rows"></div>
 </section>
 <section class="nucleus-note glass" id="nucleus-note" hidden aria-label="3D genome model loader">
@@ -593,8 +629,12 @@ html[data-theme="light"] .settings-search { background: #fff8; }
   <div class="model-error" id="model-error" role="status"></div>
  </div>
 </section>
-<section class="nucleus-hud glass" id="nucleus-hud" hidden aria-label="Reconstructed genome model information"><header><strong>GM12878 · single-cell Dip-C model</strong><button class="tool" id="nucleus-reset" title="Reset nuclear overview">Reset</button></header><p class="nucleus-status" id="nucleus-status">Loading public reconstruction…</p><p>GSM3314363 · hg19 / GRCh37 · 20 kb nominal beads · hickit 3DG coordinates</p><p>Inferred single-cell chromatin coordinates; XYZ units and nuclear boundary are not calibrated. Sibling labels a/b are model homolog labels, not assigned parent-of-origin.</p><div class="nucleus-actions"><button class="tool" id="nucleus-isolate" disabled>Isolate selected chr</button><button class="tool" id="nucleus-show-all" disabled>Show all chr</button><span id="nucleus-selection" class="nucleus-status"></span></div><details class="spatial-neighborhood"><summary>Spatial neighborhood</summary><div class="spatial-neighborhood-controls"><label>Radius · fraction of model span <select id="spatial-radius" class="tool"><option value="0.025">0.025</option><option value="0.05" selected>0.05</option><option value="0.1">0.1</option></select></label><label>Chromosomes <select id="spatial-scope" class="tool"><option value="all">All</option><option value="same">Same only</option></select></label><button id="spatial-neighborhood-run" class="tool" disabled>Find nearby beads</button></div><div id="spatial-neighborhood-results"></div><small>Distances are relative model-coordinate units. The 20 kb bead interval is the model resolution, not a precise gene point. No Hi-C contact dataset is loaded; proximity is not evidence of interaction.</small></details><div id="nucleus-chromosomes" class="nucleus-chromosomes" aria-label="Chromosome color key and isolation"></div></section>
+<section class="nucleus-hud glass" id="nucleus-hud" hidden aria-label="Reconstructed genome model information"><header><strong>GM12878 · single-cell Dip-C model</strong><button class="tool" id="nucleus-reset" title="Reset nuclear overview">Reset</button></header><p class="nucleus-status" id="nucleus-status">Loading public reconstruction…</p><p>GSM3314363 · hg19 / GRCh37 · 20 kb nominal beads · hickit 3DG coordinates</p><p>Inferred single-cell chromatin coordinates; XYZ units and nuclear boundary are not calibrated. Sibling labels a/b are model homolog labels, not assigned parent-of-origin.</p><div class="nucleus-actions"><button class="tool" id="nucleus-color-chr" disabled>Colour by chromosome</button><button class="tool" id="nucleus-color-cpg" disabled>Colour by GC (CpG)</button></div>
+<div class="nucleus-ramp" id="nucleus-ramp" hidden><span>CpG-poor</span><i></i><span>CpG-rich</span></div>
+<form class="nucleus-compare" id="nucleus-compare"><input id="nucleus-compare-gene" type="search" placeholder="Measure distance to a gene…" aria-label="Measure distance to a gene" autocomplete="off" spellcheck="false"><button class="tool" type="submit">Add</button></form>
+<div id="nucleus-contacts" class="nucleus-contacts"></div>
+<div class="nucleus-actions"><button class="tool" id="nucleus-isolate" disabled>Isolate selected chr</button><button class="tool" id="nucleus-show-all" disabled>Show all chr</button><span id="nucleus-selection" class="nucleus-status"></span></div><details class="spatial-neighborhood"><summary>Spatial neighborhood</summary><div class="spatial-neighborhood-controls"><label>Radius · fraction of model span <select id="spatial-radius" class="tool"><option value="0.025">0.025</option><option value="0.05" selected>0.05</option><option value="0.1">0.1</option></select></label><label>Chromosomes <select id="spatial-scope" class="tool"><option value="all">All</option><option value="same">Same only</option></select></label><button id="spatial-neighborhood-run" class="tool" disabled>Find nearby beads</button></div><div id="spatial-neighborhood-results"></div><small>Distances are relative model-coordinate units. The 20 kb bead interval is the model resolution, not a precise gene point. No Hi-C contact dataset is loaded; proximity is not evidence of interaction.</small></details><div id="nucleus-chromosomes" class="nucleus-chromosomes" aria-label="Chromosome color key and isolation"></div></section>
 <div class="nucleus-hover glass" id="nucleus-hover" hidden></div>
-<script type="module" src="./src/main.js?v=tracks-n-20261231"></script>
+<script type="module" src="./src/main.js?v=tracks-t-20261231"></script>
 </body>
 </html>

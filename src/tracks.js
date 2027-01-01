@@ -154,8 +154,18 @@ export function scanMotifs(dna, start, motifs, lean = false) {
 export function visibleSlice(records, bounds, longest = Infinity, cap = 6000) {
   let low = 0, high = records.length, from = bounds.minX - longest;
   while (low < high) { const middle = (low + high) >> 1; if (records[middle].start < from) low = middle + 1; else high = middle; }
-  const out = [];
-  for (let i = low; i < records.length && records[i].start < bounds.maxX; i++) { if (records[i].end > bounds.minX) out.push(records[i]); if (out.length >= cap) break; }
+  let last = low;
+  while (last < records.length && records[last].start < bounds.maxX) last++;
+  // Past the cap the row is sampled evenly across the view. Taking the first so many instead would
+  // draw the left of the row and leave the rest bare, however far the data actually reaches.
+  const width = last - low;
+  if (width <= cap) {
+    const out = [];
+    for (let i = low; i < last; i++) if (records[i].end > bounds.minX) out.push(records[i]);
+    return out;
+  }
+  const stride = Math.ceil(width / cap), out = [];
+  for (let i = low; i < last; i += stride) if (records[i].end > bounds.minX) out.push(records[i]);
   return out;
 }
 export const longestRecord = records => { let longest = 0; for (const record of records) { const size = record.end - record.start; if (size > longest) longest = size; } return longest; };
@@ -171,7 +181,7 @@ function darkInk(color) {
   const dark = light > .55; inkCache.set(color, dark); return dark;
 }
 
-export function drawTrack(canvas, { records, kind, bounds, color, muted, line, height, note, longest, chosen, pick, stamp }) {
+export function drawTrack(canvas, { records, kind, bounds, color, muted, line, height, note, longest, chosen, pick, stamp, covered, waiting }) {
   const width = canvas.clientWidth || 600, ratio = Math.min(devicePixelRatio || 1, 2);
   const sized = canvas.width === Math.round(width * ratio) && canvas.height === Math.round(height * ratio);
   if (!sized) { canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio); }
@@ -181,7 +191,7 @@ export function drawTrack(canvas, { records, kind, bounds, color, muted, line, h
   const bpAt = bounds.flip ? x => bounds.maxX - x / width * span : x => bounds.minX + x / width * span;
   ctx.font = "10px system-ui"; ctx.textBaseline = "middle";
   if (note) { ctx.clearRect(0, 0, width, height); ctx.fillStyle = muted; ctx.fillText(note, 4, height / 2); canvas.ga = null; return { inView: [], xOf, lanes: 1, laneHeight: height, shown: 0 }; }
-  const inView = visibleSlice(records, bounds, longest);
+  const inView = visibleSlice(records, bounds, longest, kind === "signal" ? 400_000 : 6000);
   if (!inView.length) { ctx.clearRect(0, 0, width, height); ctx.fillStyle = muted; ctx.fillText("Nothing here", 4, height / 2); canvas.ga = null; return { inView, xOf, lanes: 1, laneHeight: height, shown: 0 }; }
 
   const named = kind !== "signal" && inView.length < 400 && inView.some(record => record.name);
@@ -192,16 +202,17 @@ export function drawTrack(canvas, { records, kind, bounds, color, muted, line, h
   // Rows that carry names are few and cheap to paint, and a name reaches back from its feature, so those are drawn afresh.
   if (sized && !named && last && last.records === records && last.stamp === stamp && last.flip === bounds.flip && last.laneHeight === laneHeight && Math.abs(last.span - span) < span * 1e-9) {
     // last.edge is the base that sat at the row's left edge, whichever way the map faces.
-    const want = xOf(last.edge), shift = Math.round(want * ratio) / ratio;
+    // The shift is whole CSS pixels: bars and rectangles sit on that grid, and half a pixel would blur every one of them.
+    const want = xOf(last.edge), shift = Math.round(want);
     if (Math.abs(want) < .01) return last.layout;
     if (Math.abs(shift) < width - 6) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "copy";
-      ctx.drawImage(canvas, Math.round(shift * ratio), 0);
+      ctx.drawImage(canvas, shift * ratio, 0);
       ctx.globalCompositeOperation = "source-over";
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       // A little wider than the gap, so labels and outlines that straddle the seam are painted whole.
-      // A little wider than the gap, so an outline that straddles the seam is painted whole.
+      // A little wider than the gap, so a bar or outline that straddles the seam is painted whole.
       strip = shift > 0 ? { from: 0, to: shift + 6 } : { from: width + shift - 6, to: width };
       strip.edge = bounds.flip ? last.edge + shift * span / width : last.edge - shift * span / width;
     }
@@ -209,7 +220,7 @@ export function drawTrack(canvas, { records, kind, bounds, color, muted, line, h
   if (!strip) ctx.clearRect(0, 0, width, height);
   if (strip) { ctx.save(); ctx.beginPath(); ctx.rect(strip.from, 0, strip.to - strip.from, height); ctx.clip(); ctx.clearRect(strip.from, 0, strip.to - strip.from, height); }
   const edges = strip ? [bpAt(strip.from), bpAt(strip.to)] : null;
-  const painted = strip ? visibleSlice(records, { minX: Math.min(edges[0], edges[1]), maxX: Math.max(edges[0], edges[1]), flip: bounds.flip }, longest) : inView;
+  const painted = strip ? visibleSlice(records, { minX: Math.min(edges[0], edges[1]), maxX: Math.max(edges[0], edges[1]), flip: bounds.flip }, longest, kind === "signal" ? 400_000 : 6000) : inView;
 
   let layout;
   if (kind === "signal") {
@@ -282,6 +293,21 @@ export function drawTrack(canvas, { records, kind, bounds, color, muted, line, h
     if (strip) ctx.restore();
     const before = strip ? canvas.ga.layout : null;
     layout = { inView, xOf, lanes: Math.max(lanes, before?.lanes || 1), laneHeight, dropped: strip ? before?.dropped || dropped : dropped, shown: strip ? before?.shown || shown : shown };
+  }
+  // Where the data does not reach, the row says so rather than showing an empty stretch as though nothing were there.
+  if (covered) {
+    const edges = [xOf(covered[0]), xOf(covered[1])], from = Math.min(...edges), to = Math.max(...edges);
+    for (const [a, b] of [[0, Math.min(width, Math.max(0, from))], [Math.max(0, Math.min(width, to)), width]]) {
+      if (b - a < 1.5) continue;
+      ctx.clearRect(a, 0, b - a, height);
+      ctx.save(); ctx.beginPath(); ctx.rect(a, 0, b - a, height); ctx.clip();
+      ctx.strokeStyle = `${muted}2e`; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = a - height; x < b + height; x += 7) { ctx.moveTo(x, height); ctx.lineTo(x + height, 0); }
+      ctx.stroke();
+      if (b - a > 74) { ctx.fillStyle = muted; ctx.font = "10px system-ui"; ctx.textAlign = "center"; ctx.fillText(waiting ? "loading…" : "not loaded here", (a + b) / 2, height / 2); ctx.textAlign = "left"; }
+      ctx.restore();
+    }
   }
   canvas.ga = { records, stamp, span, flip: bounds.flip, laneHeight, edge: strip ? strip.edge : bounds.flip ? bounds.maxX : bounds.minX, layout };
   return layout;
