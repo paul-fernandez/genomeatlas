@@ -15,7 +15,7 @@ export const shortcutGroups = [
   ["Isoforms on the map", [
     ["Open every gene on screen", "Settings, General"], ["Select an isoform or its exon, in any gene", "Click"], ["Step through the isoforms", "↑ / ↓"], ["List the transcripts of a grouped protein", "Click its name"], ["Zoom or pan the genome", "Wheel / Drag"]]],
   ["Search and panels", [
-    ["Search for a gene", "/"], ["Open the first result", "Enter"], ["Open this help", "?"], ["Close settings, the drawer or a selection", "Esc"], ["Show drawing performance", "D"]]],
+    ["Search for a gene", "/"], ["Open the first result", "Enter"], ["Open the track drawer", "T"], ["Open this help", "?"], ["Close settings, the drawer or a selection", "Esc"], ["Show drawing performance", "D"]]],
   ["3D nucleus", [
     ["Rotate", "Drag"], ["Pan", "Shift + Drag / Right-drag"], ["Zoom", "Wheel"], ["Focus a region", "Double-click"]]],
 ];

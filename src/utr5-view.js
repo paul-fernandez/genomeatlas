@@ -1,6 +1,6 @@
-import { strandDrawing } from "./regulation-view.js?v=fast-e-20261231";
-import { stackLabels } from "./mirna.js?v=fast-e-20261231";
-import { genomeRanges, translate } from "./utr5.js?v=fast-e-20261231";
+import { strandDrawing } from "./regulation-view.js?v=tracks-c-20261231";
+import { stackLabels } from "./mirna.js?v=tracks-c-20261231";
+import { genomeRanges, translate } from "./utr5.js?v=tracks-c-20261231";
 const escape = text => String(text).replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]), count = value => value.toLocaleString(), percent = share => `${Math.round(share * 100)}%`;
 const words = { strong: "Strong", moderate: "Moderate", weak: "Weak" }, elementText = {
   top: "Starts with a run of C and U. Cells use it to switch the gene on or off with nutrients, through mTOR.", g4: "Four runs of G that can fold into a tight knot and slow the ribosome.", ire: "Folds into a hairpin that iron sensors bind when iron is low.", ires: "Lets ribosomes start inside the message without its cap in reporter tests. Such tests can also pick up hidden promoters, so this is a hint, not proof." };

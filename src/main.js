@@ -4,24 +4,25 @@ import { transcriptPalettes, transcriptStyle, transcriptGlyph, transcriptFeature
 import { addToBasket, basketKey, parseBasket, proteinFasta } from "./protein-basket.js?v=distinct-20261231";
 import { balanceIsoformTracks, createIsoformTracks, packIsoformTracks, groupIsoformRows, isoformTrackLayout } from "./isoform-track.js?v=all-genes-e-20261231";
 import { renderShortcuts } from "./shortcuts.js?v=all-genes-20261231";
-import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=fast-e-20261231";
-import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=fast-e-20261231";
-import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=fast-e-20261231";
-import { renderRegulation } from "./regulation-view.js?v=fast-e-20261231";
-import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=fast-e-20261231";
-import { genomeRanges, possibleUtr5s } from "./utr5.js?v=fast-e-20261231";
-import { renderUtr5 } from "./utr5-view.js?v=fast-e-20261231";
-import { renderMicroRnaGene } from "./mirna-gene-view.js?v=fast-e-20261231";
-import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=fast-e-20261231";
-import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=fast-e-20261231";
-import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=fast-e-20261231";
+import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=tracks-l-20261231";
+import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=tracks-l-20261231";
+import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=tracks-l-20261231";
+import { renderRegulation } from "./regulation-view.js?v=tracks-l-20261231";
+import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=tracks-l-20261231";
+import { genomeRanges, possibleUtr5s } from "./utr5.js?v=tracks-l-20261231";
+import { renderUtr5 } from "./utr5-view.js?v=tracks-l-20261231";
+import { renderMicroRnaGene } from "./mirna-gene-view.js?v=tracks-l-20261231";
+import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=tracks-l-20261231";
+import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=tracks-l-20261231";
+import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=tracks-l-20261231";
 import { proteinChanges, residueMap } from "./protein-changes.js?v=residue-map-20261230";
 import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js?v=axis-shift-20261231";
-import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=fast-e-20261231";
+import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=tracks-l-20261231";
 import { createNucleusCanvas } from "./nucleus.js?v=settings-20261231";
 import { createProviderRegistry } from "./providers.js";
+import { assignLanes, catalogFrom, drawTrack, longestRecord, memeMotifs, normalizeRecords, parseTrackFile } from "./tracks.js?v=tracks-l-20261231";
 
 const canvas = document.querySelector("#atlas"), ctx = canvas.getContext("2d", { alpha: false }), overviewCanvas = document.createElement("canvas");
 let overviewKey = "";
@@ -384,10 +385,9 @@ const initialOrientation = storedOrientation || (compactLayout.matches ? "orthog
 const touchSelect = document.querySelector("#setting-touch-select");
 
 orientationEl.value = initialOrientation;
-function restoreExperimentalTracks() { try { const value = JSON.parse(localStorage.getItem("genome-atlas-experimental-tracks") || "[]"); return Array.isArray(value) ? value.filter(track => track && track.table && track.assembly).map(track => ({ ...track, id: String(track.id || crypto.randomUUID()), enabled: track.enabled !== false, type: ["interval", "signal", "variant", "heatmap", "interaction"].includes(track.type) ? track.type : "interval", color: /^#[\da-f]{6}$/i.test(track.color) ? track.color : "#e5a34e", height: Math.max(42, Math.min(180, Number(track.height) || 64)) })) : []; } catch { return []; } }
 const savedDrawerHeight = Number(loadAtlasSetting("drawer-height", 0));
 const storedLayer = localStorage.getItem("genome-atlas-layer");
-const state = { data: null, genesByChr: new Map(), genesById: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), featureWindowVersion: new Map(), transcriptFeaturesByChr: new Map(), transcriptCatalog: new Map(), transcriptCatalogLoaded: new Set(), transcriptCatalogLoading: new Map(), transcriptRenderCache: new Map(), canonicalTranscriptByGene: new Map(), expandedTranscriptAccessions: new Map(), pinnedGeneAnnotation: null, architectureWantedTiles: new Set(), spliceGraphStates: [], userSelectedTranscript: false, genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), cdsCoordinateMaps: new Map(), transcriptOrderByGene: new Map(), manifest: null, providers: null, sequenceReader: null, currentSequence: null, sequenceTiles: new Map(), sequenceTileLoading: new Map(), sequenceCacheEpoch: 0, sequenceDirection: 1, lastSequenceCenter: null, lastSequenceChr: null, sequenceSelection: null, sequencePropertiesRequest: 0, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, drawerOpen: false, drawerGene: null, drawerHeight: savedDrawerHeight >= 160 ? savedDrawerHeight : 0, drawerTab: ["overview", "isoforms", "protein", "expression", "regulation", "sequence"].includes(loadAtlasSetting("drawer-tab", "overview")) ? loadAtlasSetting("drawer-tab", "overview") : "overview", snapEnabled: loadAtlasSetting("snap", "true") !== "false", spliceFlank: 6, spliceMode: ["all", "selected", "off"].includes(loadAtlasSetting("splice-mode", "all")) ? loadAtlasSetting("splice-mode", "all") : "all", spliceSpacing: [8, 14, 18].includes(Number(loadAtlasSetting("splice-spacing", "14"))) ? Number(loadAtlasSetting("splice-spacing", "14")) : 14, spliceLabels: loadAtlasSetting("splice-labels", "true") !== "false", featureLabels: loadAtlasSetting("feature-labels", "true") !== "false", intronHitboxDebug: false, architectureGeometryDebug: new URLSearchParams(location.search).get("debugArchitecture") === "1", annotationRenderLevel: 0, architectureEligibility: new Map(), focus: null, view: null, viewpoint: "genome", zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, orientationAnimating: false, spaceHeld: false, layer: ["cytobands", "gene-density", "protein-density", "gc-content"].includes(storedLayer) ? storedLayer : "cytobands", frameMode: loadAtlasSetting("six-frames", "false") === "true" ? "six" : "off", viewMode: "map", layout: [], geneLabelHits: [], unifiedFeatureHits: [], geneSpanHits: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredHit: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0, orientationPreference: initialOrientation, geneSets: restoreGeneSets(), activeGeneSet: null, miniDrag: null, spatialRequest: 0, navigationRequest: 0, experimentalTracks: restoreExperimentalTracks(), trackPanelHeight: 270, trackPanelOpen: false, trackData: new Map(), trackRequestKey: "" };
+const state = { data: null, genesByChr: new Map(), genesById: new Map(), bandByChr: new Map(), density: new Map(), gc: new Map(), gcAggregates: new Map(), gcWindowCache: new Map(), gcWindow: null, gcRequestKey: "", featuresByChr: new Map(), featureTileCache: new Map(), featuresLoading: new Set(), featuresLoaded: new Set(), featureWindowVersion: new Map(), transcriptFeaturesByChr: new Map(), transcriptCatalog: new Map(), transcriptCatalogLoaded: new Set(), transcriptCatalogLoading: new Map(), transcriptRenderCache: new Map(), canonicalTranscriptByGene: new Map(), expandedTranscriptAccessions: new Map(), pinnedGeneAnnotation: null, architectureWantedTiles: new Set(), spliceGraphStates: [], userSelectedTranscript: false, genePrefix: new WeakMap(), featurePrefix: new WeakMap(), geneExonModels: new Map(), cdsCoordinateMaps: new Map(), transcriptOrderByGene: new Map(), manifest: null, providers: null, sequenceReader: null, currentSequence: null, sequenceTiles: new Map(), sequenceTileLoading: new Map(), sequenceCacheEpoch: 0, sequenceDirection: 1, lastSequenceCenter: null, lastSequenceChr: null, sequenceSelection: null, sequencePropertiesRequest: 0, activeEndpoint: null, magnifierToken: 0, magnifierCenter: null, drawerOpen: false, drawerGene: null, drawerHeight: savedDrawerHeight >= 160 ? savedDrawerHeight : 0, drawerTab: ["overview", "isoforms", "protein", "expression", "regulation", "sequence"].includes(loadAtlasSetting("drawer-tab", "overview")) ? loadAtlasSetting("drawer-tab", "overview") : "overview", snapEnabled: loadAtlasSetting("snap", "true") !== "false", spliceFlank: 6, spliceMode: ["all", "selected", "off"].includes(loadAtlasSetting("splice-mode", "all")) ? loadAtlasSetting("splice-mode", "all") : "all", spliceSpacing: [8, 14, 18].includes(Number(loadAtlasSetting("splice-spacing", "14"))) ? Number(loadAtlasSetting("splice-spacing", "14")) : 14, spliceLabels: loadAtlasSetting("splice-labels", "true") !== "false", featureLabels: loadAtlasSetting("feature-labels", "true") !== "false", intronHitboxDebug: false, architectureGeometryDebug: new URLSearchParams(location.search).get("debugArchitecture") === "1", annotationRenderLevel: 0, architectureEligibility: new Map(), focus: null, view: null, viewpoint: "genome", zoom: 1, overviewScale: 1, overviewX: 0, overviewY: 0, locked: false, orientationAnimating: false, spaceHeld: false, layer: ["cytobands", "gene-density", "protein-density", "gc-content"].includes(storedLayer) ? storedLayer : "cytobands", frameMode: loadAtlasSetting("six-frames", "false") === "true" ? "six" : "off", viewMode: "map", layout: [], geneLabelHits: [], unifiedFeatureHits: [], geneSpanHits: [], drag: null, selected: null, selectedFeature: null, selectedTranscript: null, hoveredHit: null, hoveredFeature: null, transcriptCache: new Map(), transcriptLoading: new Set(), lastSearch: 0, orientationPreference: initialOrientation, geneSets: restoreGeneSets(), activeGeneSet: null, miniDrag: null, spatialRequest: 0, navigationRequest: 0, tracks: [], trackPanelHeight: 260, trackPanelOpen: false };
 if (spliceModeEl) spliceModeEl.value = state.spliceMode;
 if (spliceSpacingEl) spliceSpacingEl.value = String(state.spliceSpacing);
 if (spliceLabelsEl) spliceLabelsEl.checked = state.spliceLabels;
@@ -409,9 +409,10 @@ window.genomeAtlas = Object.freeze({
     getState() {
     const bounds = state.view?.visibleBounds(), angle = state.view?.angle ?? Math.PI / 2;
     const coverage = state.currentSequence?.loaded || new Uint8Array();
-    return Object.freeze({ assembly: state.data?.assembly || null, assemblyName: "T2T-CHM13v2.0", coordinateSystem: state.data?.coordinateSystem || "0-based half-open", chromosome: state.focus?.name || null, chromosomeLength: state.focus?.length || null, visibleInterval: bounds && state.focus ? { chromosome: state.focus.name, start: Math.max(0, Math.floor(bounds.minX)), end: Math.min(state.focus.length, Math.ceil(bounds.maxX)) } : null, pixelsPerBase: state.view?.scale || null, zoomLevel: state.view?.zoomLevel || 1, cameraCenterX: state.view?.centerX ?? null, cameraCenterY: state.view?.centerY ?? null, transcriptLanes: isoformTrack.lanes(), molecularBaselineY: state.view && state.focus ? state.view.worldToScreen({ x: state.view.centerX, y: 0 }).y : null, axisShift: state.view?.axisShift || 0, renderMs: state.lastMapDrawMs || 0, renderPhases: state.lastDrawPhases || null, sequenceTiles: state.sequenceTiles.size, pendingSequenceTiles: state.sequenceTileLoading.size, sequenceCoverage: coverage.length ? coverage.reduce((sum, value) => sum + value, 0) / coverage.length : 0, karyotypeIdeogramHeight: state.layout.length ? Math.max(...state.layout.map(item => item.h)) : 0, palette: paletteName, dnaPalette: paletteName, aminoPalette: aminoPaletteName, selectedGene: state.selected ? { symbol: state.selected[4], id: state.selected[5], chromosome: state.selected[0], start: state.selected[1], end: state.selected[2] } : null, selectedTranscript: state.selectedTranscript, drawerOpen: state.drawerOpen, drawerGene: state.drawerGene?.[4] || null, drawerTab: state.drawerTab, drawerHeight: state.drawerHeight, defaultTranscript: state.selected ? state.canonicalTranscriptByGene.get(`${state.selected[0]}:${state.selected[5]}`) || null : null, transcriptRows: [...(state.renderedTranscriptOrder || [])], selectionBandHeight: state.lastSequenceSelectionBandHeight ?? null, unifiedHitCount: state.unifiedFeatureHits?.length || 0, architectureGeometryDebug: state.architectureGeometryDebug, annotationRenderLevel: state.annotationRenderLevel, selectedFeature: state.selectedFeature ? { kind: state.selectedFeature[0], start: state.selectedFeature[1], end: state.selectedFeature[2], hasJunction: Boolean(state.selectedFeature.spliceJunction), transcript: state.selectedFeature[4] } : null, hoveredFeature: state.hoveredFeature ? { kind: state.hoveredFeature[0], start: state.hoveredFeature[1], end: state.hoveredFeature[2], label: state.hoveredFeature[5] } : null, spliceGraphs: state.spliceGraphStates.map(({ junctionPaths, ...graph }) => ({ ...graph, renderedPaths: junctionPaths?.length || 0 })), architectureCandidates: state.lastArchitectureCandidates || [], architectureRendered: state.lastArchitectureRendered || [], spliceMode: state.spliceMode, spliceSpacing: state.spliceSpacing, frameMode: state.frameMode, selectedInterval: state.sequenceSelection ? { ...state.sequenceSelection } : null, viewpoint: state.viewpoint, orientation: Math.abs(angle) < .15 ? "horizontal" : Math.abs(angle) > 1.35 ? "vertical" : "diagonal", orientationPreference: state.orientationPreference, layer: state.layer, geneSets: state.geneSets.map(set => ({ id: set.id, name: set.name, color: set.color, visible: set.visible !== false, genes: [...set.genes] })) });
+    return Object.freeze({ assembly: state.data?.assembly || null, assemblyName: "T2T-CHM13v2.0", coordinateSystem: state.data?.coordinateSystem || "0-based half-open", chromosome: state.focus?.name || null, chromosomeLength: state.focus?.length || null, visibleInterval: bounds && state.focus ? { chromosome: state.focus.name, start: Math.max(0, Math.floor(bounds.minX)), end: Math.min(state.focus.length, Math.ceil(bounds.maxX)) } : null, pixelsPerBase: state.view?.scale || null, zoomLevel: state.view?.zoomLevel || 1, cameraCenterX: state.view?.centerX ?? null, cameraCenterY: state.view?.centerY ?? null, transcriptLanes: isoformTrack.lanes(), molecularBaselineY: state.view && state.focus ? state.view.worldToScreen({ x: state.view.centerX, y: 0 }).y : null, axisShift: state.view?.axisShift || 0, renderMs: state.lastMapDrawMs || 0, trackDrawMs: state.lastTrackDrawMs || 0, renderPhases: state.lastDrawPhases || null, sequenceTiles: state.sequenceTiles.size, pendingSequenceTiles: state.sequenceTileLoading.size, sequenceCoverage: coverage.length ? coverage.reduce((sum, value) => sum + value, 0) / coverage.length : 0, karyotypeIdeogramHeight: state.layout.length ? Math.max(...state.layout.map(item => item.h)) : 0, palette: paletteName, dnaPalette: paletteName, aminoPalette: aminoPaletteName, selectedGene: state.selected ? { symbol: state.selected[4], id: state.selected[5], chromosome: state.selected[0], start: state.selected[1], end: state.selected[2] } : null, selectedTranscript: state.selectedTranscript, drawerOpen: state.drawerOpen, drawerGene: state.drawerGene?.[4] || null, drawerTab: state.drawerTab, drawerHeight: state.drawerHeight, defaultTranscript: state.selected ? state.canonicalTranscriptByGene.get(`${state.selected[0]}:${state.selected[5]}`) || null : null, transcriptRows: [...(state.renderedTranscriptOrder || [])], selectionBandHeight: state.lastSequenceSelectionBandHeight ?? null, unifiedHitCount: state.unifiedFeatureHits?.length || 0, architectureGeometryDebug: state.architectureGeometryDebug, annotationRenderLevel: state.annotationRenderLevel, selectedFeature: state.selectedFeature ? { kind: state.selectedFeature[0], start: state.selectedFeature[1], end: state.selectedFeature[2], hasJunction: Boolean(state.selectedFeature.spliceJunction), transcript: state.selectedFeature[4] } : null, hoveredFeature: state.hoveredFeature ? { kind: state.hoveredFeature[0], start: state.hoveredFeature[1], end: state.hoveredFeature[2], label: state.hoveredFeature[5] } : null, spliceGraphs: state.spliceGraphStates.map(({ junctionPaths, ...graph }) => ({ ...graph, renderedPaths: junctionPaths?.length || 0 })), architectureCandidates: state.lastArchitectureCandidates || [], architectureRendered: state.lastArchitectureRendered || [], spliceMode: state.spliceMode, spliceSpacing: state.spliceSpacing, frameMode: state.frameMode, selectedInterval: state.sequenceSelection ? { ...state.sequenceSelection } : null, viewpoint: state.viewpoint, orientation: Math.abs(angle) < .15 ? "horizontal" : Math.abs(angle) > 1.35 ? "vertical" : "diagonal", orientationPreference: state.orientationPreference, layer: state.layer, geneSets: state.geneSets.map(set => ({ id: set.id, name: set.name, color: set.color, visible: set.visible !== false, genes: [...set.genes] })) });
   },
-  getExperimentalTrackState() { return Object.freeze({ open: state.trackPanelOpen, height: state.trackPanelHeight, tracks: state.experimentalTracks.map(track => ({ ...track, recordCount: state.trackData.get(track.id)?.records?.length ?? null, error: state.trackData.get(track.id)?.error || "" })) }); },
+  getTrackRecords(key) { const track = state.tracks.find(item => item.key === key || item.id === key); return track ? (track.source === "file" ? track.byChrom.get(state.focus?.name) || [] : track.cache?.records || []).slice(0, 400) : null; },
+  getTrackState() { return Object.freeze({ open: state.trackPanelOpen, height: state.trackPanelHeight, tracks: state.tracks.map(track => ({ id: track.id, label: track.label, kind: track.kind, source: track.source || "ucsc", records: track.source === "file" ? track.count : track.cache?.records?.length ?? null, note: track.cache?.note || "" })) }); },
   getSpliceAnnotation(symbol) {
     const gene = state.genesById.get(String(symbol).toLowerCase());
     if (!gene) return null;
@@ -3425,12 +3426,13 @@ function draw() {
     phaseStart = performance.now(); drawDetail(1); detailMs = performance.now() - phaseStart;
     if (t < .9) { ctx.save(); ctx.globalAlpha = 1 - t; ctx.fillStyle = "#aebac2"; ctx.font = "12px system-ui"; ctx.fillText(`chr${state.focus.name}`, 22, height - 28); ctx.restore(); }
   }
+  paintTrackPick();
   isoformTrack.draw(); state.renderedTranscriptOrder = isoformTrack.visibleIds();
   showLegend();
   syncZoomNavigator();
   const miniStart = performance.now(); drawMini();
   state.lastDrawPhases = { overviewMs, detailMs, minimapMs: performance.now() - miniStart };
-  scheduleExperimentalTrackRefresh();
+  refreshTracks(); paintTracks();
   state.lastMapDrawMs = performance.now() - drawStarted;
   updatePerfOverlay();
 }
@@ -3445,7 +3447,7 @@ function updatePerfOverlay() {
 }
 function setViewMode(mode) {
   const previousMode = state.viewMode;
-  if (mode === "nucleus" && state.trackPanelOpen) setExperimentalPanel(false);
+  if (mode === "nucleus" && state.trackPanelOpen) setTrackDrawer(false);
   state.viewMode = mode; document.body.classList.toggle("nucleus-mode", mode === "nucleus"); mapTab.classList.toggle("active", mode === "map"); nucleusTab.classList.toggle("active", mode === "nucleus");
   const mapControls = [layerEl, zoomDock, orientationEl, document.querySelector(".palette-menu"), document.querySelector("#rotate"), document.querySelector("#lock")];
   for (const control of mapControls) if (control) control.style.display = mode === "nucleus" ? "none" : "";
@@ -4358,7 +4360,7 @@ const polyASites = gene => drawerRequest(`polya:${gene[5]}`, () => keptUtrData("
 // Questions to the lists that the browser keeps: reported, sites, hairpin and targets.
 let libraryWorker = null, libraryCount = 0; const libraryWaiting = new Map();
 function library(kind, value) {
-  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=fast-e-20261231", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
+  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=tracks-l-20261231", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
   return new Promise((resolve, reject) => { const id = ++libraryCount; libraryWaiting.set(id, { resolve, reject }); libraryWorker.postMessage({ id, kind, value }); });
 }
 const microRnaSequences = () => drawerRequest("mirna-sequences", () => drawerJson("./src/mirna-sequences.json?v=1"));
@@ -6670,82 +6672,454 @@ function openGeneSetEditor(set = null) {
   document.querySelector("#set-editor-color").value = set?.color || geneSetColors[state.geneSets.length % geneSetColors.length];
   editor.hidden = false; document.querySelector("#set-editor-genes").focus();
 }
-function persistExperimentalTracks() { localStorage.setItem("genome-atlas-experimental-tracks", JSON.stringify(state.experimentalTracks)); }
-function setExperimentalPanel(open) {
-  const panel = document.querySelector("#track-panel"); state.trackPanelOpen = open; panel.hidden = !open;
+// ---- Tracks under the map ------------------------------------------------------
+const TRACK_STORE = "genome-atlas-tracks-v1", TRACK_LIST_STORE = "genome-atlas-track-list-v2", TRACK_GENOME = "hs1", MOTIF_TRACK = "atlas:rbp";
+// Ready-made picks by subject. Tracks marked hg38 are lined up with this genome by sequence before they are drawn.
+const TRACK_GROUPS = [
+  ["Genes", [["ncbiRefSeqCurated", "RefSeq genes", "genes", "hs1"], ["catLiftOffGenesV1", "CAT/Liftoff genes", "genes", "hs1"], ["ncbiRefSeqOther", "Other RefSeq features", "intervals", "hs1"], ["crisprHs1", "CRISPR targets", "intervals", "hs1"], ["unipDomain", "Protein domains (UniProt)", "intervals", "hs1"]]],
+  ["Regulation", [["cCREregistry", "Promoters and enhancers (ENCODE cCREs)", "intervals", "hg38"], ["encRegTfbsClustered", "Transcription factor clusters", "intervals", "hg38"], ["jaspar2026", "Transcription factor motifs (JASPAR)", "intervals", "hg38"], ["cpgIslandExt", "CpG islands", "intervals", "hs1"], ["T2T_Encode_LOPeaks_22Rv1_CTCF", "CTCF peaks (22Rv1)", "intervals", "hs1"], ["wgEncodeReg4DnaseAllBrain", "Open chromatin, brain (DNase)", "signal", "hg38"], ["wgEncodeReg4DnaseAllBlood", "Open chromatin, blood (DNase)", "signal", "hg38"]]],
+  ["Chromatin marks", [["T2T_Encode_LOPeaks_22Rv1_H3K27ac", "H3K27 acetylation peaks (22Rv1)", "intervals", "hs1"], ["T2T_Encode_Coverage_22Rv1_H3K27ac", "H3K27 acetylation signal (22Rv1)", "signal", "hs1"], ["wgEncodeReg4MarkH3k27acAllBrain", "H3K27 acetylation, brain", "signal", "hg38"], ["wgEncodeReg4MarkH3k4me3AllBrain", "H3K4 trimethylation, brain", "signal", "hg38"], ["epicV2illuminaMethylation", "DNA methylation probes (EPIC v2)", "intervals", "hg38"], ["hmaSummaryUnmethylated", "Unmethylated regions", "intervals", "hg38"]]],
+  ["RNA", [["rnaseq_default", "RNA-seq (CHM13)", "signal", "hs1"], ["proseq_default_POS", "PRO-seq, forward", "signal", "hs1"], ["proseq_default_NEG", "PRO-seq, reverse", "signal", "hs1"], ["gtexCovWholeBlood", "GTEx RNA-seq, whole blood", "signal", "hg38"], ["gtexCovBrainCortex", "GTEx RNA-seq, brain cortex", "signal", "hg38"], ["gtexCovLiver", "GTEx RNA-seq, liver", "signal", "hg38"], ["gtexCovMuscleSkeletal", "GTEx RNA-seq, skeletal muscle", "signal", "hg38"]]],
+  ["Variation", [["clinvarMain", "ClinVar variants", "intervals", "hg38"], ["clinvarCnv", "ClinVar large changes", "intervals", "hg38"], ["dbSnp155Common", "Common variants (dbSNP 155)", "intervals", "hg38"], ["omimAvSnp", "OMIM alleles", "intervals", "hg38"], ["hprc2v21Sv", "Structural variants (HPRC)", "intervals", "hs1"], ["sedefSegDups", "Segmental duplications", "intervals", "hs1"], ["t2tRepeatMasker", "Repeats", "intervals", "hs1"]]],
+  ["Sequence", [["gc5Base", "GC %", "signal", "hs1"], ["phyloP241wayBW", "Conservation, 241 mammals", "signal", "hg38"], ["umap100Quantitative", "Mappability (100-mers)", "signal", "hs1"], ["censat", "Centromere satellites", "intervals", "hs1"], ["microsatellites_AT", "AT microsatellites", "signal", "hs1"]]],
+  ["Motifs", [[MOTIF_TRACK, "RNA-binding protein motifs", "intervals", "local"], ["motif:CANNTG", "E-box · CANNTG", "intervals", "local"], ["motif:TATAWAWR", "TATA box · TATAWAWR", "intervals", "local"], ["motif:GGGNGGGNGGGNGGG", "G-quadruplex", "intervals", "local"], ["motif:AATAAA", "Poly(A) signal · AATAAA", "intervals", "local"]]],
+];
+const TRACK_PICKS = TRACK_GROUPS.flatMap(([, list]) => list);
+const pickOf = id => TRACK_PICKS.find(item => item[0] === id);
+const TRACK_COLORS = ["#6aaef5", "#3fc78f", "#d99a1c", "#c87bd6", "#e2687f", "#5ccfd0", "#b9b86a", "#e2924d"];
+const trackCache = new Map(), bridgeCache = new Map(), chainCache = new Map();
+const OTHER_GENOMES = { hg38: { chain: "t2tHg38LiftOver", name: "GRCh38" }, hg19: { chain: "t2tHg19LiftOver", name: "GRCh37" } };
+// A rough place to look on the older genome, from UCSC's chain for this part of the chromosome.
+async function roughPlace(assembly, chrom, from, to) {
+  const key = `${assembly}:${chrom}:${Math.floor(from / 5e6)}`;
+  if (!chainCache.has(key)) chainCache.set(key, drawerJson(`https://api.genome.ucsc.edu/getData/track?genome=hs1;track=${OTHER_GENOMES[assembly].chain};chrom=chr${chrom};start=${Math.floor(from / 5e6) * 5e6};end=${Math.floor(from / 5e6) * 5e6 + 5e6}`).then(answer => answer[OTHER_GENOMES[assembly].chain] || []).catch(() => []));
+  const chains = await chainCache.get(key), middle = (from + to) / 2;
+  const chain = chains.filter(item => item.chromStart <= middle && item.chromEnd >= middle).sort((a, b) => b.chainScore - a.chainScore)[0] || chains[0];
+  if (!chain) throw new Error("No chain to the older genome here");
+  const at = place => chain.qStart + (place - chain.chromStart) * (chain.qEnd - chain.qStart) / Math.max(1, chain.chromEnd - chain.chromStart);
+  return { chrom: String(chain.qName).replace(/^chr/, ""), from: at(from), to: at(to) };
+}
+/**
+ * Where a stretch of this genome sits on an older one, found by matching 30-base words, so that features come back in T2T coordinates.
+ * Returns { chrom, start, end, anchors } where each anchor is [place here, place there].
+ */
+async function assemblyBridge(assembly, chrom, want, until) {
+  const block = 100_000, from = Math.floor(want / block) * block, to = Math.max(from + block, Math.ceil(until / block) * block);
+  const key = `${assembly}:${chrom}:${from}-${to}`;
+  if (bridgeCache.has(key)) return bridgeCache.get(key);
+  const work = (async () => {
+    const rough = await roughPlace(assembly, chrom, from, to), margin = Math.max(20_000, (to - from) * .05);
+    const low = Math.max(0, Math.round(Math.min(rough.from, rough.to) - margin)), high = Math.round(Math.max(rough.from, rough.to) + margin);
+    if (high - low > 1_200_000) throw new Error("Too wide to line up with the older genome");
+    const [here, there] = await Promise.all([fetchTranscriptRange(chrom, from, to).then(text => text.toUpperCase()), olderSequence(assembly, rough.chrom, low, high)]);
+    const step = Math.max(300, Math.round((to - from) / 250)), anchors = [];
+    for (let at = 0; at + 30 <= here.length; at += step) {
+      const word = here.slice(at, at + 30); if (/N/.test(word)) continue;
+      const found = there.dna.indexOf(word); if (found < 0 || there.dna.indexOf(word, found + 1) >= 0) continue;
+      anchors.push([from + at, low + found]);
+    }
+    if (anchors.length < 3) throw new Error("This stretch could not be lined up with " + OTHER_GENOMES[assembly].name);
+    const shifts = anchors.map(([mine, theirs]) => theirs - mine).sort((a, b) => a - b), middle = shifts[shifts.length >> 1];
+    const kept = anchors.filter(([mine, theirs]) => Math.abs(theirs - mine - middle) < 50_000);
+    return { chrom: rough.chrom, start: Math.max(0, kept[0][1] - 2000), end: kept.at(-1)[1] + 2000, anchors: kept };
+  })();
+  bridgeCache.set(key, work); while (bridgeCache.size > 12) bridgeCache.delete(bridgeCache.keys().next().value);
+  work.catch(() => bridgeCache.delete(key));
+  return work;
+}
+// Between the genomes, by the nearest anchor on either side. `side` 1 reads the older genome's column, 0 this one's.
+function nearestAnchor(bridge, place, side) {
+  const list = bridge.anchors; let low = 0, high = list.length - 1;
+  while (low < high) { const middle = (low + high) >> 1; if (list[middle][side] < place) low = middle + 1; else high = middle; }
+  const after = list[low], before = list[Math.max(0, low - 1)];
+  return Math.abs(after[side] - place) <= Math.abs(place - before[side]) ? after : before;
+}
+const placeHere = (bridge, there) => { const near = nearestAnchor(bridge, there, 1); return Math.round(there - (near[1] - near[0])); };
+const placeThere = (bridge, here) => { const near = nearestAnchor(bridge, here, 0); return Math.round(here + (near[1] - near[0])); };
+const trackLists = { hs1: null, hg38: null }; let openGroup = "", trackTimer = 0, trackAbort = null;
+function restoreTracks() {
+  try { const list = JSON.parse(localStorage.getItem(TRACK_STORE) || "[]"); return Array.isArray(list) ? list.filter(item => item?.id && item.label && item.source !== "file").map(item => { const pick = pickOf(item.id); return { ...item, key: item.key || item.id, source: item.source || (pick?.[3] === "local" ? "local" : "ucsc"), assembly: item.assembly || (pick && pick[3] !== "local" ? pick[3] : item.id.startsWith("motif:") || item.id === MOTIF_TRACK ? undefined : TRACK_GENOME), height: clamp(Number(item.height) || 44, 24, 180) }; }) : []; } catch { return []; }
+}
+function persistTracks() { try { localStorage.setItem(TRACK_STORE, JSON.stringify(state.tracks.filter(track => track.source !== "file").map(({ id, key, label, kind, height, about, assembly, source, ownHeight }) => ({ id, key, label, kind, height, about, assembly, source, ownHeight })))); } catch { /* This browser keeps nothing. */ } }
+function setTrackDrawer(open) {
+  const panel = document.querySelector("#tracks"); state.trackPanelOpen = open; panel.hidden = !open;
+  document.querySelector("#tracks-toggle")?.setAttribute("aria-expanded", String(open));
   const reserved = open ? state.trackPanelHeight : 0;
   document.documentElement.style.setProperty("--track-reserved", `${reserved}px`);
   contextEl.style.bottom = `${reserved + 16}px`;
+  if (open) { panel.style.height = `${state.trackPanelHeight}px`; if (state.viewMode !== "map") setViewMode("map"); void trackCatalog().catch(() => {}); renderTracks(); refreshTracks(); }
   if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight);
-  if (open) panel.style.height = `${state.trackPanelHeight}px`;
   draw();
 }
-function trackRecords(payload, table) { const value = payload?.[table] ?? payload?.data?.[table] ?? payload?.records ?? []; return Array.isArray(value) ? value : []; }
-function renderExperimentalTracks() {
-  const list = document.querySelector("#track-list"), header = document.querySelector("#track-assembly"); list.replaceChildren();
-  header.textContent = state.focus && state.view ? `${state.data.assemblyName} · chr${state.focus.name} · synchronized interval` : "Focus a chromosome to load regional data";
-  if (!state.experimentalTracks.length) { const empty = document.createElement("div"); empty.className = "track-empty"; empty.textContent = "No enabled tracks. Add a UCSC database track or a UCSC public track-hub track."; list.append(empty); return; }
-  state.experimentalTracks.forEach((track, index) => {
-    const row = document.createElement("article"); row.className = "track-row"; row.style.minHeight = `${track.height + 16}px`;
-    const aside = document.createElement("aside"), enabled = document.createElement("input"), name = document.createElement("strong"), provenance = document.createElement("small");
-    enabled.type = "checkbox"; enabled.checked = track.enabled; enabled.setAttribute("aria-label", `Enable ${track.name}`); enabled.onchange = () => { track.enabled = enabled.checked; persistExperimentalTracks(); if (!state.experimentalTracks.some(item => item.enabled)) setExperimentalPanel(false); renderExperimentalTracks(); draw(); };
-    name.textContent = track.name; name.style.color = track.color; name.title = `${track.accession || "UCSC API"} · ${track.assembly} · ${track.method || "UCSC regional data"}${track.tissue ? ` · ${track.tissue}` : ""}`;
-    const data = state.trackData.get(track.id); provenance.textContent = `${track.type} · ${track.assembly} · ${track.accession || "UCSC REST"}${track.tissue ? ` · ${track.tissue}` : ""}${track.method ? ` · ${track.method}` : ""}${data?.error ? ` · ${data.error}` : ""}`;
-    const button = (label, title, action, disabled = false) => { const item = document.createElement("button"); item.className = "tool"; item.type = "button"; item.textContent = label; item.title = title; item.disabled = disabled; item.onclick = action; return item; };
-    aside.append(enabled, name, provenance, button("↑", "Move up", () => moveExperimentalTrack(index, -1), index === 0), button("↓", "Move down", () => moveExperimentalTrack(index, 1), index === state.experimentalTracks.length - 1), button("−", "Smaller", () => resizeExperimentalTrack(track, -16)), button("+", "Larger", () => resizeExperimentalTrack(track, 16)), button("×", "Remove", () => { state.experimentalTracks = state.experimentalTracks.filter(item => item !== track); state.trackData.delete(track.id); persistExperimentalTracks(); renderExperimentalTracks(); if (!state.experimentalTracks.some(item => item.enabled)) setExperimentalPanel(false); }));
-    const plot = document.createElement("canvas"); plot.style.height = `${track.height}px`; plot.setAttribute("aria-label", `${track.name} genomic track`); row.append(aside, plot); list.append(row); drawExperimentalTrack(plot, track, data);
+// UCSC's own list of what it serves. The T2T list is small enough to keep for a week; the much larger GRCh38 one is fetched when a search needs it.
+async function trackCatalog(assembly = TRACK_GENOME) {
+  if (trackLists[assembly]) return trackLists[assembly];
+  if (assembly === TRACK_GENOME) { try { const kept = JSON.parse(localStorage.getItem(TRACK_LIST_STORE) || "null"); if (kept?.list?.length && Date.now() - kept.at < 7 * 86_400_000) { trackLists[assembly] = kept.list; renderTrackSearch(); return kept.list; } } catch { /* Asked for again. */ } }
+  const answer = await drawerJson(`https://api.genome.ucsc.edu/list/tracks?genome=${assembly}`);
+  const list = catalogFrom(answer, assembly).map(item => ({ ...item, assembly }));
+  trackLists[assembly] = list;
+  if (assembly === TRACK_GENOME) { try { localStorage.setItem(TRACK_LIST_STORE, JSON.stringify({ at: Date.now(), list })); } catch { /* Fetched again next time. */ } }
+  renderTrackSearch(); return list;
+}
+// One of the ready-made picks, or any track id, as a row.
+function trackFrom(id, label, kind, assembly) {
+  const pick = pickOf(id) || [id, label || id, kind || "intervals", assembly || TRACK_GENOME];
+  const [, name, shape, genome] = pick, local = genome === "local";
+  return { key: local ? id : `${genome}:${id}`, id, label: name, kind: shape, source: local ? "local" : "ucsc", assembly: local ? undefined : genome,
+    about: local ? (id === MOTIF_TRACK ? "RNA-binding protein motifs, matched in this browser" : `${id.replace(/^motif:/, "")} matched in this browser`) : `UCSC ${genome} · ${id}` };
+}
+// One steady colour per protein, so the same binder looks the same wherever it turns up.
+const motifColorCache = new Map();
+function motifColor(name) {
+  if (motifColorCache.has(name)) return motifColorCache.get(name);
+  let hash = 0; for (const letter of String(name)) hash = (hash * 31 + letter.charCodeAt(0)) % 360;
+  const color = `hsl(${hash} 68% ${themeName === "light" ? 42 : 64}%)`; motifColorCache.set(name, color); return color;
+}
+const trackHeightFor = kind => kind === "genes" ? 58 : kind === "signal" ? 40 : 44;
+function addTrack(entry) {
+  if (state.tracks.some(track => track.key === entry.key)) return;
+  state.tracks.push({ height: trackHeightFor(entry.kind), ...entry }); persistTracks();
+  if (state.trackPanelOpen) { renderTracks(); refreshTracks(); } else setTrackDrawer(true);
+}
+function moveTrack(index, step) { const to = index + step; if (to < 0 || to >= state.tracks.length) return; const [moved] = state.tracks.splice(index, 1); state.tracks.splice(to, 0, moved); persistTracks(); renderTracks(); }
+function removeTrack(key) { state.tracks = state.tracks.filter(track => track.key !== key); persistTracks(); renderTracks(); refreshTracks(); }
+function renderTracks() {
+  const quick = document.querySelector("#tracks-quick"), rows = document.querySelector("#tracks-rows"); if (!quick || !rows) return;
+  quick.replaceChildren(...TRACK_GROUPS.map(([name, list]) => {
+    const count = list.filter(([id]) => state.tracks.some(track => track.key === trackFrom(id).key)).length;
+    const chip = document.createElement("button"); chip.type = "button"; chip.className = `tracks-chip${openGroup === name ? " open" : ""}${count ? " on" : ""}`; chip.textContent = count ? `${name} · ${count}` : name;
+    chip.onclick = () => { openGroup = openGroup === name ? "" : name; renderTracks(); };
+    return chip; }));
+  renderTrackMenu();
+  rows.replaceChildren();
+  if (!state.tracks.length) { const empty = document.createElement("div"); empty.className = "tracks-empty"; empty.textContent = "Pick a track above, search UCSC’s T2T tracks, or drop a BED, bedGraph, GFF, WIG or VCF file here."; rows.append(empty); return; }
+  state.tracks.forEach((track, index) => {
+    track.color = TRACK_COLORS[index % TRACK_COLORS.length];
+    const row = document.createElement("article"); row.className = "track"; row.draggable = true; row.dataset.index = String(index);
+    const aside = document.createElement("aside"), name = document.createElement("strong"), readout = document.createElement("small");
+    name.textContent = track.label; name.style.color = track.color; name.title = track.about || track.id; readout.textContent = track.about || track.id;
+    const plot = document.createElement("div"); plot.className = "track-plot";
+    const art = document.createElement("canvas"); art.setAttribute("aria-label", `${track.label} track`); art.style.height = `${track.height}px`;
+    const handle = document.createElement("span"); handle.className = "track-grip"; handle.textContent = "⠿"; handle.title = "Drag to reorder";
+    const sizer = document.createElement("div"); sizer.className = "track-sizer"; sizer.title = "Drag to make this row taller or shorter";
+    const tools = document.createElement("div"); tools.className = "track-tools";
+    const tool = (label, title, action, off) => { const button = document.createElement("button"); button.type = "button"; button.textContent = label; button.title = title; button.disabled = off; button.onclick = action; return button; };
+    tools.append(tool("↑", "Move up", () => moveTrack(index, -1), index === 0), tool("↓", "Move down", () => moveTrack(index, 1), index === state.tracks.length - 1), tool("×", `Remove ${track.label}`, () => removeTrack(track.key)));
+    aside.append(handle, name, readout); plot.append(art, tools, sizer); row.append(aside, plot); rows.append(row);
+    track.element = art; track.readout = readout; track.row = row;
+    // Reordering and resizing follow the pointer on the window, so a drag keeps working wherever the pointer goes.
+    const dragging = (start, onMove, onDone) => {
+      start.preventDefault(); try { start.target.setPointerCapture?.(start.pointerId); } catch { /* A capture is a nicety, not a need. */ }
+      const move = step => onMove(step), up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); onDone(); };
+      addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+    };
+    handle.onpointerdown = start => {
+      let target = index; row.classList.add("dragging");
+      dragging(start, step => {
+        const others = [...rows.children], over = others.findIndex(other => { const box = other.getBoundingClientRect(); return step.clientY >= box.top && step.clientY <= box.bottom; });
+        for (const other of others) other.classList.remove("over");
+        if (over >= 0) { target = over; if (others[over] !== row) others[over].classList.add("over"); }
+      }, () => {
+        row.classList.remove("dragging"); for (const other of rows.children) other.classList.remove("over");
+        if (target !== index) { const [moved] = state.tracks.splice(index, 1); state.tracks.splice(target, 0, moved); persistTracks(); }
+        renderTracks();
+      });
+    };
+    sizer.onpointerdown = start => {
+      const startY = start.clientY, startHeight = track.height;
+      dragging(start, step => { track.height = clamp(Math.round(startHeight + step.clientY - startY), 18, 420); track.ownHeight = true; art.style.height = `${track.height}px`; track.laneStamp = ""; paintTracks(); }, () => persistTracks());
+    };
+    art.onpointermove = event => { track.hovering = true; const hit = trackHitAt(track, event); if (hit) readout.textContent = trackHitText(track, hit); else trackSummary(track); };
+    art.onpointerleave = () => { track.hovering = false; trackSummary(track); };
+    art.onclick = event => { const hit = trackHitAt(track, event); if (hit && state.focus) selectTrackFeature(track, hit.record, event.shiftKey); };
   });
+  paintTracks();
 }
-function resizeExperimentalTrack(track, amount) { track.height = Math.max(42, Math.min(180, track.height + amount)); persistExperimentalTracks(); renderExperimentalTracks(); }
-function moveExperimentalTrack(index, amount) { const target = index + amount; if (target < 0 || target >= state.experimentalTracks.length) return; [state.experimentalTracks[index], state.experimentalTracks[target]] = [state.experimentalTracks[target], state.experimentalTracks[index]]; persistExperimentalTracks(); renderExperimentalTracks(); }
-function drawExperimentalTrack(element, track, data) {
-  const width = element.clientWidth || 640, height = track.height, dpr = Math.min(devicePixelRatio || 1, 2); element.width = Math.round(width * dpr); element.height = Math.round(height * dpr);
-  const p = element.getContext("2d"); p.setTransform(dpr, 0, 0, dpr, 0, 0); p.clearRect(0, 0, width, height); p.fillStyle = themeName === "light" ? "#f0f3f5" : "#0b1218"; p.fillRect(0, 0, width, height);
-  const bounds = state.focus && state.view ? state.view.visibleBounds() : null; if (!bounds || bounds.maxX <= bounds.minX) { p.fillStyle = "#9ba8b2"; p.font = "11px system-ui"; p.fillText("Focus a chromosome to inspect regional data", 8, height / 2 + 4); return; }
-  p.strokeStyle = themeName === "light" ? "#adb9c0" : "#34424b"; p.beginPath(); p.moveTo(0, height - 1); p.lineTo(width, height - 1); p.stroke();
-  if (data?.error) { p.fillStyle = "#c58278"; p.font = "10px system-ui"; p.fillText(data.error.slice(0, 180), 7, height / 2 + 4); return; }
-  if (!data?.records) { p.fillStyle = "#9ba8b2"; p.font = "11px system-ui"; p.fillText("Loading visible interval…", 7, height / 2 + 4); return; }
-  const xAt = bp => (bp - bounds.minX) / (bounds.maxX - bounds.minX) * width, records = data.records.filter(record => Number(record.chromEnd ?? record.end) > bounds.minX && Number(record.chromStart ?? record.start) < bounds.maxX); p.fillStyle = track.color; p.strokeStyle = track.color;
-  if (track.type === "signal") {
-    const lowByPixel = new Float32Array(Math.ceil(width)), highByPixel = new Float32Array(Math.ceil(width)); lowByPixel.fill(Infinity); highByPixel.fill(-Infinity); let low = Infinity, high = -Infinity;
-    for (const record of records) { const start = Number(record.chromStart ?? record.start), end = Number(record.chromEnd ?? record.end), value = Number(record.value ?? record.score); if (!Number.isFinite(start + end + value)) continue; low = Math.min(low, value); high = Math.max(high, value); const left = Math.max(0, Math.floor(xAt(start))), right = Math.min(lowByPixel.length - 1, Math.max(left, Math.floor(xAt(end)))); for (let bin = left; bin <= right; bin++) { lowByPixel[bin] = Math.min(lowByPixel[bin], value); highByPixel[bin] = Math.max(highByPixel[bin], value); } }
-    const span = Math.max(1e-9, high - Math.min(0, low)); p.beginPath(); for (let x = 0; x < lowByPixel.length; x++) if (Number.isFinite(lowByPixel[x])) { const top = height - 4 - (highByPixel[x] - Math.min(0, low)) / span * (height - 12), bottom = height - 4 - (lowByPixel[x] - Math.min(0, low)) / span * (height - 12); p.rect(x, top, 1, Math.max(1, bottom - top)); } p.fill();
-    p.fillStyle = themeName === "light" ? "#34444d" : "#c0cbd0"; p.font = "9px system-ui"; p.fillText(Number.isFinite(low) ? `signal envelope per screen pixel · source range ${low.toPrecision(3)}–${high.toPrecision(3)}` : "No numeric signal values returned", 5, 10);
-  } else if (track.type === "variant") {
-    for (const r of records) { const x = xAt(Number(r.chromStart ?? r.start)); if (!Number.isFinite(x)) continue; p.beginPath(); p.moveTo(x, 3); p.lineTo(x - 4, height - 5); p.lineTo(x + 4, height - 5); p.closePath(); p.fill(); }
-  } else if (track.type === "heatmap") {
-    const bins = Math.max(1, Math.ceil(width / 5)), counts = new Uint32Array(bins); for (const r of records) { const a = Math.max(0, Math.floor(xAt(Number(r.chromStart ?? r.start)) / width * bins)), b = Math.min(bins - 1, Math.floor(xAt(Number(r.chromEnd ?? r.end)) / width * bins)); for (let i = a; i <= b; i++) counts[i]++; }
-    const max = Math.max(1, ...counts); for (let i = 0; i < bins; i++) if (counts[i]) { p.globalAlpha = .12 + .8 * counts[i] / max; p.fillRect(i * width / bins, 2, Math.ceil(width / bins), height - 4); } p.globalAlpha = 1; p.fillStyle = themeName === "light" ? "#34444d" : "#c0cbd0"; p.font = "9px system-ui"; p.fillText("interval count per screen bin · annotation density", 5, 10);
-  } else if (track.type === "interaction") {
-    const linked = records.filter(r => Number.isFinite(Number(r.end2 ?? r.chromEnd2))); for (const r of linked) { const x1 = xAt(Number(r.start ?? r.chromStart)), x2 = xAt(Number(r.end2 ?? r.chromEnd2)); p.beginPath(); p.moveTo(x1, height - 4); p.quadraticCurveTo((x1 + x2) / 2, 2, x2, height - 4); p.stroke(); }
-    if (!linked.length) { p.fillStyle = "#9ba8b2"; p.font = "10px system-ui"; p.fillText("Response has no second-locus fields", 5, height / 2 + 4); }
-  } else {
-    const lanes = [], laneCount = 4, laneH = (height - 8) / laneCount; p.beginPath(); for (const r of records) { const start = Number(r.chromStart ?? r.start), end = Number(r.chromEnd ?? r.end); if (!Number.isFinite(start + end)) continue; const left = xAt(start), right = xAt(end); let lane = lanes.findIndex(edge => edge <= left); if (lane < 0) lane = 0; lanes[lane] = right; p.rect(left, 3 + lane * laneH, Math.max(2, right - left), laneH - 1); } p.fill();
+// A feature clicked in a row becomes the ordinary genomic selection, so it is lit on the map and the sequence panel can act on it.
+// A feature clicked in the drawer is marked on the map itself, so a 7-base motif is still visible at any zoom.
+function paintTrackPick() {
+  const pick = state.trackPick, selection = state.sequenceSelection;
+  if (!pick || !selection || !state.focus || !state.view || selection.chr !== state.focus.name) return;
+  if (Math.round(pick.start) !== selection.start || Math.round(pick.end) !== selection.end) { state.trackPick = null; return; }
+  const bounds = state.view.visibleBounds();
+  if (pick.end < bounds.minX || pick.start > bounds.maxX) return;
+  const a = state.view.worldToScreen({ x: pick.start, y: 0 }), b = state.view.worldToScreen({ x: pick.end, y: 0 });
+  const far = state.view.worldToScreen({ x: pick.start + Math.max(1000, pick.end - pick.start), y: 0 });
+  const run = Math.hypot(far.x - a.x, far.y - a.y) || 1, along = { x: (far.x - a.x) / run, y: (far.y - a.y) / run };
+  const normal = { x: -along.y, y: along.x };
+  const span = Math.hypot(b.x - a.x, b.y - a.y), pad = Math.max(0, (6 - span) / 2), reach = 46;
+  const from = { x: a.x - along.x * pad, y: a.y - along.y * pad }, to = { x: b.x + along.x * pad, y: b.y + along.y * pad };
+  const corner = (point, depth) => ({ x: point.x + normal.x * depth, y: point.y + normal.y * depth });
+  ctx.save();
+  ctx.beginPath();
+  const p1 = corner(from, -reach), p2 = corner(to, -reach), p3 = corner(to, reach), p4 = corner(from, reach);
+  ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y); ctx.closePath();
+  ctx.fillStyle = "#54F1D23a"; ctx.fill();
+  ctx.strokeStyle = "#54F1D2"; ctx.lineWidth = 1.5; ctx.stroke();
+  const label = selection.label || "";
+  if (label) {
+    const head = corner({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, -reach - 8);
+    ctx.font = "600 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    const width = ctx.measureText(label).width + 10;
+    ctx.fillStyle = "#0b1a24e0"; ctx.fillRect(head.x - width / 2, head.y - 15, width, 15);
+    ctx.fillStyle = "#54F1D2"; ctx.fillText(label, head.x, head.y - 2);
   }
-  p.fillStyle = themeName === "light" ? "#52616a" : "#aab7c0"; p.font = "9px system-ui"; p.textAlign = "right"; p.fillText(`${records.length.toLocaleString()} records · ${data.assembly} · 0-based half-open`, width - 5, height - 4); p.textAlign = "left";
+  ctx.restore();
 }
-let trackRefreshTimer = 0, trackRequestController = null, lastUCSCRequestAt = 0;
-function scheduleExperimentalTrackRefresh() {
-  if (!state.trackPanelOpen || state.viewMode !== "map" || !state.experimentalTracks.some(track => track.enabled) || !state.focus || !state.view) return;
-  const bounds = state.view.visibleBounds(), span = Math.max(1, bounds.maxX - bounds.minX), tile = Math.max(100_000, Math.min(1_000_000, Math.ceil(span / 4 / 100_000) * 100_000)), start = Math.max(0, Math.floor(Math.max(0, bounds.minX) / tile) * tile), end = Math.min(state.focus.length, Math.max(start + 1, Math.ceil(Math.max(1, bounds.maxX) / tile) * tile)), key = `${state.focus.name}:${start}:${end}:${tile}:${state.experimentalTracks.filter(t => t.enabled).map(t => `${t.id}/${t.assembly}/${t.table}/${t.hubUrl}`).join("|")}`;
-  if (key === state.trackRequestKey) return;
-  state.trackRequestKey = key; clearTimeout(trackRefreshTimer); trackRequestController?.abort(); trackRequestController = new AbortController(); const signal = trackRequestController.signal;
-  for (const t of state.experimentalTracks.filter(item => item.enabled)) { const previous = state.trackData.get(t.id); state.trackData.set(t.id, { key, records: previous?.records || null, tiles: previous?.tiles || [], assembly: t.assembly }); }
-  renderExperimentalTracks();
-  trackRefreshTimer = setTimeout(async () => {
-    const chromosome = `chr${state.focus.name}`;
-    for (const track of state.experimentalTracks.filter(t => t.enabled)) {
-      const resultKey = `${key}:${track.id}`; if (state.trackData.get(track.id)?.key === resultKey) continue;
-      if (track.assembly !== "hs1") { state.trackData.set(track.id, { key: resultKey, records: [], assembly: track.assembly, error: `${track.assembly} is incompatible with the active T2T-CHM13v2.0 view; no validated mapping is configured.` }); continue; }
-      if (span > 5_000_000) { state.trackData.set(track.id, { key: resultKey, records: [], assembly: "hs1", error: "Zoom into a region of 5 Mb or less for bounded regional retrieval." }); continue; }
-      if (signal.aborted || state.trackRequestKey !== key) return;
-      const wait = Math.max(0, 1000 - (performance.now() - lastUCSCRequestAt)); if (wait) await new Promise(resolve => setTimeout(resolve, wait));
-      if (signal.aborted || state.trackRequestKey !== key) return;
-      try { lastUCSCRequestAt = performance.now(); const payload = await state.providers.get("ucsc").interval("hs1", track.table, chromosome, start, end, signal, track.hubUrl || ""); if (signal.aborted || state.trackRequestKey !== key) return; const records = trackRecords(payload, track.table).filter(r => Number.isFinite(Number(r.chromStart ?? r.start)) && Number.isFinite(Number(r.chromEnd ?? r.end))); if (Number(payload.itemsReturned) >= 1_000_000) { state.trackData.set(track.id, { key: resultKey, records: [], assembly: "hs1", error: "UCSC reached its 1,000,000 item response ceiling; zoom in for a complete regional result." }); continue; } const prior = state.trackData.get(track.id)?.tiles || [], tileKey = `${chromosome}:${start}:${end}`, tiles = [...prior.filter(tile => tile.key !== tileKey), { key: tileKey, start, end, records }].slice(-4), deduped = new Map(); for (const tile of tiles) for (const record of tile.records) deduped.set(`${record.chrom || chromosome}:${record.chromStart ?? record.start}:${record.chromEnd ?? record.end}:${record.name || record.value || record.score || ""}`, record); state.trackData.set(track.id, { key: resultKey, records: [...deduped.values()], tiles, assembly: "hs1", provenance: payload._provenance, error: deduped.size ? "" : "No matching interval records were returned for this region." }); }
-      catch (error) { if (!signal.aborted && state.trackRequestKey === key) state.trackData.set(track.id, { key: resultKey, records: [], assembly: "hs1", error: `Regional query failed: ${error.message}` }); }
+function selectTrackFeature(track, record, keepView) {
+  state.trackPick = record;
+  const start = Math.max(0, Math.round(record.start)), end = Math.max(start + 1, Math.round(record.end));
+  state.selectedFeature = null; state.activeEndpoint = null;
+  state.sequenceSelection = { chr: state.focus.name, assembly: state.data.assembly, start, end, kind: "dna", strand: record.strand === "+" || record.strand === "-" ? record.strand : null,
+    label: record.name || track.label, source: `${track.label} · ${track.source === "file" ? track.id : track.id} track` };
+  const bounds = state.view.visibleBounds();
+  if (!keepView && (start < bounds.minX || end > bounds.maxX)) showIntervalInMap([state.focus.name], start, end);
+  showSequenceActions(); paintTracks(); draw();
+}
+// Features can be thinner than a pixel, so a click takes the nearest one in the row it lands on.
+// Boxes are worked out here, when a pointer asks, instead of on every frame of a pan.
+function trackHitAt(track, event) {
+  const layout = track.layout; if (!layout?.inView?.length) return null;
+  const box = track.element.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
+  const lane = track.kind === "signal" ? -1 : Math.floor((y - 2) / layout.laneHeight);
+  const xOf = layout.xOf;
+  let best = null, bestScore = Infinity;
+  for (const record of layout.inView) {
+    const recordLane = record.lane ?? 0; if (recordLane < 0) continue;
+    const rowGap = lane < 0 ? 0 : Math.abs(recordLane - lane); if (rowGap > 1) continue;
+    const left = xOf(record.start), right = Math.max(left + 1, xOf(record.end));
+    const gap = x < left ? left - x : x > right ? x - right : 0; if (gap > 5) continue;
+    const score = gap + rowGap * 6;
+    if (score < bestScore) { bestScore = score; best = { record, left, right, lane: recordLane }; }
+  }
+  return best;
+}
+// With nothing under the pointer the row says what it holds: for motifs, the proteins on screen, in their colours.
+function trackSummary(track) {
+  const readout = track.readout; if (!readout) return;
+  const seen = new Map(); for (const record of track.layout?.inView || []) if ((record.lane ?? 0) >= 0) seen.set(record.name, (seen.get(record.name) || 0) + 1);
+  const missing = track.layout?.dropped || 0;
+  if (track.id !== MOTIF_TRACK || !seen.size) { readout.textContent = `${track.about || track.id}${missing ? ` · ${missing.toLocaleString()} more do not fit here` : ""}`; return; }
+  const top = [...seen].sort((a, b) => b[1] - a[1]).slice(0, 6), missed = track.layout?.dropped || 0;
+  const chip = (name, text, colour) => { const item = document.createElement("button"); item.type = "button"; item.className = `track-dot${track.only === name ? " only" : ""}`; item.style.color = colour; item.textContent = text;
+    item.onclick = () => { track.only = track.only === name ? null : name; paintTracks(); trackSummary(track); }; return item; };
+  readout.replaceChildren(...top.map(([name, count]) => chip(name, `${name} ${count}`, motifColor(name))),
+    ...(track.only ? [chip(track.only, "show all", "")] : []), ...(missed ? [Object.assign(document.createElement("span"), { className: "track-dot more", textContent: `${missed.toLocaleString()} more do not fit · drag the drawer taller or pick one protein` })] : []));
+}
+function trackHitText(track, { record }) {
+  const motif = record.k === undefined ? null : track.cache?.table?.[record.k];
+  const about = motif ? `${motif.p.join(", ")} · ${motif.s} · ${motif.t}` : record.about;
+  const size = record.end - record.start, where = `chr${state.focus.name}:${(record.start + 1).toLocaleString()}–${record.end.toLocaleString()}`;
+  return [about || record.name, Number.isFinite(record.value) && !record.name ? `value ${record.value}` : "", record.strand, where, size > 1 ? `${size.toLocaleString()} bp` : ""].filter(Boolean).join(" · ");
+}
+/**
+ * Which stretch to ask for. Far more than the view, snapped to a grid, so panning and zooming inside it need no request at all.
+ * The widest a track can be read at all is its own limit: per-base signal is heavy, plain features are not.
+ */
+function trackWindow(track, bounds, length) {
+  const span = Math.max(1, bounds.maxX - bounds.minX), local = track.source === "local";
+  const limit = local ? (track.id === MOTIF_TRACK ? 120_000 : 400_000) : track.kind === "signal" ? 300_000 : 5_000_000;
+  if (span > limit) return null;
+  const least = local ? (track.id === MOTIF_TRACK ? 30_000 : 50_000) : track.kind === "signal" ? 25_000 : 200_000;
+  // A track from another genome is lined up by sequence, which only works over a stretch short enough to fetch and match.
+  const ceiling = Math.min(track.maxWindow ?? Infinity, track.assembly && track.assembly !== TRACK_GENOME ? (track.kind === "signal" ? 60_000 : 300_000) : limit);
+  const size = Math.min(limit, ceiling, Math.max(least, 2 ** Math.ceil(Math.log2(span * 4))));
+  const from = Math.max(0, Math.floor(bounds.minX / size) * size), to = Math.min(length, Math.floor((bounds.maxX - 1) / size) * size + size);
+  return [from, Math.max(to, from + size)];
+}
+// An answer already in hand that covers this stretch, whatever window it was fetched for.
+function cachedWindow(track, chrom, from, to) {
+  for (const value of trackCache.values()) if (value.track === track.key && value.chrom === chrom && value.from <= from && value.to >= to) return value;
+  return null;
+}
+const widthWords = span => span >= 1e6 ? `${(span / 1e6).toFixed(2)} Mb` : span >= 1000 ? `${Math.round(span / 1000)} kb` : `${Math.round(span)} bp`;
+// The row's own left and right edges, read back through the map's camera, so a feature sits under the same place on the map.
+function trackBounds(plot) {
+  const wide = state.view.visibleBounds(), map = canvas.getBoundingClientRect(), rect = plot.getBoundingClientRect(), y = canvas.clientHeight / 2;
+  const left = state.view.screenToWorld({ x: rect.left - map.left, y }).x, right = state.view.screenToWorld({ x: rect.right - map.left, y }).x;
+  const span = Math.abs(right - left);
+  if (!Number.isFinite(span) || span < (wide.maxX - wide.minX) * .25) return { minX: wide.minX, maxX: wide.maxX, turned: true };
+  return { minX: Math.min(left, right), maxX: Math.max(left, right), flip: left > right };
+}
+/**
+ * Rows are drawn straight from the records in hand, every frame the map draws. The work per frame is only what is on screen,
+ * because each window's rows are worked out once (below) rather than at every draw.
+ */
+function paintTracks() {
+  if (!state.trackPanelOpen) return;
+  drawTracksNow();
+}
+// Rows for a whole window, in genome coordinates, redone only when the scale changes by a factor of two or the data does.
+// A frame spends at most a few milliseconds on this; a row that misses out keeps the rows it had and is done next frame.
+let laneBudget = 0;
+function laneLayout(track, records, bounds) {
+  if (!records.length || track.kind === "signal") return;
+  const width = Math.max(1, track.element.clientWidth), perPixel = (bounds.maxX - bounds.minX) / width;
+  const step = 2 ** Math.round(Math.log2(Math.max(1e-6, perPixel)));
+  const height = track.height, laneHeight = track.kind === "genes" ? 15 : 14, limit = Math.max(1, Math.floor((height - 2) / laneHeight));
+  const stamp = `${step}:${limit}:${records.length}:${track.only || ""}`;
+  if (track.laneStamp === stamp && track.laneRecords === records) return;
+  if (performance.now() > laneBudget && track.laneRecords === records) { scheduleDraw(); return; }
+  track.laneStamp = stamp; track.laneRecords = records;
+  assignLanes(records, { gap: 4 * step, least: 1.5 * step, limit, thin: records.length > 600 });
+}
+// Legends carry counts, so they are rebuilt once the view stops rather than on every frame of a pan.
+let summaryTimer = 0;
+function scheduleSummaries() {
+  clearTimeout(summaryTimer);
+  summaryTimer = setTimeout(() => { for (const track of state.tracks) if (track.summaryDue && !track.hovering && track.element?.isConnected) { track.summaryDue = false; trackSummary(track); } }, 140);
+}
+function drawTracksNow() {
+  const started = performance.now();
+  laneBudget = started + 5;
+  const where = document.querySelector("#tracks-where"); if (!where) return;
+  const first = state.tracks.find(track => track.element?.isConnected)?.element;
+  const bounds = state.viewMode === "map" && state.focus && state.view && first ? trackBounds(first) : null;
+  const label = bounds ? `chr${state.focus.name}:${(Math.max(0, Math.round(bounds.minX)) + 1).toLocaleString()}–${Math.round(bounds.maxX).toLocaleString()} · ${widthWords(bounds.maxX - bounds.minX)}${bounds.turned ? " · map is turned, so rows show the whole view" : ""}` : "Open a chromosome";
+  if (where.textContent !== label) where.textContent = label;
+  const muted = themeName === "light" ? "#6b7880" : "#8c99a3", line = themeName === "light" ? "#1b2a33" : "#e7edf2";
+  const picked = state.sequenceSelection, trackChoice = picked?.chr === state.focus?.name && picked?.kind === "dna" ? { start: picked.start, end: picked.end, exact: true } : null;
+  for (const track of state.tracks) {
+    if (!track.element?.isConnected) continue;
+    track.drawnBounds = bounds;
+    if (!bounds) { track.layout = drawTrack(track.element, { records: [], kind: track.kind, bounds: { minX: 0, maxX: 1 }, color: track.color, muted, line, height: track.height, note: "Open a chromosome to see this track" }); continue; }
+    const all = track.source === "file" ? track.byChrom.get(state.focus.name) || [] : track.cache?.records || [];
+    let records = all;
+    if (track.only) {
+      if (track.onlyFrom !== all || track.onlyName !== track.only) { track.onlyFrom = all; track.onlyName = track.only; track.onlyList = all.filter(record => record.name === track.only); }
+      records = track.onlyList;
     }
-    if (!signal.aborted && state.trackRequestKey === key) renderExperimentalTracks();
-  }, 150);
+    laneLayout(track, records, bounds);
+    if (track.source === "file" && track.longestOn !== state.focus.name) { track.longest = longestRecord(records); track.longestOn = state.focus.name; }
+    const longest = track.source === "file" ? track.longest : track.cache?.longest ?? Infinity;
+    // Anything that changes how the row looks, apart from where the view sits, goes in the stamp: a pan can reuse pixels, a change cannot.
+    const stamp = `${track.laneStamp}|${track.only || ""}|${trackChoice ? `${trackChoice.start}-${trackChoice.end}` : ""}|${state.trackPick ? `${state.trackPick.start}-${state.trackPick.end}` : ""}|${track.color}|${muted}|${track.height}`;
+    track.layout = drawTrack(track.element, { records, longest, kind: track.kind, bounds, color: track.color, muted, line, height: track.height, chosen: trackChoice, pick: state.trackPick, stamp, note: records.length ? "" : track.cache?.note || (track.source === "file" ? "Nothing on this chromosome" : "") });
+    track.summaryDue = true;
+    // A row grows once to fit its rows of features, so nothing is silently dropped.
+    const wanted = Math.min(140, track.layout.dropped ? 140 : 6 + track.layout.lanes * (track.layout.laneHeight || 11));
+    if (track.kind !== "signal" && !track.ownHeight && wanted > track.height + 2) { track.height = wanted; track.element.style.height = `${wanted}px`; track.laneStamp = ""; persistTracks(); track.layout = drawTrack(track.element, { records, longest, kind: track.kind, bounds, color: track.color, muted, line, height: wanted, chosen: trackChoice, pick: state.trackPick, stamp: `${stamp}|${wanted}` }); }
+  }
+  state.lastTrackDrawMs = performance.now() - started;
+  scheduleSummaries();
+}
+async function ucscTrackRecords(track, chrom, [from, to]) {
+  const assembly = track.assembly || TRACK_GENOME;
+  const bridge = assembly === TRACK_GENOME ? null : await assemblyBridge(assembly, chrom, from, to);
+  const where = bridge ? { chrom: bridge.chrom, from: placeThere(bridge, from) - 200, to: placeThere(bridge, to) + 200 } : { chrom, from, to };
+  const response = await fetch(`https://api.genome.ucsc.edu/getData/track?genome=${assembly};track=${encodeURIComponent(track.id)};chrom=chr${where.chrom};start=${Math.round(where.from)};end=${Math.round(where.to)};maxItemsOutput=30000`);
+  const answer = await response.json(); if (answer.error) throw new Error(String(answer.error).replace(/ for track=.*/, ""));
+  const value = answer[track.id], list = Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value).flat() : [];
+  const records = normalizeRecords(list);
+  records.full = list.length < 30_000;
+  if (!bridge) return records;
+  for (const record of records) { const start = placeHere(bridge, record.start); record.end = Math.max(start + 1, start + (record.end - record.start)); record.start = start; record.blocks = record.blocks?.map(([a, b]) => [placeHere(bridge, a), placeHere(bridge, b)]); }
+  const placed = records.sort((a, b) => a.start - b.start); placed.full = records.full; return placed;
+}
+const trackPending = new Map();
+function refreshTracks() {
+  if (!state.trackPanelOpen || !state.tracks.length || state.viewMode !== "map" || !state.focus || !state.view) return;
+  clearTimeout(trackTimer);
+  trackTimer = setTimeout(() => {
+    const bounds = state.view.visibleBounds(), chrom = state.focus.name, length = state.focus.length;
+    for (const track of state.tracks) {
+      if (track.source === "file") continue;
+      const window = trackWindow(track, bounds, length);
+      if (!window) { track.cache = { ...(track.cache || {}), note: `Zoom in to load ${track.label}` }; continue; }
+      const key = `${track.key}:${chrom}:${window[0]}-${window[1]}`; track.want = key;
+      if (track.cache?.key === key && !track.cache.partial) continue;
+      const kept = trackCache.get(key) || cachedWindow(track, chrom, window[0], window[1]);
+      if (kept) { track.cache = kept; continue; }
+      if (!track.cache?.records) track.cache = { note: "Loading…" };
+      // One request per window. Others that want the same answer wait for it, and nothing is thrown away when the view moves.
+      let work = trackPending.get(key);
+      if (!work) {
+        work = (async () => {
+          let table = null, records;
+          if (track.source === "local") {
+            const answer = await library("rbpSites", { dna: (await fetchTranscriptRange(chrom, window[0], window[1])).toUpperCase(), start: window[0], ...(track.id === MOTIF_TRACK ? {} : { only: track.id.replace(/^motif:/, "") }) });
+            records = answer.sites; table = answer.table;
+            if (track.id === MOTIF_TRACK) { const paints = table.map(motif => motifColor(motif.p[0])); for (const record of records) record.color = paints[record.k]; }
+          } else records = await ucscTrackRecords(track, chrom, window);
+          // An answer cut off at UCSC's item cap covers only part of the window: remember how far, and ask for less next time.
+          const whole = records.full !== false, reach = whole || !records.length ? window[1] : Math.max(window[0], ...records.map(record => record.end));
+          if (!whole) { track.maxWindow = Math.max(8000, Math.floor((window[1] - window[0]) / 2)); setTimeout(refreshTracks, 0); }
+          const value = { key, chrom, track: track.key, from: window[0], to: reach, records, table, longest: longestRecord(records), partial: !whole };
+          trackCache.set(key, value); while (trackCache.size > 32) trackCache.delete(trackCache.keys().next().value);
+          return value;
+        })().finally(() => trackPending.delete(key));
+        trackPending.set(key, work);
+      }
+      void work.then(value => { if (track.want === key) { track.cache = value; paintTracks(); } },
+        error => { if (track.want === key) { track.cache = { key, chrom, track: track.key, from: window[0], to: window[1], records: [], note: String(error.message || error).slice(0, 90) }; paintTracks(); } });
+    }
+    paintTracks();
+  }, 160);
+}
+function renderTrackMenu() {
+  const menu = document.querySelector("#tracks-menu"); if (!menu) return;
+  const group = TRACK_GROUPS.find(([name]) => name === openGroup);
+  if (!group) { menu.hidden = true; menu.replaceChildren(); return; }
+  menu.replaceChildren(...group[1].map(([id, label, , genome]) => {
+    const key = trackFrom(id).key, on = state.tracks.some(track => track.key === key), item = document.createElement("button");
+    item.type = "button"; item.className = `tracks-chip${on ? " on" : ""}`; item.textContent = label;
+    if (OTHER_GENOMES[genome]) { const tag = document.createElement("span"); tag.className = "tracks-tag"; tag.textContent = OTHER_GENOMES[genome].name; item.append(tag); }
+    item.onclick = () => { if (on) removeTrack(key); else addTrack(trackFrom(id)); renderTracks(); };
+    return item; }));
+  menu.hidden = false;
+}
+function renderTrackSearch() {
+  const input = document.querySelector("#tracks-search"), hits = document.querySelector("#tracks-hits"); if (!input || !hits) return;
+  const query = input.value.trim().toLowerCase();
+  if (!query) { hits.hidden = true; hits.replaceChildren(); return; }
+  if (!trackLists[TRACK_GENOME]) { const wait = document.createElement("div"); wait.className = "tracks-empty"; wait.textContent = "Loading UCSC’s T2T track list…"; hits.replaceChildren(wait); hits.hidden = false; return; }
+  const matches = list => (list || []).filter(item => `${item.label} ${item.id} ${item.about} ${item.group}`.toLowerCase().includes(query));
+  const found = [...matches(trackLists[TRACK_GENOME]), ...matches(trackLists.hg38)].slice(0, 60);
+  const extras = [];
+  if (/^[acgtunrywskmbdhv]{4,30}$/i.test(query)) extras.push(["Find " + query.toUpperCase() + " in the view", "any sequence, matched in this browser, both strands", () => trackFrom(`motif:${query.toUpperCase()}`, `${query.toUpperCase()} sites`, "intervals", "local")]);
+  if (/^https?:\/\//i.test(input.value.trim())) extras.push(["Load this address as a track", "BED, bedGraph, GFF, GTF, WIG or VCF over https", null]);
+  hits.replaceChildren(...extras.map(([label, note, make]) => {
+    const button = document.createElement("button"); button.type = "button"; button.className = "tracks-hit"; button.textContent = label;
+    const tag = document.createElement("span"); tag.textContent = note; button.append(tag);
+    button.onclick = () => { const address = input.value.trim(); input.value = ""; if (make) { addTrack(make()); renderTracks(); } else void openTrackAddress(address); renderTrackSearch(); };
+    return button; }));
+  hits.append(...found.map(item => {
+    const button = document.createElement("button"); button.type = "button"; button.className = "tracks-hit"; button.textContent = item.label; button.title = item.about;
+    const where = item.assembly && item.assembly !== TRACK_GENOME ? `${OTHER_GENOMES[item.assembly]?.name || item.assembly} · ` : "";
+    const tag = document.createElement("span"); tag.textContent = item.served === false ? `${where}${item.group} · UCSC serves this one only in its own browser` : `${where}${item.id} · ${item.group} · ${item.type}`; button.append(tag);
+    if (item.served === false) { button.disabled = true; button.style.opacity = ".55"; return button; }
+    button.onclick = () => { const genome = item.assembly || TRACK_GENOME; addTrack({ key: `${genome}:${item.id}`, id: item.id, label: item.label, kind: item.kind, assembly: genome, source: "ucsc", about: `UCSC ${genome} · ${item.id}` }); input.value = ""; renderTrackSearch(); renderTracks(); };
+    return button; }));
+  if (!trackLists.hg38) { const wait = document.createElement("div"); wait.className = "tracks-empty"; wait.textContent = "Looking through GRCh38 as well…"; hits.append(wait); void trackCatalog("hg38").catch(() => {}); }
+  if (!found.length) { const none = document.createElement("div"); none.className = "tracks-empty"; none.textContent = "Nothing in the T2T track list matches"; hits.replaceChildren(none); }
+  hits.hidden = false;
+}
+// A set of motifs the person brings, as MEME or a plain list, joins the RNA-binding motif track.
+async function addMotifFile(name, text) {
+  const motifs = memeMotifs(text); if (!motifs.length) return false;
+  await library("addMotifs", motifs);
+  for (const key of [...trackCache.keys()]) if (key.startsWith(MOTIF_TRACK)) trackCache.delete(key);
+  for (const track of state.tracks) if (track.id === MOTIF_TRACK) track.cache = null;
+  if (!state.tracks.some(track => track.id === MOTIF_TRACK)) addTrack(trackFrom(MOTIF_TRACK));
+  document.querySelector("#tracks-where").textContent = `${motifs.length.toLocaleString()} motifs added from ${name}`;
+  renderTracks(); refreshTracks(); return true;
+}
+async function openTrackAddress(address) {
+  try {
+    const response = await fetch(address); if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    await openTrackFiles([new File([await response.text()], address.split("/").pop() || "track", { type: "text/plain" })]);
+  } catch (error) { document.querySelector("#tracks-where").textContent = `That address could not be read here: ${error.message}. Sites must allow other pages to read them.`; }
+}
+async function openTrackFiles(files) {
+  for (const file of [...files].slice(0, 8)) {
+    try {
+      const text = await file.text(); if (await addMotifFile(file.name, text)) continue;
+      const parsed = parseTrackFile(file.name, text);
+      if (!parsed.count) { document.querySelector("#tracks-where").textContent = `${file.name} has no records this page can read`; continue; }
+      addTrack({ key: `file:${file.name}:${Date.now()}`, id: file.name, label: file.name.replace(/\.[^.]+$/, ""), kind: parsed.kind, source: "file", byChrom: parsed.byChrom, count: parsed.count, about: `${parsed.count.toLocaleString()} records from ${file.name}` });
+    } catch (error) { document.querySelector("#tracks-where").textContent = `${file.name} could not be read: ${error.message}`; }
+  }
+  renderTracks();
 }
 function transcriptFeatureAt(exon, transcript, features, coordinate) {
   const related = features.filter(feature => feature[4] === transcript[4]), coding = related.filter(feature => ["c", "s", "z"].includes(feature[0]));
@@ -7985,6 +8359,7 @@ document.addEventListener("keydown", e => {
     e.preventDefault(); const search = geneDrawerEl.classList.contains("maximized") ? document.querySelector("#drawer-search") : searchEl; search.focus(); search.select(); return;
   }
   if (e.key.toLowerCase() === "d" && !e.ctrlKey && !e.metaKey && !e.altKey) { perfOverlay.hidden = !perfOverlay.hidden; perfTimes = []; updatePerfOverlay(); return; }
+  if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) { setTrackDrawer(!state.trackPanelOpen); return; }
   if (state.activeEndpoint && state.sequenceSelection?.chr === state.focus?.name && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
     e.preventDefault(); const step = e.ctrlKey ? 100 : e.altKey ? 10 : 1, sign = e.key === "ArrowRight" ? 1 : -1;
     const current = state.activeEndpoint === "start" ? state.sequenceSelection.start : state.sequenceSelection.end - 1;
@@ -8072,28 +8447,23 @@ document.querySelector("#set-editor-submit").onclick = async event => {
 document.querySelector("#set-editor-genes").addEventListener("keydown", event => { if (event.key === "Escape") closeSetEditor(); });
 document.querySelector("#datasets-toggle").onclick = event => { const panel = document.querySelector("#dataset-panel"); panel.hidden = !panel.hidden; event.currentTarget.setAttribute("aria-expanded", String(!panel.hidden)); };
 document.querySelector("#datasets-close").onclick = () => { document.querySelector("#dataset-panel").hidden = true; document.querySelector("#datasets-toggle").setAttribute("aria-expanded", "false"); };
-document.querySelector("#tracks-open").onclick = () => { if (state.viewMode !== "map") setViewMode("map"); document.querySelector("#dataset-panel").hidden = true; document.querySelector("#datasets-toggle").setAttribute("aria-expanded", "false"); setExperimentalPanel(true); document.querySelector("#track-form").hidden = false; document.querySelector("#track-status").textContent = "UCSC API regional tables and public UCSC track hubs are supported. Direct arbitrary BigWig/BigBed URLs need a browser range reader and are not parsed here."; document.querySelector("#track-name").focus(); renderExperimentalTracks(); };
-document.querySelector("#track-add").onclick = () => { document.querySelector("#track-form").hidden = !document.querySelector("#track-form").hidden; };
-document.querySelector("#track-discover").onclick = async event => {
-  const button = event.currentTarget, select = document.querySelector("#track-discovered"), hubUrl = document.querySelector("#track-hub").value.trim(), genome = document.querySelector("#track-assembly-select").value;
-  button.disabled = true; button.textContent = "Loading…";
-  try { const payload = await state.providers.get("ucsc").tracks(genome, hubUrl); const tracks = payload?.[genome]?.trackDb || payload?.[genome] || payload?.trackDb || payload?.tracks || payload?.trackList || {}; const records = Array.isArray(tracks) ? tracks : Object.entries(tracks).map(([id, value]) => ({ ...value, track: value.track || id })); const priority = /ccre|enhancer|promoter|atac|dnase|h3k27|h3k4|eclip|conservation|gwas|encode/i; records.sort((a,b)=>Number(priority.test(b.shortLabel||b.longLabel||b.track||""))-Number(priority.test(a.shortLabel||a.longLabel||a.track||""))||String(a.shortLabel||a.track).localeCompare(String(b.shortLabel||b.track))); select.replaceChildren(new Option("Choose an available track", "")); for (const record of records.slice(0, 500)) { const id = record.track || record.name || record.id; if (id) select.add(new Option(`${record.shortLabel || record.longLabel || id} · ${record.type || "track"}`, id)); } select.hidden = false; select.onchange = () => { if (select.value) { const record = records.find(item => (item.track || item.name || item.id) === select.value); document.querySelector("#track-table").value = select.value; document.querySelector("#track-name").value ||= record?.shortLabel || select.value; const type = String(record?.type || "").toLowerCase(); if (/wig/.test(type)) document.querySelector("#track-type").value = "signal"; else if (/bed|interval/.test(type)) document.querySelector("#track-type").value = "interval"; const groups = Object.fromEntries(String(record?.subGroups || "").split(/\s+/).map(pair => pair.split("=")).filter(pair => pair.length === 2)); if (groups.cell) document.querySelector("#track-tissue").value = groups.cell; if (groups.ab || groups.assay) document.querySelector("#track-method").value = groups.ab || groups.assay; document.querySelector("#track-accession").value ||= `UCSC ${genome} · ${select.value}`; } }; document.querySelector("#track-status").textContent = `${records.length} track definitions discovered for ${genome}; choose a row to prefill its labels and data type.`; }
-  catch (error) { document.querySelector("#track-status").textContent = `Track discovery failed: ${error.message}. Check hub URL, assembly and CORS/provider availability.`; }
-  finally { button.disabled = false; button.textContent = "Discover UCSC tracks"; }
-};
-document.querySelector("#track-collapse").onclick = () => setExperimentalPanel(false);
-document.querySelector("#track-submit").onclick = async () => {
-  const name = document.querySelector("#track-name").value.trim(), table = document.querySelector("#track-table").value.trim(), assembly = document.querySelector("#track-assembly-select").value, hubUrl = document.querySelector("#track-hub").value.trim(), status = document.querySelector("#track-status");
-  if (!name || !table) { status.textContent = "Enter a display name and UCSC table/track identifier."; return; }
-  if (hubUrl) { try { const url = new URL(hubUrl); if (!/^https?:$/.test(url.protocol)) throw new Error(); } catch { status.textContent = "Track hub URL must be a valid HTTP or HTTPS hub.txt URL."; return; } }
-  const track = { id: crypto.randomUUID(), name, table, type: document.querySelector("#track-type").value, assembly, hubUrl, accession: document.querySelector("#track-accession").value.trim(), tissue: document.querySelector("#track-tissue").value.trim(), method: document.querySelector("#track-method").value.trim(), color: document.querySelector("#track-color").value, enabled: true, height: 64 };
-  state.experimentalTracks.push(track); persistExperimentalTracks(); document.querySelector("#track-form").hidden = true; for (const id of ["track-name", "track-table", "track-hub", "track-accession", "track-tissue", "track-method"]) document.querySelector(`#${id}`).value = "";
-  renderExperimentalTracks(); draw(); status.textContent = assembly === "hs1" ? "Enabled. Data will be queried only for the visible T2T interval." : "Enabled but withheld in this T2T view because no validated assembly mapping is configured.";
-};
-const trackPanel = document.querySelector("#track-panel"), trackResize = document.querySelector("#track-resize");
-trackResize.addEventListener("pointerdown", event => { event.preventDefault(); trackResize.setPointerCapture(event.pointerId); trackResize.dataset.startY = String(event.clientY); trackResize.dataset.startHeight = String(state.trackPanelHeight); });
-trackResize.addEventListener("pointermove", event => { if (!trackResize.hasPointerCapture(event.pointerId)) return; state.trackPanelHeight = Math.max(170, Math.min(innerHeight * .62, Number(trackResize.dataset.startHeight) + Number(trackResize.dataset.startY) - event.clientY)); trackPanel.style.height = `${state.trackPanelHeight}px`; const reserved = state.trackPanelHeight; document.documentElement.style.setProperty("--track-reserved", `${reserved}px`); contextEl.style.bottom = `${reserved + 16}px`; if (state.view) state.view.setViewport(canvas.clientWidth, canvas.clientHeight); draw(); });
-trackResize.addEventListener("pointerup", event => { if (trackResize.hasPointerCapture(event.pointerId)) trackResize.releasePointerCapture(event.pointerId); });
+document.querySelector("#tracks-open").onclick = () => { document.querySelector("#dataset-panel").hidden = true; document.querySelector("#datasets-toggle").setAttribute("aria-expanded", "false"); setTrackDrawer(true); };
+document.querySelector("#tracks-toggle").onclick = () => setTrackDrawer(!state.trackPanelOpen);
+document.querySelector("#tracks-close").onclick = () => setTrackDrawer(false);
+document.querySelector("#tracks-search").oninput = () => { void trackCatalog().catch(() => {}); renderTrackSearch(); };
+document.querySelector("#tracks-search").onfocus = () => { void trackCatalog().catch(() => {}); renderTrackSearch(); };
+document.querySelector("#tracks-search").onkeydown = event => { if (event.key === "Escape") { event.currentTarget.value = ""; renderTrackSearch(); } if (event.key === "Enter") document.querySelector(".tracks-hit")?.click(); };
+document.addEventListener("pointerdown", event => { const hits = document.querySelector("#tracks-hits"); if (hits && !hits.hidden && !event.target.closest(".tracks-find")) hits.hidden = true; });
+document.querySelector("#tracks-upload").onclick = () => document.querySelector("#tracks-file").click();
+document.querySelector("#tracks-file").onchange = event => { void openTrackFiles(event.target.files); event.target.value = ""; };
+const tracksPanel = document.querySelector("#tracks");
+tracksPanel.addEventListener("dragover", event => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } });
+tracksPanel.addEventListener("drop", event => { if (!event.dataTransfer?.files.length) return; event.preventDefault(); void openTrackFiles(event.dataTransfer.files); });
+const tracksGrip = document.querySelector("#tracks-grip");
+tracksGrip.addEventListener("pointerdown", event => { event.preventDefault(); tracksGrip.setPointerCapture(event.pointerId); tracksGrip.dataset.startY = String(event.clientY); tracksGrip.dataset.startHeight = String(state.trackPanelHeight); });
+tracksGrip.addEventListener("pointermove", event => { if (!tracksGrip.hasPointerCapture(event.pointerId)) return; state.trackPanelHeight = Math.max(120, Math.min(innerHeight * .62, Number(tracksGrip.dataset.startHeight) + (Number(tracksGrip.dataset.startY) - event.clientY))); setTrackDrawer(true); });
+tracksGrip.addEventListener("pointerup", event => { if (tracksGrip.hasPointerCapture(event.pointerId)) tracksGrip.releasePointerCapture(event.pointerId); });
+state.tracks = restoreTracks();
 document.querySelector("#set-export").onclick = () => {
   const blob = new Blob([JSON.stringify({ schema: "genome-atlas-gene-sets/v1", assembly: state.data?.assembly, sets: state.geneSets }, null, 2)], { type: "application/json" });
   const link = document.createElement("a"), url = URL.createObjectURL(blob); link.href = url; link.download = "genome-atlas-gene-sets.json"; link.click(); URL.revokeObjectURL(url);

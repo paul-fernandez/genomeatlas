@@ -275,9 +275,42 @@ html[data-theme="light"] .view-tab.active{background:#d7e2e7;color:#17252d}
 .theme-toggle input:checked{background:#75a9d0;border-color:#75a9d0}.theme-toggle input:checked::after{transform:translateX(13px)}.theme-toggle span{font-size:11px;color:var(--ink)}
 </style>
 <style>
-.track-panel{position:fixed;z-index:7;left:0;right:0;bottom:0;height:270px;padding:10px 14px 12px;border-radius:12px 12px 0 0;display:flex;flex-direction:column;gap:7px;box-shadow:0 -8px 30px #0005}
-.track-panel[hidden]{display:none}.track-resize{height:5px;position:absolute;top:0;left:0;right:0;cursor:ns-resize}.track-panel header{display:flex;align-items:center;gap:8px;min-height:28px}.track-panel header strong{flex:1}.track-panel header small{color:var(--muted)}.track-list{flex:1;min-height:0;overflow-y:auto;display:grid;align-content:start;gap:6px}.track-row{border:1px solid var(--line);border-radius:7px;padding:5px 8px;display:grid;grid-template-columns:minmax(170px,230px) 1fr;gap:8px;min-height:72px}.track-row aside{display:flex;align-items:center;gap:5px;flex-wrap:wrap;align-content:center}.track-row aside strong{width:100%;font-size:11px}.track-row aside small{width:100%;color:var(--muted);font-size:9px}.track-row aside button{height:23px;padding:0 5px;font-size:10px}.track-row canvas{width:100%;height:56px;align-self:center}.track-form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px;border-top:1px solid var(--line)}.track-form[hidden]{display:none}.track-form input,.track-form select{height:28px;max-width:180px;min-width:80px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);font:11px system-ui}.track-form input[type=url]{flex:1;max-width:360px}.track-empty{color:var(--muted);font-size:11px;padding:10px}.track-panel.light-mode{background:#f8fafbed}
-html[data-theme="light"] .track-row{background:#fff8}
+.tracks{position:fixed;z-index:7;left:0;right:0;bottom:0;height:260px;padding:8px 12px 10px;border-radius:12px 12px 0 0;display:flex;flex-direction:column;gap:6px;box-shadow:0 -8px 30px #0005}
+.tracks[hidden]{display:none}.tracks-grip{height:6px;position:absolute;top:0;left:0;right:0;cursor:ns-resize}
+.tracks header{display:flex;align-items:center;gap:8px;min-height:28px}.tracks header strong{font-size:12.5px}.tracks header small{color:var(--muted);font-size:11px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tracks-find{position:relative;display:block;width:min(260px,34vw)}.tracks-find input{width:100%;height:27px}
+.tracks-hits{position:absolute;bottom:32px;right:0;width:min(420px,70vw);max-height:46vh;overflow:auto;background:var(--panel);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:8px;padding:4px;z-index:3}
+.tracks-hit{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:11.5px system-ui;padding:5px 7px;border-radius:6px;cursor:pointer}
+.tracks-hit:hover,.tracks-hit[data-on="1"]{background:#ffffff14}.tracks-hit span{color:var(--muted);font-size:10px;margin-left:6px}
+.tracks-quick{display:flex;gap:5px;flex-wrap:wrap}
+.tracks-menu{display:flex;gap:5px;flex-wrap:wrap;padding:6px 7px;border:1px solid var(--line);border-radius:9px;background:#ffffff08}
+html[data-theme="light"] .tracks-menu{background:#00000008}
+.tracks-chip.open{border-color:var(--mint);color:var(--ink)}
+.tracks-tag{margin-left:6px;font-size:9px;color:var(--muted);border:1px solid var(--line);border-radius:7px;padding:0 4px}
+.tracks-chip{height:23px;padding:0 9px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--muted);font:11px system-ui;cursor:pointer}
+.tracks-chip:hover{color:var(--ink)}.tracks-chip.on{border-color:transparent;background:#ffffff1f;color:var(--ink)}
+.tracks-rows{flex:1;min-height:0;overflow-y:auto;display:grid;align-content:start;gap:2px}
+.track{display:grid;grid-template-columns:minmax(120px,172px) 1fr;gap:6px;align-items:stretch;border-top:1px solid #ffffff10}
+.track:first-child{border-top:0}.track aside{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px 0;min-width:0;cursor:grab}
+.track aside strong{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track aside small{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track-tools{position:absolute;right:2px;top:2px;display:flex;gap:1px;opacity:0;transition:opacity .12s}
+.track:hover .track-tools{opacity:1}
+.track-tools button{width:18px;height:18px;padding:0;line-height:1;border:0;border-radius:5px;background:#0b121880;color:var(--muted);cursor:pointer;font-size:11px}
+html[data-theme="light"] .track-tools button{background:#ffffffc0}
+.track-tools button:hover:not(:disabled){background:#ffffff2e;color:var(--ink)}.track-tools button:disabled{opacity:.3;cursor:default}
+.track-grip{position:absolute;left:-2px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:11px;opacity:0;cursor:grab;touch-action:none;padding:6px 2px}
+.track:hover .track-grip{opacity:.75}.track-grip:active{cursor:grabbing}
+.track-sizer{position:absolute;left:0;right:0;bottom:-3px;height:7px;cursor:ns-resize;touch-action:none;opacity:0}
+.track:hover .track-sizer{opacity:1;background:linear-gradient(to bottom,transparent,#ffffff14)}
+.track aside{position:relative;padding-left:10px}
+.track-dot{margin-right:7px;white-space:nowrap;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.track-dot.only{text-decoration:underline}
+.track-dot.more{cursor:default;color:var(--muted)}.track-dot::before{content:"● ";font-size:8px}.track-dot.more::before{content:""}
+.track-plot{position:relative;min-width:0}.track-plot canvas{display:block;width:100%}
+.track.dragging{opacity:.45}.track.over{border-top:2px solid var(--mint)}
+.tracks-empty{color:var(--muted);font-size:11.5px;padding:10px 2px}
+html[data-theme="light"] .tracks-hit:hover{background:#0000000f}html[data-theme="light"] .tracks-chip.on{background:#0000000f}
 </style>
 <style>
 .gene-drawer{position:fixed;z-index:9;left:0;right:0;width:100%;display:flex;flex-direction:column;overflow:hidden;padding:8px 14px 10px;opacity:0;visibility:hidden;pointer-events:none;transition:transform .18s ease,opacity .18s ease,visibility .18s linear;border-radius:0 0 10px 10px}.gene-drawer.open{opacity:1;visibility:visible;pointer-events:auto}.gene-drawer-header{display:flex;align-items:center;gap:8px;min-height:34px}.gene-drawer-header>div{min-width:0;flex:1}.gene-drawer-header strong{display:inline;margin:0 8px 0 0;font-size:14px}.gene-drawer-header span{font-size:11px;color:var(--muted)}.drawer-close{width:28px;height:27px;padding:0}.drawer-tabs{display:flex;gap:4px;overflow:auto;border-bottom:1px solid var(--line);padding:3px 0 6px}.drawer-tab{height:27px;padding:0 9px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:11px system-ui;cursor:pointer;white-space:nowrap}.drawer-tab.active{border-color:var(--line);background:#26343e;color:var(--ink)}.gene-drawer-scroll{min-height:0;flex:1;overflow:auto;padding:8px 2px 12px}.gene-drawer-scroll .drawer-pane[hidden]{display:none}.drawer-pane>strong{display:none}.drawer-pane>span,.drawer-pane small{color:var(--muted)}.drawer-pane .tx-title{display:block;margin-top:5px}.gene-drawer-resize{height:7px;position:absolute;left:0;right:0;bottom:0;cursor:ns-resize;touch-action:none}.gene-drawer-resize:after{content:"";position:absolute;left:calc(50% - 22px);top:3px;width:44px;height:2px;border-radius:2px;background:var(--muted);opacity:.65}.context.molecular-context{z-index:30;pointer-events:auto}.intron-copy-actions{display:flex;gap:6px;margin-top:7px}.intron-copy-actions .tool{height:29px;padding:0 8px;font-size:11px}.gene-span-actions{align-items:center;color:var(--muted);font-size:11px}.gene-drawer .transcript-diversity,.gene-drawer .splice-compare,.gene-drawer .tx-sequence-detail{margin-top:6px}
@@ -413,7 +446,7 @@ html[data-theme="light"] .settings-search { background: #fff8; }
   <div class="toolbar-utilities" role="group" aria-label="Application utilities">
     <button class="tool icon" id="settings-toggle" aria-label="Settings" title="Settings" aria-expanded="false">⚙</button>
     <button class="tool icon" id="basket-toggle" aria-expanded="false" aria-label="Sequence basket"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6.5h12l-1.4 7H3.4zM5 6.5 7 2.5M11 6.5 9 2.5M6.2 9v2M8 9v2M9.8 9v2"/></svg><span hidden>0</span></button>
-    <button class="tool icon" id="datasets-toggle" aria-label="About Genome Atlas" title="About Genome Atlas" aria-expanded="false">ⓘ</button>
+    <button class="tool icon" id="tracks-toggle" aria-label="Genome tracks" title="Genome tracks" aria-expanded="false">▤</button><button class="tool icon" id="datasets-toggle" aria-label="About Genome Atlas" title="About Genome Atlas" aria-expanded="false">ⓘ</button>
     <button class="tool icon" id="reset" title="Reset view" aria-label="Reset view">↺</button>
   </div>
   <div class="search-results glass" id="results"></div>
@@ -531,27 +564,20 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 <p><strong>Where the data come from</strong> Each figure names its own sources underneath, with links, because that is where they matter. Gene and transcript annotation and the sequence itself are built into the page; everything else is looked up as you open a gene and kept in your browser afterwards.</p>
 <p><strong>Your data</strong> Nothing you look at is sent anywhere by this page. Gene sets, settings and looked-up data stay in this browser.</p>
 <p><strong>Reading the map</strong> Scroll to zoom, drag to move. A click opens what is under it; a second view of the same place, such as a tab in the gene drawer, follows along.</p>
-</div><button class="tool" id="tracks-open" style="height:30px;margin-top:7px">Experimental genomic tracks</button><small id="dataset-status">Add your own UCSC-indexed track to the map.</small></section>
+</div><button class="tool" id="tracks-open" style="height:30px;margin-top:7px">Open the track drawer</button><small id="dataset-status">Tracks from UCSC’s T2T browser, or your own files, drawn under the map.</small></section>
 
-<section class="track-panel glass" id="track-panel" hidden aria-label="Experimental genomic tracks">
- <div class="track-resize" id="track-resize" title="Drag to resize experimental track panel"></div>
- <header><strong>Experimental genomic tracks</strong><small id="track-assembly">No focused genomic interval</small><button class="tool" id="track-add" style="height:28px">＋ Add track</button><button class="tool" id="track-collapse" style="height:28px">Collapse</button></header>
- <div class="track-list" id="track-list"><div class="track-empty">No tracks enabled. Add an assembly-compatible UCSC indexed track; the panel stays collapsed until a track is added.</div></div>
- <div class="track-form" id="track-form" hidden>
-  <input id="track-name" placeholder="Track label" aria-label="Track label">
-  <select id="track-type" aria-label="Track rendering type"><option value="interval">Intervals</option><option value="signal">Continuous signal</option><option value="variant">Point variants</option><option value="heatmap">Heatmap</option><option value="interaction">Interactions</option></select>
-  <select id="track-assembly-select" aria-label="Track genome assembly"><option value="hs1">T2T-CHM13v2.0 · UCSC hs1</option><option value="hg38">GRCh38</option><option value="hg19">GRCh37</option></select>
-  <input id="track-table" placeholder="UCSC track table" aria-label="UCSC track table">
-  <button class="tool" id="track-discover" type="button" style="height:28px">Discover UCSC tracks</button>
-  <select id="track-discovered" aria-label="Discovered UCSC track" hidden></select>
-  <input id="track-hub" type="url" placeholder="UCSC track hub URL (optional)" aria-label="UCSC track hub URL">
-  <input id="track-accession" placeholder="Dataset accession" aria-label="Dataset source accession">
-  <input id="track-tissue" placeholder="Tissue / cell type" aria-label="Tissue or cell type">
-  <input id="track-method" placeholder="Experimental method" aria-label="Experimental method">
-  <input id="track-color" type="color" value="#e5a34e" aria-label="Track color">
-  <button class="tool" id="track-submit" style="height:28px">Enable track</button>
-  <small id="track-status" class="dataset-status"></small>
- </div>
+<section class="tracks glass" id="tracks" hidden aria-label="Genome tracks">
+ <div class="tracks-grip" id="tracks-grip" title="Drag to resize"></div>
+ <header>
+  <strong>Tracks</strong><small id="tracks-where"></small>
+  <label class="tracks-find"><input id="tracks-search" type="search" placeholder="Add a track" aria-label="Search tracks" autocomplete="off" spellcheck="false"><div class="tracks-hits" id="tracks-hits" hidden></div></label>
+  <button class="tool" id="tracks-upload" type="button" title="Open a BED, bedGraph, GFF, GTF, WIG or VCF file">Open file</button>
+  <button class="tool icon" id="tracks-close" type="button" aria-label="Close tracks">×</button>
+  <input id="tracks-file" type="file" multiple hidden accept=".bed,.bedgraph,.bdg,.gff,.gff3,.gtf,.wig,.vcf,.narrowPeak,.broadPeak,.txt,.tsv">
+ </header>
+ <div class="tracks-quick" id="tracks-quick"></div>
+ <div class="tracks-menu" id="tracks-menu" hidden></div>
+ <div class="tracks-rows" id="tracks-rows"></div>
 </section>
 <section class="nucleus-note glass" id="nucleus-note" hidden aria-label="3D genome model loader">
  <strong>Load a reconstructed genome</strong>
@@ -567,6 +593,6 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </section>
 <section class="nucleus-hud glass" id="nucleus-hud" hidden aria-label="Reconstructed genome model information"><header><strong>GM12878 · single-cell Dip-C model</strong><button class="tool" id="nucleus-reset" title="Reset nuclear overview">Reset</button></header><p class="nucleus-status" id="nucleus-status">Loading public reconstruction…</p><p>GSM3314363 · hg19 / GRCh37 · 20 kb nominal beads · hickit 3DG coordinates</p><p>Inferred single-cell chromatin coordinates; XYZ units and nuclear boundary are not calibrated. Sibling labels a/b are model homolog labels, not assigned parent-of-origin.</p><div class="nucleus-actions"><button class="tool" id="nucleus-isolate" disabled>Isolate selected chr</button><button class="tool" id="nucleus-show-all" disabled>Show all chr</button><span id="nucleus-selection" class="nucleus-status"></span></div><details class="spatial-neighborhood"><summary>Spatial neighborhood</summary><div class="spatial-neighborhood-controls"><label>Radius · fraction of model span <select id="spatial-radius" class="tool"><option value="0.025">0.025</option><option value="0.05" selected>0.05</option><option value="0.1">0.1</option></select></label><label>Chromosomes <select id="spatial-scope" class="tool"><option value="all">All</option><option value="same">Same only</option></select></label><button id="spatial-neighborhood-run" class="tool" disabled>Find nearby beads</button></div><div id="spatial-neighborhood-results"></div><small>Distances are relative model-coordinate units. The 20 kb bead interval is the model resolution, not a precise gene point. No Hi-C contact dataset is loaded; proximity is not evidence of interaction.</small></details><div id="nucleus-chromosomes" class="nucleus-chromosomes" aria-label="Chromosome color key and isolation"></div></section>
 <div class="nucleus-hover glass" id="nucleus-hover" hidden></div>
-<script type="module" src="./src/main.js?v=fast-d-20261231"></script>
+<script type="module" src="./src/main.js?v=tracks-l-20261231"></script>
 </body>
 </html>
