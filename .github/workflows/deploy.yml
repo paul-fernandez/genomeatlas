@@ -62,7 +62,7 @@ jobs:
       - name: Prepare website
         run: |
           mkdir deploy
-          git archive HEAD -- index.html src data t2t-genes.json |
+          git archive HEAD -- index.html favicon.ico src data t2t-genes.json |
             tar -xf - -C deploy
 
       - name: Upload website
