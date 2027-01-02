@@ -1,4 +1,7 @@
- # Genome Atlas
+<h1>
+  <img src="./logo.svg" width="42" align="middle" alt="Genome Atlas logo">
+  Genome Atlas
+</h1>
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
