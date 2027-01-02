@@ -4,25 +4,25 @@ import { transcriptPalettes, transcriptStyle, transcriptGlyph, transcriptFeature
 import { addToBasket, basketKey, parseBasket, proteinFasta } from "./protein-basket.js?v=distinct-20261231";
 import { balanceIsoformTracks, createIsoformTracks, packIsoformTracks, groupIsoformRows, isoformTrackLayout } from "./isoform-track.js?v=all-genes-e-20261231";
 import { renderShortcuts } from "./shortcuts.js?v=all-genes-20261231";
-import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=tracks-v-20270169";
-import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=tracks-v-20270169";
-import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=tracks-v-20270169";
-import { renderRegulation } from "./regulation-view.js?v=tracks-v-20270169";
-import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=tracks-v-20270169";
-import { genomeRanges, possibleUtr5s } from "./utr5.js?v=tracks-v-20270169";
-import { renderUtr5 } from "./utr5-view.js?v=tracks-v-20270169";
-import { renderMicroRnaGene } from "./mirna-gene-view.js?v=tracks-v-20270169";
-import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=tracks-v-20270169";
-import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=tracks-v-20270169";
-import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=tracks-v-20270169";
+import { developmentSeries, familyGroups, quartiles, renderExpression, transcriptTotals } from "./expression-view.js?v=tracks-v-20270177";
+import { brainSeries, dailyRhythms, decodeTimes } from "./rhythm.js?v=tracks-v-20270177";
+import { familyMembers, originSymbols, polyAElements, utr3Parts, utrOffset } from "./mirna.js?v=tracks-v-20270177";
+import { renderRegulation } from "./regulation-view.js?v=tracks-v-20270177";
+import { createSequenceView, paintExons, repeatFeatures } from "./sequence-view.js?v=tracks-v-20270177";
+import { genomeRanges, possibleUtr5s } from "./utr5.js?v=tracks-v-20270177";
+import { renderUtr5 } from "./utr5-view.js?v=tracks-v-20270177";
+import { renderMicroRnaGene } from "./mirna-gene-view.js?v=tracks-v-20270177";
+import { matchTranscripts, transcriptShape } from "./isoform-match.js?v=tracks-v-20270177";
+import { placeTranscript, transcriptRows } from "./ensembl-isoforms.js?v=tracks-v-20270177";
+import { composeDescription, describeFromAnnotation, diseaseFacts, hgncFacts, targetFacts, topTissues, uniprotFacts } from "./gene-overview.js?v=tracks-v-20270177";
 import { proteinChanges, residueMap } from "./protein-changes.js?v=residue-map-20261230";
 import { discoverSharedLoci } from "./shared-loci.js";
 import { installPinch } from "./touch.js";
 import { GenomeViewport } from "./viewport.js?v=axis-shift-20261231";
-import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=tracks-v-20270169";
-import { createNucleusCanvas } from "./nucleus.js?v=nucleus-ae-20270155";
+import { assembleTranscript, junctionCodon, peptideMolecularWeight, reverseComplement, translateDNA } from "./translation.js?v=tracks-v-20270177";
+import { createNucleusCanvas } from "./nucleus.js?v=nucleus-ae-20270176";
 import { createProviderRegistry } from "./providers.js?v=nucleus-v-20261231";
-import { assignLanes, catalogFrom, drawTrack, longestRecord, memeMotifs, normalizeRecords, parseTrackFile } from "./tracks.js?v=tracks-v-20270169";
+import { assignLanes, catalogFrom, drawTrack, longestRecord, memeMotifs, normalizeRecords, parseTrackFile } from "./tracks.js?v=tracks-v-20270177";
 
 const canvas = document.querySelector("#atlas"), ctx = canvas.getContext("2d", { alpha: false }), overviewCanvas = document.createElement("canvas");
 let overviewKey = "";
@@ -89,7 +89,7 @@ try {
         strip.append(button);
       }
     },
-    onHover: region => { nucleusHover.hidden = !region; if (region) nucleusHover.textContent = `chr${region.chromosome}${region.homolog} · GRCh37 ${Math.floor(region.start).toLocaleString()}–${Math.ceil(region.end).toLocaleString()} · ${Math.round(region.end - region.start).toLocaleString()} bp nominal bead${Number.isFinite(region.cpg) ? ` · CpG-window fraction ${region.cpg.toFixed(4)}` : ""}`; },
+    onHover: region => { nucleusHover.hidden = !region; if (region) nucleusHover.textContent = `chr${region.chromosome}${region.homolog} · GRCh37 ${Math.floor(region.start).toLocaleString()}–${Math.ceil(region.end).toLocaleString()} · ${Math.round(region.end - region.start).toLocaleString()} bp nominal bead`; },
     onLocus: locus => {
       // No floating label and no ring over the gene: the gene is already named in the drawer, and
       // its size and bead counts sit on the model line instead.
@@ -101,7 +101,7 @@ try {
       const perPath = (locus.shape || []).map(path => `${path.path} ${path.beads}`).join(" · ");
       if (facts) facts.textContent = ` · ${locus.symbol} ${lengthText} · beads ${perPath || locus.beadCount}`;
       const rect = nucleusCanvas.getBoundingClientRect();
-      drawNucleusShape(locus.shape, rect, locus.nearby);
+      drawNucleusShape(locus.shape, rect, locus.nearby, locus.moving);
       const where = document.querySelector("#nucleus-where");
       // The label over the gene carries the bead counts; this line is kept for messages only.
       if (where && where.dataset.note !== "1") where.textContent = "";
@@ -3700,7 +3700,7 @@ async function showSpatialNeighborhood() {
 }
 // The gene body drawn over the model: exons thick and warm, introns thin and cool, ends capped.
 // It rides on its own 2D layer so it stays legible at any zoom, whatever the bead cloud is doing behind it.
-function drawNucleusShape(shape, rect, nearby) {
+function drawNucleusShape(shape, rect, nearby, moving) {
   const layer = document.querySelector("#nucleus-overlay"); if (!layer) return;
   const ratio = Math.min(devicePixelRatio || 1, 2);
   if (layer.width !== Math.round(rect.width * ratio) || layer.height !== Math.round(rect.height * ratio)) { layer.width = Math.round(rect.width * ratio); layer.height = Math.round(rect.height * ratio); }
@@ -3714,7 +3714,7 @@ function drawNucleusShape(shape, rect, nearby) {
   for (const mark of nearby || []) {
     ctx.beginPath(); ctx.arc(mark.x, mark.y, 7, 0, Math.PI * 2);
     ctx.fillStyle = "#05090de6"; ctx.fill();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = mark.color; ctx.shadowColor = mark.color; ctx.shadowBlur = 8; ctx.stroke(); ctx.shadowBlur = 0;
+    ctx.lineWidth = 2.5; ctx.strokeStyle = mark.color; ctx.stroke();
     ctx.beginPath(); ctx.arc(mark.x, mark.y, 2.6, 0, Math.PI * 2); ctx.fillStyle = mark.color; ctx.fill();
     if (!mark.label) continue;
     const text = mark.label.length > 22 ? `${mark.label.slice(0, 21)}…` : mark.label;
@@ -3729,7 +3729,9 @@ function drawNucleusShape(shape, rect, nearby) {
     ctx.beginPath(); ctx.moveTo(points[0].x, points[0].y);
     for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.shadowColor = glow; ctx.shadowBlur = 9; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); ctx.shadowBlur = 0;
+    // The glow costs more than everything else on this layer, so it waits until the camera settles.
+    if (!moving) { ctx.shadowColor = glow; ctx.shadowBlur = 9; }
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); ctx.shadowBlur = 0;
   };
   for (const path of shape) {
     run(path.intron, 3, "#7fd8ea", "#31e6f2aa");
@@ -4674,7 +4676,7 @@ const polyASites = gene => drawerRequest(`polya:${gene[5]}`, () => keptUtrData("
 // Questions to the lists that the browser keeps: reported, sites, hairpin and targets.
 let libraryWorker = null, libraryCount = 0; const libraryWaiting = new Map();
 function library(kind, value) {
-  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=tracks-v-20270169", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
+  if (!libraryWorker) { libraryWorker = new Worker(new URL("./library-worker.js?v=tracks-v-20270177", import.meta.url), { type: "module" }); libraryWorker.onmessage = ({ data }) => { const wait = libraryWaiting.get(data.id); libraryWaiting.delete(data.id); if (data.error) wait?.reject(new Error(data.error)); else wait?.resolve(data.result); }; libraryWorker.onerror = () => { for (const wait of libraryWaiting.values()) wait.reject(new Error("Library unavailable")); libraryWaiting.clear(); libraryWorker = null; }; }
   return new Promise((resolve, reject) => { const id = ++libraryCount; libraryWaiting.set(id, { resolve, reject }); libraryWorker.postMessage({ id, kind, value }); });
 }
 const microRnaSequences = () => drawerRequest("mirna-sequences", () => drawerJson("./src/mirna-sequences.json?v=1"));
