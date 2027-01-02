@@ -47,6 +47,21 @@
 .inclusion-cell:hover .inclusion-part { filter:brightness(1.2); }
 .inclusion-cell.retained::after { position:absolute; inset:8px 1px; content:""; background:repeating-linear-gradient(135deg, transparent 0 4px, var(--ink) 4px 5px, transparent 5px 8px); opacity:.5; pointer-events:none; }
 body.isoform-track-above.isoform-track-above #context.context.show.show:not(.isoform-track) { top:auto; bottom:12px; }
+.annotation-box{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.annotation-head{display:flex;align-items:baseline;gap:6px;margin-bottom:5px}
+.annotation-count{font-size:11px;color:var(--muted)}
+.annotation-list{display:flex;flex-direction:column;gap:3px;margin-bottom:6px;max-height:132px;overflow-y:auto}
+.annotation-row{display:flex;align-items:center;gap:6px;font-size:11px}
+.annotation-dot{width:8px;height:8px;border-radius:2px;flex:none}
+.annotation-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.annotation-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.annotation-where{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.annotation-go,.annotation-drop{flex:none;padding:2px 6px;font-size:10px}
+.annotation-form{display:flex;flex-wrap:wrap;gap:4px}
+.annotation-input{flex:1;min-width:108px;padding:4px 6px;font:inherit;font-size:11px;color:var(--ink);background:#0b1218;border:1px solid var(--line);border-radius:5px}
+.annotation-input:focus{outline:none;border-color:var(--mint)}
+.annotation-save{flex:none;padding:4px 10px;font-size:11px}
+.annotation-actions{display:flex;gap:6px;margin-top:8px}
 .isoform-track { position:fixed; z-index:4; display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:#0c1319; }
 html[data-theme="light"] .isoform-track { background:#f3f6f8; } .isoform-track[hidden] { display:none; }
 .isoform-track header { flex:0 0 24px; display:flex; align-items:center; justify-content:space-between; padding:0 4px 0 12px; color:var(--muted); font-size:11px; }
@@ -706,6 +721,6 @@ html[data-theme="light"] .settings-search { background: #fff8; }
 </section>
 
 <div class="nucleus-hover glass" id="nucleus-hover" hidden></div>
-<script type="module" src="./src/main.js?v=tracks-v-20270177"></script>
+<script type="module" src="./src/main.js?v=tracks-v-20270183"></script>
 </body>
 </html>
